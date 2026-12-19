@@ -127,6 +127,8 @@ export class Pilot {
     if (rudder === null) this.course = null;
     return rudder;
   }
+  /** Rotta decisa da chi prepara la partenza. */
+  follow(boat, { heading, urgent }) { this.plan = null; return this.#steer(boat, heading, urgent ? 0.08 : 0.05); }
   #steer(boat, course, gain) { this.course = course; return steerTo(boat, course, gain); }
   #command(boat, dt, destination, wind) {
     if (this.manoeuvre) return this.#turning(boat, dt, wind);

@@ -46,6 +46,18 @@ function committeeBoat() {
   return g;
 }
 
+/** Bandiere della partenza: il 40 su bianco per la classe, quadrato bianco su blu per la P. */
+function signalFlag(draw) {
+  const c = document.createElement('canvas'); c.width = 192; c.height = 128;
+  draw(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.2, 8, 1), new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: 0.8 }));
+  m.geometry.translate(0.9, 0, 0); m.castShadow = true;
+  return m;
+}
+const CLASS_FLAG = (g) => { g.fillStyle = '#f5f6f4'; g.fillRect(0, 0, 192, 128); g.fillStyle = '#14324a'; g.fillRect(0, 0, 192, 14); g.fillRect(0, 114, 192, 14); g.font = '700 92px "Barlow Condensed", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('40', 96, 68); };
+const P_FLAG = (g) => { g.fillStyle = '#1746a0'; g.fillRect(0, 0, 192, 128); g.fillStyle = '#f5f6f4'; g.fillRect(62, 40, 68, 48); };
+
 export class CourseView {
   constructor(scene, race) {
     const { course, free } = race;
@@ -63,6 +75,9 @@ export class CourseView {
       const [pinBody, boatBody] = race.floats.slice(-2);
       add(buoy('P', '#f0c22e'), pinBody).userData.size = 0.8;
       this.committee = add(committeeBoat(), boatBody);
+      const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 3, 6), new THREE.MeshStandardMaterial({ color: 0xc8ced0, roughness: 0.4 }));
+      yard.rotation.z = Math.PI / 2; yard.position.set(0, 5.7, -1); this.committee.add(yard);
+      this.signals = [[CLASS_FLAG, 1.35, 300, 0], [P_FLAG, -1.35, 240, 60]].map(([draw, x, up, down]) => { const flag = signalFlag(draw); flag.position.set(x, 2.2, -1); flag.visible = false; this.committee.add(flag); return { flag, up, down }; });
       const { pin, committee } = course.line;
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(61 * 3), 3));
       this.line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.85 }));
@@ -90,6 +105,13 @@ export class CourseView {
       f.rotation.y = Math.PI / 2;
       for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 3 - time * 9) * 0.12 * p.getX(i));
       p.needsUpdate = true;
+      const left = -world.race.clock;
+      for (const s of this.signals) {
+        const on = left <= s.up && left > s.down; s.h = (s.h ?? (on ? 1 : 0)); s.h += ((on ? 1 : 0) - s.h) * 0.06;
+        s.flag.visible = s.h > 0.02; if (!s.flag.visible) continue;
+        s.flag.position.y = 2.2 + 2.8 * s.h; s.flag.rotation.y = Math.PI / 2;
+        const v = s.flag.geometry.attributes.position; for (let i = 0; i < v.count; i++) v.setZ(i, Math.sin(v.getX(i) * 2.8 - time * 8 + s.up) * 0.13 * v.getX(i)); v.needsUpdate = true;
+      }
       const [a, b] = this.lineEnds, q = this.line.geometry.attributes.position;
       for (let i = 0; i < 60; i++) {
         const f2 = (Math.floor(i / 2) + (i % 2 ? 0.6 : 0)) / 30, x = a.x + (b.x - a.x) * f2, z = a.z + (b.z - a.z) * f2;

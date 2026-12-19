@@ -12,6 +12,7 @@ import { Controls, KEYS } from './ui/controls.js';
 import { Chart } from './ui/chart.js';
 import { $, put, segmented } from './ui/dom.js';
 import { Hud } from './ui/hud.js';
+import { Lobby } from './ui/lobby.js';
 import { Menu } from './ui/menu.js';
 import { Plotter } from './ui/plotter.js';
 import { Sound } from './ui/audio.js';
@@ -24,6 +25,8 @@ class Game {
     this.state = 'boot'; this.warp = 1; this.last = performance.now(); this.tickUi = 0;
   }
   get active() { return this.state === 'sail'; }
+  /** Regata fra amici in corso: il tempo è comune, quindi niente pausa né accelerazione. */
+  get online() { return this.session?.world === this.world ? this.session : null; }
   save() { saveSettings(this.settings); }
   say(text, alert, seconds) { this.hud.say(text, alert, seconds); }
 
@@ -60,6 +63,12 @@ class Game {
     this.chart = new Chart(this, big); $('chart').onclick = () => this.chart.show();
     this.menu = new Menu(this.settings, (options) => this.sail(options));
     this.menu.onLook = () => this.stage.setSky(this.settings.daytime, 0.25);
+    this.lobby = this.menu.lobby = new Lobby(this.settings, {
+      onRace: (race, session) => this.sailTogether(race, session), onLobby: () => { this.session = null; $('results').close(); $('paused').close(); this.openMenu(); },
+      onEnd: (text) => this.#alone(text), onNotice: (text, alert) => { if (this.state !== 'menu') this.say(text, alert, 4); }, onChange: () => this.menu.refresh(),
+    });
+    if (this.lobby.invited) { this.settings.mode = 'online'; this.menu.mode('online'); }
+    this.menu.refresh();
     this.controls = new Controls(this);
     this.stage.onQuality = (q) => { this.qualitySeg(q); this.say(`Grafica ridotta a ${QUALITY[q].name.toLowerCase()} per restare fluidi`); };
     this.qualitySeg = segmented('quality', Object.fromEntries(Object.entries(QUALITY).map(([k, v]) => [k, v.name])), (v) => this.#setQuality(v, true));
@@ -73,16 +82,19 @@ class Game {
     $('windNow').oninput = (e) => { const tws = +e.target.value; this.world.setConditions({ tws, gust: tws * 1.25, hs: undefined, tp: undefined }); put($('windNowOut'), `${tws} kn`); };
     $('resume').onclick = () => this.resume();
     $('restart').onclick = () => { $('paused').close(); this.sail(this.options); };
-    $('toMenu').onclick = () => { $('paused').close(); this.openMenu(); };
+    $('toMenu').onclick = () => { $('paused').close(); this.#leaveRoom(); this.openMenu(); };
     $('paused').addEventListener('cancel', (e) => { e.preventDefault(); this.resume(); });
     $('paused').addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.target.closest('button, input, summary')) { e.preventDefault(); this.resume(); } });
-    $('resultMenu').onclick = () => { $('results').close(); this.openMenu(); };
-    $('resultAgain').onclick = () => { $('results').close(); this.sail(this.options); };
+    $('resultMenu').onclick = () => { $('results').close(); this.#leaveRoom(); this.openMenu(); };
+    $('resultAgain').onclick = () => { $('results').close(); if (this.online) this.session.backToLobby(); else this.sail(this.options); };
     $('resultStay').onclick = () => $('results').close();
     this.#showSound();
     addEventListener('resize', () => this.stage.resize());
-    addEventListener('visibilitychange', () => { if (document.hidden) { this.controls.release(); if (this.active) this.pause(); } });
-    this.stage.renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (this.active) this.pause(); this.say('Grafica interrotta dal sistema: riprendo appena possibile', true, 6); });
+    addEventListener('visibilitychange', () => { if (document.hidden) { this.controls.release(); if (this.active && !this.online) this.pause(); } });
+    // Con la pagina in secondo piano la regata online continua: la barca resta collegata.
+    setInterval(() => { if (document.hidden && this.online) { this.world.helm = 0; this.session.step(); this.#events(); } }, 500);
+    addEventListener('pagehide', () => { if (this.lobby.hosting) this.lobby.session.close(); });
+    this.stage.renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (this.active && !this.online) this.pause(); this.say('Grafica interrotta dal sistema: riprendo appena possibile', true, 6); });
   }
   #setQuality(name, manual) {
     this.stage.setQuality(name); this.qualitySeg(name);
@@ -111,32 +123,64 @@ class Game {
   sail(options) {
     this.options = options;
     const s = this.settings, rivals = s.level === 'nessuno' ? 0 : s.rivals;
-    const { evolve, conditions } = options;
-    this.world = new World({ conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'medio' : s.level, rivals, seed: 1 + Math.floor(Math.random() * 1e6) });
+    const { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'medio' : s.level, rivals, seed: 1 + Math.floor(Math.random() * 1e6) };
+    if (this.lobby.hosting) { this.lobby.session.start(spec); return; } // la regata torna da sailTogether, uguale per tutti
+    this.session = null;
+    this.#launch(spec, evolve);
+  }
+  /** Regata fra amici: il programma arriva dalla sala. */
+  sailTogether(race, session) {
+    this.session = session;
+    this.#launch({ ...race, me: session.pid });
+    const back = session.bind(this.world);
+    if (back) this.say('Sei rientrato in regata', false, 4);
+  }
+  /** La sala si è chiusa: in mare si continua contro il computer. */
+  #alone(text) {
+    if (!this.session) return;
+    this.session = null;
+    for (const e of this.world.race.entries) e.remote = e.fresh = false;
+    this.world.race.referee = true;
+    if (this.state !== 'menu') { this.#dress(); this.say(`${text} Continui contro il computer`, true, 6); }
+  }
+  #leaveRoom() { if (!this.session) return; this.session = null; this.lobby.leave(); }
+  /** Comandi che online cambiano significato. */
+  #dress() {
+    const { online } = this, host = online?.hosting;
+    $('warp').hidden = $('restart').hidden = !!online; $('resultAgain').hidden = !!online && !host;
+    put($('resultAgain'), host ? 'Torna in sala con tutti' : 'Altra regata'); put($('toMenu'), online ? 'Esci dalla regata' : 'Torna al menu'); put($('resultMenu'), online ? 'Esci dalla sala' : 'Torna al menu');
+    put($('pausedTitle'), online ? 'Regata in corso' : 'Pausa'); $('pausedNote').hidden = !online; put($('pausedNote'), online ? (host ? `Sala ${online.code}. La regata non si ferma. Se esci si chiude per tutti.` : `Sala ${online.code}. La regata non si ferma mentre leggi.`) : '');
+    put($('resume'), online ? 'Torna a bordo' : 'Riprendi');
+    $('libero').hidden = !(this.world.race.free && !this.evolve && !online);
+  }
+  #launch(spec, evolve = null) {
+    const s = this.settings, { conditions } = spec;
+    this.world = new World(spec);
+    if (this.session) this.session.world = this.world;
     this.evolve = evolve; this.evolveAt = 0;
     this.world.assist = { trim: s.trim, crew: s.crew };
     $('trim').checked = s.trim; $('crew').checked = s.crew;
-    this.world.pilot.set('wind', this.world.player);
+    // Prima del via il pilota sa aspettare e partire; in uscita libera tiene l'angolo.
+    this.world.pilot.set(this.world.race.free ? 'wind' : 'route', this.world.player);
     this.cover = conditions.cover ?? 0.2;
     this.stage.setWorld(this.world); this.stage.setSky(s.daytime, this.cover); this.surf = null; this.lightSeg(s.daytime);
     this.stage.rig.set('segui'); this.plotter.reset(); this.chart.hide(); this.controls.release(); this.controls.togglePilot(false); this.hud.touched = performance.now() + 9000; this.hitAt = -1e9;
     this.warp = 1; this.beeped = 99; this.resultsShown = false;
     $('menu').hidden = true; $('hud').hidden = false; document.body.dataset.view = 'sail'; document.body.classList.remove('sails-open');
-    const manualWind = this.world.race.free && !evolve;
-    $('libero').hidden = !manualWind;
+    this.#dress();
     $('windNow').value = Math.round(conditions.tws); put($('windNowOut'), `${Math.round(conditions.tws)} kn`);
     this.state = 'sail'; this.stage.sailing = true; this.stage.resize();
     this.sound.unlock();
     document.activeElement?.blur?.();
     const touch = matchMedia('(pointer: coarse)').matches;
     if (!s.seenHelp) { this.say(touch ? 'Il pilota è inserito. Per timonare tu, trascina la barra in basso' : 'Il pilota è inserito. Per timonare tu, usa A e D', false, 8); s.seenHelp = true; this.save(); }
-    else if (!this.world.race.free) this.say('Taglia la linea dopo il via, risalendo il vento', false, 5);
+    else if (!this.world.race.free && !this.online) this.say(`Cinque minuti al via. ${touch ? '×1 in alto' : 'Il tasto X'} accelera l’attesa`, false, 6);
   }
 
-  pause() { if (!this.active) return; this.state = 'pause'; this.controls.release(); $('paused').showModal(); }
+  pause() { if (!this.active || $('paused').open) return; if (!this.online) this.state = 'pause'; this.controls.release(); $('paused').showModal(); }
   resume() { $('paused').close(); this.state = 'sail'; this.sound.unlock(); }
   nextView() { this.say(CAMERAS[this.stage.rig.mode] && this.stage.rig.next(), false, 1.2); }
-  nextWarp() { this.warp = WARPS[(WARPS.indexOf(this.warp) + 1) % WARPS.length]; }
+  nextWarp() { if (this.online) return; this.warp = WARPS[(WARPS.indexOf(this.warp) + 1) % WARPS.length]; }
   toggleSound() { this.settings.sound = !this.settings.sound; this.sound.set(this.settings.sound); this.save(); this.#showSound(); }
   #showSound() { $('sound').checked = this.settings.sound; }
   fullscreen() { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => {}); }
@@ -184,6 +228,7 @@ class Game {
         if (e.impulse > 260 && world.time - this.hitAt > 0.35) { this.hitAt = world.time; this.stage.impact(e.x, e.z, force, boats); if (boats.includes(0)) { this.sound.thud(force, !!e.float && !e.float.heavy); this.#buzz(60 + force * 120); } }
         continue;
       }
+      if (e.type === 'signal') { this.sound.horn(0.5); if (e.signal.at < 300) this.say(e.signal.text, false, 4); }
       if (e.type === 'gun') { this.sound.horn(); if (!world.race.player.ocs) this.say('Partiti!'); }
       if (e.type === 'ocs' && mine) this.say('Partenza anticipata: torna sotto la linea', true, 5);
       if (e.type === 'ocsClear' && mine) this.say('Sei di nuovo in regola: parti');
@@ -207,11 +252,12 @@ class Game {
   #results() {
     const { race } = this.world, me = race.player, list = race.standings();
     const place = list.find((s) => s.entry === me).place;
+    const { online } = this;
     put($('resultTitle'), race.entries.length > 1 ? `${place}ª su ${race.entries.length}` : 'Arrivo');
-    put($('resultNote'), `${race.course.name} in ${formatTime(me.time)}${this.newRecord ? '. Nuovo primato personale' : ''}`);
+    put($('resultNote'), `${race.course.name} in ${formatTime(me.time)}${this.newRecord ? '. Nuovo primato personale' : ''}${online && !online.hosting ? `. Aspetta che ${online.hostName} riporti tutti in sala` : ''}`);
     $('resultRows').replaceChildren(...list.map(({ entry, place: p }) => {
       const tr = document.createElement('tr'); if (entry === me) tr.className = 'me';
-      for (const text of [`${p}ª`, entry.name, entry.finished ? formatTime(entry.time) : 'in regata', entry.penalty ? `+${entry.penalty} s` : '–']) { const td = document.createElement('td'); td.textContent = text; tr.append(td); }
+      for (const text of [`${p}ª`, online && entry === me ? `${entry.name} (tu)` : entry.name, entry.finished ? formatTime(entry.time) : 'in regata', entry.penalty ? `+${entry.penalty} s` : '–']) { const td = document.createElement('td'); td.textContent = text; tr.append(td); }
       return tr;
     }));
   }
@@ -231,9 +277,12 @@ class Game {
       this.controls.update(dt);
       const goal = this.goal();
       // Vicino a una boa si torna a tempo reale.
-      const near = this.warp > 2 && goal && distance(world.player.x, world.player.z, goal.x, goal.z) < 160;
+      const near = this.warp > 2 && goal && world.race.clock >= 0 && distance(world.player.x, world.player.z, goal.x, goal.z) < 160;
       if (near) { this.warp = 1; this.say('Boa vicina: tempo reale', false, 2); }
-      world.advance(dt, this.warp);
+      // L'ultimo minuto prima del via si vive in tempo reale.
+      const { race } = world;
+      if (this.warp > 1 && !race.free && race.clock < 0 && race.clock > -63) { this.warp = 1; this.say('Un minuto al via: tempo reale', false, 3); }
+      if (this.online) this.session.step(); else world.advance(dt, this.warp);
       if (this.evolve && world.time > this.evolveAt) {
         this.evolveAt = world.time + 60;
         const next = this.evolve(world.time), { sea } = world;
@@ -248,7 +297,7 @@ class Game {
     const luffing = clamp((world.player.mainSheet - world.player.idealMain - 6) / 18, 0, 1);
     this.sound.update(world.player, { active: sailing, luffing });
     if (!sailing) return;
-    this.hud.marker(stage, goal, world);
+    this.hud.marker(stage, goal, world); this.hud.names(stage, world);
     this.plotter.track(world.player, world.time);
     if (now - this.tickUi < 90) return;
     this.tickUi = now;
@@ -256,7 +305,7 @@ class Game {
     this.hud.gust(world.nextGust());
     this.controls.refresh();
     if (this.chart.open) { this.chart.refresh(); this.chart.plot.draw(world, goal); } else if (document.body.dataset.hud !== 'clean') this.plotter.draw(world, goal);
-    const soon = !world.race.free && world.race.clock < 0 && world.race.clock > -20;
+    const soon = !world.race.free && world.race.clock < 0 && world.race.clock > -30;
     this.hud.presence(this.settings.hud, this.controls.auto, this.controls.busy || this.chart.open || soon, now);
     put($('warp'), `×${this.warp}`);
     if ($('results').open) this.#results();
@@ -265,7 +314,7 @@ class Game {
     const { race } = this.world;
     if (race.free || race.clock >= 0) return;
     const left = Math.ceil(-race.clock);
-    if (left !== this.beeped && (left === 60 || left === 30 || left <= 10)) this.sound.beep(left <= 5 ? 990 : 740);
+    if (left !== this.beeped && (left === 30 || left === 20 || left <= 10)) this.sound.beep(left <= 5 ? 990 : 740);
     this.beeped = left;
   }
 }

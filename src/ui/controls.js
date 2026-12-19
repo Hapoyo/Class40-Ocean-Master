@@ -123,6 +123,10 @@ export class Controls {
     if (by) return ['hand', 'Timoni tu', 'Se lasci, riprende il pilota'];
     if (pilot.mode === 'heading') return ['on', 'Pilota attivo', `Tiene prua ${pad3(pilot.target)}°`];
     if (pilot.mode === 'wind') return ['on', 'Pilota attivo', `Tiene ${twa(pilot.target)}`];
+    if (world.starting) {
+      const { phase, luff } = world.race.player.skipper;
+      return ['on', 'Pilota attivo', luff ? 'Rallenta: è in anticipo' : { attesa: 'Aspetta dietro la linea', ritorno: 'Va a prendere posto', lancio: 'Lancio verso la linea' }[phase]];
+    }
     if (!pilot.plan || !world.destination()) return ['wait', 'Pilota in attesa', 'Posa un punto sulla carta'];
     const how = { up: 'In bolina', down: 'In poppa', reach: 'Diretto' }[pilot.plan.mode];
     return ['on', 'Pilota attivo', `${how}, verso ${this.game.goal()?.name ?? 'la meta'}`];

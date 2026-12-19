@@ -8,7 +8,15 @@ import { MARK_RADIUS, buildCourse, crossesLine, lineSide, roundsMark } from './c
 import { Skipper } from './skipper.js';
 import { keepClear } from './rules.js';
 
-export const COUNTDOWN = 90;
+/** Sequenza di partenza (RRS 26): avviso, preparatorio, ultimo minuto, via. */
+export const COUNTDOWN = 300;
+export const SIGNALS = [
+  { at: 300, name: 'Segnale di avviso', text: 'Cinque minuti: bandiera di classe' },
+  { at: 240, name: 'Preparatorio', text: 'Quattro minuti: bandiera P, da ora sei in regata' },
+  { at: 60, name: 'Ultimo minuto', text: 'Un minuto: la bandiera P scende' },
+];
+/** Barche al massimo in acqua, persone e computer insieme. */
+export const FLEET = 11;
 export const LEVELS = {
   facile: { name: 'Facile', skill: [0.84, 0.9] },
   medio: { name: 'Medio', skill: [0.91, 0.965] },
@@ -16,16 +24,25 @@ export const LEVELS = {
 };
 const RIVALS = [
   { name: 'Maestrale', sail: 'ITA 112', color: 0x1f6f8b }, { name: 'Vent Debout', sail: 'FRA 87', color: 0xc8452f },
+  { name: 'Black Swan', sail: 'SUI 163', color: 0x22262c },
   { name: 'Nordlicht', sail: 'GER 154', color: 0x3f7f4f }, { name: 'Cabo Norte', sail: 'ESP 131', color: 0xd9a21b },
-  { name: 'Grey Heron', sail: 'GBR 168', color: 0x5a5f78 },
+  { name: 'Grey Heron', sail: 'GBR 168', color: 0x5a5f78 }, { name: 'Aurora', sail: 'NOR 144', color: 0x5fb3e0 },
+  { name: 'Saudade', sail: 'POR 118', color: 0xd65f94 }, { name: 'Libeccio', sail: 'ITA 127', color: 0x7a3f8f },
+  { name: 'Oranje Wind', sail: 'NED 151', color: 0x9bbf3a },
 ];
+const MINE = { sail: 'ITA 40', color: 0xe8743b };
+/** Aspetto della barca della persona numero `i`: prende i colori rimasti liberi in fondo alla flotta. */
+export const livery = (i) => (i ? { sail: RIVALS[FLEET - 1 - i].sail, color: RIVALS[FLEET - 1 - i].color } : MINE);
 const PENALTY = { contact: 30, mark: 15 };
 const HARD_HIT = 3200; // N·s oltre i quali l'attrezzatura si danneggia
 
 export class Race {
-  constructor({ courseId = 'bastone', twd = 0, tws = 14, level = 'medio', rivals = 4, seed = 11, current = { speed: 0, dir: 0 } } = {}) {
-    this.course = buildCourse(courseId, twd);
+  constructor({ courseId = 'bastone', twd = 0, tws = 14, level = 'medio', rivals = 4, seed = 11, current = { speed: 0, dir: 0 }, crew = [{ id: 'io', name: 'Tu' }], me = crew[0].id } = {}) {
     this.free = courseId === 'libera';
+    const others = this.free ? 0 : Math.max(0, Math.min(rivals, RIVALS.length, FLEET - crew.length));
+    this.course = buildCourse(courseId, twd, crew.length + others);
+    this.referee = true; // chi decide i contatti: online lo fa solo chi ha aperto la sala
+    this.calls = [];     // ultime decisioni, da trasmettere agli altri
     this.clock = this.free ? 0 : -COUNTDOWN;
     this.current = current;
     this.events = [];
@@ -42,26 +59,30 @@ export class Race {
     const [lo, hi] = LEVELS[level].skill;
     const up = vmgTargets(tws);
     this.entries = [];
-    const slots = [-0.75, 0.55, -0.25, 0.85, 0.15];
     const run = up.up.vmg * KN; // metri al secondo verso la linea
-    const add = (data, boat, skipper = null) => this.entries.push({
-      ...data, boat, skipper, leg: 0, started: this.free, ocs: false, finished: false, time: null, penalty: 0, splits: [], lastContact: -1e9, lastMark: -1e9,
-    });
-    const place = (slot, below) => {
-      const [rx, rz] = headingVec(twd + 90), [ux, uz] = headingVec(twd);
-      const lateral = 80 * slot + below * Math.tan((up.up.twa * Math.PI) / 180);
-      return { x: rx * lateral - ux * below, z: rz * lateral - uz * below, heading: wrap360(twd - up.up.twa), speed: up.up.speed * 0.7, twa: up.up.twa };
+    const total = crew.length + others, [rx, rz] = headingVec(twd + 90), [ux, uz] = headingVec(twd);
+    // Posti in linea e in attesa: mescolati col seme, quindi uguali per tutti quelli che giocano insieme.
+    const shuffle = (n) => { const list = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
+    const slots = shuffle(total), berths = shuffle(total);
+    /** A cinque minuti la flotta gira dietro la linea, su file sfalsate. */
+    const place = (n) => {
+      if (this.free) return { x: rx * n * 45, z: rz * n * 45, heading: wrap360(twd - 70), speed: 5, twa: 70 };
+      const row = berths[n] % 3, col = Math.floor(berths[n] / 3), side = row % 2 ? 1 : -1;
+      const lateral = (col - Math.floor((total - 1) / 3) / 2) * 78 + row * 22 - 22, below = 130 + row * 62;
+      return { x: rx * lateral - ux * below, z: rz * lateral - uz * below, heading: wrap360(twd + 90 * side), speed: up.up.speed * 0.6, twa: -90 * side };
     };
-    const player = this.free
-      ? { x: 0, z: 0, heading: wrap360(twd - 70), speed: 5, twa: 70 }
-      : place(0.35, run * 74);
-    add({ name: 'Tu', sail: 'ITA 40', color: 0xe8743b, player: true }, new Boat({ ...player, ...rig }));
-    if (!this.free) {
-      RIVALS.slice(0, rivals).forEach((r, i) => {
-        const boat = new Boat({ light: true, ...place(slots[i], run * (60 + random() * 12)), ...rig, skill: lo + (hi - lo) * random() });
-        add(r, boat, new Skipper({ slot: slots[i], startDelay: 1 + random() * (level === 'esperto' ? 2 : 6), minHold: 35 + random() * 50 }));
+    const add = (n, data, skill, light, startDelay) => {
+      const slot = total > 1 ? -0.74 + (1.66 * slots[n]) / (total - 1) : 0.3;
+      this.entries.push({
+        ...data, slot, boat: new Boat({ light, ...place(n), ...rig, skill }), skipper: new Skipper({ slot, startDelay, minHold: 35 + random() * 50, patrol: 10 + random() * 60, run }),
+        leg: 0, started: this.free, ocs: false, finished: false, time: null, penalty: 0, splits: [], lastContact: -1e9, lastMark: -1e9,
+        remote: false, fresh: false, // online: governata altrove, e notizie recenti
       });
-    }
+    };
+    crew.forEach((c, i) => add(i, { id: c.id, name: c.name, human: true, player: c.id === me, ...livery(i) }, 1, c.id !== me, 3));
+    RIVALS.slice(0, others).forEach((r, i) => add(crew.length + i, { id: `pc${i}`, ...r }, lo + (hi - lo) * random(), true, 2 + random() * (level === 'esperto' ? 2 : level === 'medio' ? 5 : 11)));
+    // La barca di chi guarda sta sempre al primo posto dell'elenco.
+    this.entries.sort((a, b) => (b.player ? 1 : 0) - (a.player ? 1 : 0));
   }
   get player() { return this.entries[0]; }
   emit(type, entry, data = {}) { this.events.push({ type, entry, ...data }); }
@@ -73,12 +94,14 @@ export class Race {
     this.clock += dt;
     if (this.free) return;
     if (previous < 0 && this.clock >= 0) this.#gun();
-    this.entries.forEach((e, i) => { if (!e.finished) this.#progress(e, before[i]); });
+    for (const s of SIGNALS) if (previous < -s.at + 1e-6 && this.clock >= -s.at + 1e-6) this.emit('signal', null, { signal: s });
+    this.entries.forEach((e, i) => { if (!e.finished && !(e.remote && e.fresh)) this.#progress(e, before[i]); });
     this.#contacts();
   }
 
   #gun() {
     for (const e of this.entries) {
+      if (e.remote && e.fresh) continue;
       const [hx, hz] = headingVec(e.boat.heading);
       e.ocs = lineSide(this.course, e.boat.x + hx * 6.1, e.boat.z + hz * 6.1) > 0;
       if (e.ocs) this.emit('ocs', e);
@@ -117,27 +140,39 @@ export class Race {
       for (const f of this.floats) this.#bump(list[i], f);
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j];
+        if (!this.referee && i) break; // qui si risolvono solo gli urti della propria barca
         const hit = collideHulls(a.boat, b.boat);
         if (!hit) continue;
         if (hit.impulse > 60) this.emit('hit', a, { other: b, impulse: hit.impulse, x: hit.x, z: hit.z });
-        for (const e of [a, b]) if (hit.impulse > HARD_HIT) e.boat.damage = Math.min(0.6, e.boat.damage + (hit.impulse - HARD_HIT) / 90000);
-        if (a.finished || b.finished || this.clock - Math.max(a.lastContact, b.lastContact) < 15) continue;
+        for (const e of [a, b]) if (hit.impulse > HARD_HIT && !(e.remote && e.fresh)) e.boat.damage = Math.min(0.6, e.boat.damage + (hit.impulse - HARD_HIT) / 90000);
+        if (!this.referee || a.finished || b.finished || this.clock - Math.max(a.lastContact, b.lastContact) < 15) continue;
         a.lastContact = b.lastContact = this.clock;
-        const duty = keepClear(a.boat, b.boat);
-        const guilty = duty.boat === a.boat ? a : b;
-        if (this.clock >= 0) guilty.penalty += PENALTY.contact;
-        this.emit('contact', guilty, { other: guilty === a ? b : a, rule: duty.rule, seconds: this.clock >= 0 ? PENALTY.contact : 0 });
+        const duty = keepClear(a.boat, b.boat), guilty = duty.boat === a.boat ? a : b;
+        this.sentence(guilty, guilty === a ? b : a, duty.rule, this.clock >= 0 ? PENALTY.contact : 0);
       }
     }
+  }
+  /** Decisione su un contatto. La penalità la segna solo chi governa davvero la barca in torto. */
+  sentence(guilty, other, rule, seconds) {
+    if (!(guilty.remote && guilty.fresh)) guilty.penalty += seconds;
+    if (this.referee) { this.calls.push({ n: (this.calls.at(-1)?.n ?? 0) + 1, who: guilty.id, other: other.id, rule, seconds }); if (this.calls.length > 6) this.calls.shift(); }
+    this.emit('contact', guilty, { other, rule, seconds });
   }
   #bump(e, f) {
     const hit = f.collide(e.boat);
     if (!hit) return;
     if (hit.impulse > 30) this.emit('hit', e, { float: f, impulse: hit.impulse, x: hit.x, z: hit.z });
-    if (e.finished || this.clock < 0 || this.clock - e.lastMark < 20) return;
+    if (e.finished || this.clock < 0 || this.clock - e.lastMark < 20 || (e.remote && e.fresh)) return;
     e.lastMark = this.clock;
     e.penalty += PENALTY.mark;
     this.emit('touch', e, { mark: f.mark, seconds: PENALTY.mark });
+  }
+
+  /** Prima del via: metri dalla prua alla linea e secondi per raggiungerla alla velocità di adesso (null se non ci si avvicina). */
+  toLine(e) {
+    const b = e.boat, [hx, hz] = headingVec(b.heading), [vx, vz] = headingVec(b.cog);
+    const gap = -lineSide(this.course, b.x + hx * 6.1, b.z + hz * 6.1), closing = lineSide(this.course, vx, vz) * b.sog * KN;
+    return { gap, time: gap <= 0 ? 0 : closing > 0.25 ? gap / closing : null };
   }
 
   /** Metri mancanti all'arrivo lungo il percorso. */

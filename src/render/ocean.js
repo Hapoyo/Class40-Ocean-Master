@@ -320,8 +320,10 @@ export class Ocean {
     const lit = this.material.defines.LIT_WAVES, deviation = sea.foldDeviation(lit) * sea.gain;
     u.uFoam.value.set(z * deviation, Math.max(0.01, deviation * 0.45), clamp((wind.tws - 25) / 15, 0, 1));
     u.uVariance.value = sea.waves.slice(0, lit).reduce((v, w) => v + (w.k * w.a * sea.gain) ** 2 / 2, 0);
+    // Lo shader scava l'acqua solo dentro le barche più vicine: da lontano non si distingue.
+    const close = yachts.length > MAX_HULLS ? [...yachts].sort((a, b) => a.range - b.range) : yachts;
     for (let i = 0; i < MAX_HULLS; i++) {
-      const m = u.uBoats.value[i], y = yachts[i];
+      const m = u.uBoats.value[i], y = close[i];
       if (y) { y.root.updateMatrix(); m.copy(y.root.matrix).invert(); } else m.copy(FAR_AWAY);
     }
     const { shadow, castShadow } = this.sky.sun;

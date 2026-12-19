@@ -63,7 +63,7 @@ export class Stage {
     if (!this.ocean) this.ocean = new Ocean(this.scene, this.sky, this.detail, this.gust, this.foam);
     this.ocean.uniforms.uGust.value = this.gust;
     this.ocean.setQuality(this.quality);
-    this.yachts = world.race.entries.map((e) => new Yacht(this.scene, this.model, { color: e.color, name: e.player ? 'Ocean Master' : e.name, sail: e.sail, player: !!e.player, detail: this.detail }));
+    this.yachts = world.race.entries.map((e) => new Yacht(this.scene, this.model, { color: e.color, name: e.name === 'Tu' ? 'Ocean Master' : e.name, sail: e.sail, player: !!e.player, detail: this.detail }));
     this.foam.setBoats(world.race.entries.length);
     this.poses = world.race.entries.map(() => ({ heave: 0, pitch: 0 }));
     const flow = this.flow?.visible ?? false;

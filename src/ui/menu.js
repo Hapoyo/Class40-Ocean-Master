@@ -1,7 +1,7 @@
 /** Schermata iniziale: percorso, vento scelto o previsto, avversari e aiuti. */
 import { NM, formatTime } from '../core/math.js';
 import { COURSES, buildCourse } from '../race/course.js';
-import { LEVELS } from '../race/race.js';
+import { FLEET, LEVELS } from '../race/race.js';
 import { DAYTIMES } from '../render/sky.js';
 import { saveSettings, windBand } from '../services/storage.js';
 import { PLACES, fetchForecast, forecastAt } from '../services/weather.js';
@@ -22,7 +22,9 @@ export class Menu {
     const towards = { swellFrom: { vento: 'Come il vento', traverso: 'Di traverso', contro: 'Contro vento' }, currentFrom: { vento: 'Col vento', traverso: 'Di traverso', contro: 'Contro vento' } };
     for (const [id, options] of Object.entries(towards)) segmented(id, options, (v) => { settings[id] = v; this.refresh(); })(settings[id]);
     this.daytimes = segmented('daytimes', Object.fromEntries(Object.entries(DAYTIMES).map(([k, v]) => [k, v.name])), (v) => { settings.daytime = v; this.onLook?.(); });
-    this.levels = segmented('levels', { nessuno: 'Nessuno', ...Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [k, v.name])) }, (v) => { settings.level = v; });
+    this.levels = segmented('levels', { nessuno: 'Nessuno', ...Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [k, v.name])) }, (v) => { settings.level = v; this.refresh(); });
+    $('setRivals').value = settings.rivals; $('setRivals').oninput = () => { settings.rivals = +$('setRivals').value; this.refresh(); };
+    this.mode = segmented('mode', { solo: 'Contro il computer', online: 'Con gli amici' }, (v) => { settings.mode = v; this.refresh(); }); this.mode(settings.mode);
     this.daytimes(settings.daytime); this.levels(settings.level);
     for (const [id, key] of [['setTrim', 'trim'], ['setCrew', 'crew']]) { $(id).checked = settings[key]; $(id).onchange = (e) => { settings[key] = e.target.checked; }; }
     $('source').onchange = (e) => { this.source = e.target.value; $('local').hidden = this.source !== 'locale'; $('live').hidden = this.source !== 'reale'; this.refresh(); };
@@ -81,8 +83,13 @@ export class Menu {
       cover: tws < 12 ? 0.12 : tws < 22 ? 0.35 : tws < 29 ? 0.7 : 0.95 };
   }
   refresh() {
-    const { settings } = this, free = settings.courseId === 'libera';
-    $('levelBox').hidden = free;
+    const { settings, lobby } = this, free = settings.courseId === 'libera', online = settings.mode === 'online', guest = online && lobby?.active && !lobby.hosting;
+    $('online').hidden = !online;
+    for (const input of $('mode').querySelectorAll('input')) input.disabled = !!lobby?.active;
+    for (const id of ['courseBox', 'windBox']) $(id).hidden = guest;
+    $('levelBox').hidden = free || guest; $('rivalsRow').hidden = settings.level === 'nessuno';
+    const friends = online && lobby?.active ? lobby.session.crew.length : 1;
+    $('setRivals').max = FLEET - friends; $('setRivals').value = settings.rivals; $('setRivalsOut').textContent = String(Math.min(settings.rivals, FLEET - friends));
     const own = seaFromWind(settings.wind, FETCH[settings.courseId] ?? 60), hs = Math.hypot(own.hs, settings.swell), grade = douglas(hs);
     $('setSwellOut').textContent = `${comma(settings.swell)} m`; $('setCurrentOut').textContent = `${comma(settings.current)} kn`;
     $('setWindOut').textContent = `${settings.wind} kn`;
@@ -91,14 +98,17 @@ export class Menu {
     const best = settings.records[`${settings.courseId}/${windBand(tws)}`];
     const length = free ? 0 : buildCourse(settings.courseId, 0).length / NM;
     $('record').textContent = free ? 'Posa un punto sulla carta per scegliere la meta. Il vento si può cambiare in mare.' : `${comma(length)} miglia di percorso. ${best ? `Il tuo primato con vento ${windBand(tws)}: ${formatTime(best)}` : `Nessun primato con vento ${windBand(tws)}`}`;
-    $('start').disabled = !c;
-    $('start').textContent = c ? 'Salpa' : 'Scarica prima le previsioni';
+    $('start').disabled = !c || guest || (online && !lobby?.active);
+    $('start').textContent = guest ? `Aspetta il via di ${lobby.session.hostName}` : !c ? 'Scarica prima le previsioni' : online ? (!lobby?.active ? 'Apri una sala o entra con un codice' : friends > 1 ? `Dai il via a ${friends} giocatori` : 'Salpa, chi manca resta fuori') : 'Salpa';
+    $('start').classList.toggle('long', $('start').textContent.length > 12);
+    if (c && online && lobby?.hosting) lobby.session.setConfig({ courseId: settings.courseId, rivals: settings.level === 'nessuno' ? 0 : settings.rivals, conditions: c });
   }
   #submit(onStart) {
     const conditions = this.conditions();
     if (!conditions) return;
     // Sotto i 6 nodi i comitati di regata non danno la partenza.
     if (conditions.tws < 6 && this.settings.courseId !== 'libera') { $('wxStatus').textContent = `Solo ${comma(conditions.tws)} kn: troppo poco per dare la partenza. Scegli un’altra ora o l’uscita libera.`; $('wxStatus').scrollIntoView({ block: 'center' }); return; }
+    if (this.settings.mode === 'online' && !this.lobby?.hosting) return;
     saveSettings(this.settings);
     this.twd = undefined;
     const rows = this.source === 'reale' ? this.forecast.rows : null;

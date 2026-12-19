@@ -25,12 +25,14 @@ function singleFile() {
 export default defineConfig(({ mode }) => ({
   base: './',
   define: { __SINGLE__: JSON.stringify(mode === 'single') },
+  optimizeDeps: { include: ['peerjs'] }, // si carica solo entrando in sala: così lo sviluppo non ricarica la pagina
   build: {
     target: 'es2022',
     outDir: mode === 'single' ? 'dist-single' : 'dist',
     assetsInlineLimit: mode === 'single' ? 50_000_000 : 4096,
     chunkSizeWarningLimit: 900,
     modulePreload: mode !== 'single' && undefined,
+    rollupOptions: mode === 'single' ? { output: { inlineDynamicImports: true } } : undefined,
   },
   plugins: mode === 'single' ? [singleFile()] : [],
 }));

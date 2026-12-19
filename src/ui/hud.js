@@ -1,5 +1,6 @@
 /** Strumenti, stato della regata, segnale della boa e messaggi. */
 import { NM, angleDiff, bearing, distance, formatTime, pad3, rad } from '../core/math.js';
+import { SIGNALS } from '../race/race.js';
 import { $, comma, put } from './dom.js';
 
 export const range = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${comma(m / NM, m < 18520 ? 2 : 1)} mg`);
@@ -60,16 +61,31 @@ export class Hud {
     const before = !race.free && race.clock < 0;
     put($('clock'), race.free ? formatTime(race.clock) : before ? formatTime(Math.ceil(-race.clock)) : formatTime(e.finished ? e.time : race.clock));
     document.querySelector('.clock').classList.toggle('soon', before && race.clock > -11);
-    put($('phase'), race.free ? 'in mare' : before ? 'al via' : e.finished ? 'arrivato' : e.ocs ? 'partenza anticipata' : !e.started ? 'taglia la linea' : race.course.name);
-    if (goal) {
+    put($('phase'), race.free ? 'in mare' : before ? (race.clock < -SIGNALS[1].at ? 'avviso' : race.clock < -SIGNALS[2].at ? 'preparatorio' : 'ultimo minuto') : e.finished ? 'arrivato' : e.ocs ? 'partenza anticipata' : !e.started ? 'taglia la linea' : race.course.name);
+    if (before && !world.waypoint) {
+      const { gap, time } = race.toLine(e);
+      put($('goalName'), gap < 0 ? 'Oltre la linea' : 'Linea'); put($('goalInfo'), gap < 0 ? range(-gap) : `${range(gap)}${time !== null && time < 600 ? `, ${Math.round(time)} s` : ''}`);
+    } else if (goal) {
       put($('goalName'), goal.name);
       put($('goalInfo'), `${pad3(bearing(b.x, b.z, goal.x, goal.z))}° ${range(distance(b.x, b.z, goal.x, goal.z))}`);
     } else { put($('goalName'), race.free ? 'Nessuna rotta' : ''); put($('goalInfo'), ''); }
     if (race.free) { put($('placing'), ''); put($('penalty'), ''); } else {
       const place = race.standings().find((s) => s.entry === e).place;
-      put($('placing'), before ? `${race.entries.length} barche` : `${place}ª di ${race.entries.length}`);
+      put($('placing'), before ? '' : `${place}ª di ${race.entries.length}`);
       put($('penalty'), e.penalty ? `Penalità +${e.penalty} s` : '');
     }
+  }
+  /** Nomi sopra le barche degli altri giocatori. */
+  names(stage, world) {
+    const box = $('names'), list = world.race.entries.filter((e) => e.human && !e.player);
+    while (box.children.length < list.length) box.append(document.createElement('span'));
+    [...box.children].forEach((el, i) => {
+      const e = list[i], b = e?.boat, p = e && distance(world.player.x, world.player.z, b.x, b.z) < 1500 ? stage.project(b.x, b.heave + 20.5, b.z) : null;
+      el.hidden = !p || p.x < -40 || p.x > innerWidth + 40 || p.y < 50;
+      if (el.hidden) return;
+      put(el, e.fresh ? e.name : `${e.name} (pilota)`); el.style.setProperty('--c', `#${e.color.toString(16).padStart(6, '0')}`);
+      el.style.transform = `translate(-50%, -100%) translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+    });
   }
   /** Nome e distanza della meta: sopra il punto se è in vista, altrimenti al bordo con la freccia che dice da che parte girarsi. */
   marker(stage, goal, world) {

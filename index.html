@@ -16,8 +16,23 @@
 <main id="menu" class="menu" hidden>
   <form id="setup" class="card">
     <header><h1>Class40 Ocean Master</h1><p>Scegli percorso e vento, poi molla gli ormeggi.</p></header>
-    <fieldset><legend>Percorso</legend><div id="courses" class="choices"></div><p id="record" class="note"></p></fieldset>
-    <fieldset><legend>Vento</legend>
+    <fieldset id="modeBox"><legend>Regata</legend><div class="seg" id="mode"></div>
+      <div id="online" hidden>
+        <div id="doorway">
+          <label class="field">Il tuo nome<input id="myName" maxlength="14" autocomplete="nickname" placeholder="Come ti vedono gli altri"></label>
+          <div class="doors"><button type="button" class="btn" id="openRoom">Apri una sala</button><span>oppure</span><label class="field">Codice ricevuto<input id="roomCode" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label><button type="button" class="btn" id="joinRoom">Entra</button></div>
+          <p class="note">Chi apre la sala sceglie percorso e vento e dà il via. I browser si collegano fra loro: chi è in sala può vedere il tuo indirizzo di rete, quindi gioca con persone che conosci.</p>
+        </div>
+        <div id="room" hidden>
+          <div class="code"><small>Codice della sala</small><strong id="codeOut"></strong><button type="button" class="btn" id="invite">Invita</button></div>
+          <ul id="crewList"></ul><p id="raceCard" class="note"></p>
+          <button type="button" class="btn" id="leaveRoom">Esci dalla sala</button>
+        </div>
+        <p id="netStatus" class="note" role="status"></p>
+      </div>
+    </fieldset>
+    <fieldset id="courseBox"><legend>Percorso</legend><div id="courses" class="choices"></div><p id="record" class="note"></p></fieldset>
+    <fieldset id="windBox"><legend>Vento</legend>
       <div class="seg" id="source"><label><input type="radio" name="source" value="locale" checked><span>Scelto da me</span></label><label><input type="radio" name="source" value="reale"><span>Previsioni reali</span></label></div>
       <div id="local">
         <div class="slider"><label for="setWind">Intensità</label><input id="setWind" type="range" min="6" max="38" step="1"><output id="setWindOut"></output></div>
@@ -38,7 +53,8 @@
         <p class="note">Dati <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0), uso non commerciale. Previsioni per il gioco, non per navigare.</p>
       </div>
     </fieldset>
-    <fieldset id="levelBox"><legend>Avversari</legend><div class="seg" id="levels"></div></fieldset>
+    <fieldset id="levelBox"><legend>Avversari</legend><div class="seg" id="levels"></div>
+      <div class="slider" id="rivalsRow"><label for="setRivals">Barche</label><input id="setRivals" type="range" min="1" max="10" step="1"><output id="setRivalsOut"></output></div></fieldset>
     <fieldset><legend>Luce</legend><div class="seg" id="daytimes"></div></fieldset>
     <fieldset><legend>Aiuti a bordo</legend>
       <label class="check"><input type="checkbox" id="setTrim"><span>Scotte automatiche<small>Vele sempre regolate, 2% di velocità in meno</small></span></label>
@@ -65,6 +81,7 @@
     <button class="icon" id="pause" aria-label="Pausa"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
   </nav>
   <button id="chart" class="panel" aria-label="Apri la carta"><canvas id="plotter"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button>
+  <div id="names" aria-hidden="true"></div>
   <div id="marker" hidden><i></i><span></span></div>
   <p id="hint" role="status"></p>
 
@@ -98,13 +115,14 @@
   </section>
 </div>
 
-<dialog id="paused"><h2>Pausa</h2>
+<dialog id="paused"><h2 id="pausedTitle">Pausa</h2><p id="pausedNote" class="note" hidden></p>
   <div class="row"><span>Grafica</span><div class="seg" id="quality"></div></div>
   <div class="row"><span>Luce</span><div class="seg" id="light"></div></div>
   <div class="row"><span>Strumenti</span><div class="seg" id="hudMode"></div></div>
   <label class="check"><input type="checkbox" id="sound"><span>Suoni</span></label>
   <details id="help"><summary>Comandi e come si regola la barca</summary>
     <ul class="keys" id="keys"></ul>
+    <p>La partenza dura cinque minuti: bandiera di classe a cinque, bandiera P a quattro, la P scende a un minuto, poi il via. In alto leggi quanto manca alla linea e in quanti secondi ci arrivi. Se la tagli prima del via devi rientrare.</p>
     <p>La tacca sui cursori di randa e fiocco segna la regolazione giusta per il vento apparente del momento. Se lasci troppo, la vela fileggia. Se cazzi troppo, la barca sbanda e rallenta.</p>
     <p>Oltre i 25° di sbandamento il Class40 rallenta: riempi la zavorra sopravento o prendi una mano. Le chiazze scure sull’acqua sono raffiche in arrivo.</p>
     <p>La targhetta con la luce dice sempre chi timona. Verde: governa il pilota. Arancio: governi tu. Toccala per scegliere il modo del pilota e correggere la rotta con −10, −1, +1 e +10. Se prendi la barra il pilota si fa da parte, e riprende appena la lasci.</p>

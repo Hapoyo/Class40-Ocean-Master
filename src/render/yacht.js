@@ -203,8 +203,10 @@ export class Yacht {
     const steer = boat.rudder * rad(24);
     const axis = Yacht.axis ??= new THREE.Vector3(0, 1, 0), q = Yacht.q ??= new THREE.Quaternion();
     this.rudders.forEach((r, i) => r.quaternion.copy(this.rudderRest[i]).multiply(q.setFromAxisAngle(axis, steer)));
-    this.detail.visible = cameraDistance < 110;
-    this.helmsman.visible = this.mate.visible = cameraDistance < 260;
+    this.range = cameraDistance;
+    // Con undici barche in acqua la minuteria si disegna solo dove si può distinguere.
+    this.detail.visible = cameraDistance < (this.player ? 110 : 75);
+    this.helmsman.visible = this.mate.visible = cameraDistance < (this.player ? 260 : 150);
     // Il timoniere siede sul lato sopravento, rivolto verso prua.
     const windward = -Math.sign(boat.awa || 1);
     this.helmSide += (windward - this.helmSide) * Math.min(1, dt * 1.6);
@@ -222,7 +224,9 @@ export class Yacht {
     const turn = Math.sin(time * 8.5) * this.grind;
     this.mate.position.set(s * 1.02, 0.61 - this.dip - Math.abs(turn) * 0.02, -3.45); this.mate.rotation.set(sway + two.a + Math.cos(time * 8.5) * 0.06 * this.grind, s * 0.95 + turn * 0.16, upright + two.b); this.mate.scale.x = s < 0 ? -1 : 1;
     this.displays?.update(boat, dt, light.night > 0);
-    this.sails.update(boat, time, dt);
+    // Le vele lontane si ricalcolano una volta ogni tre fotogrammi.
+    this.rest = (this.rest ?? 0) + dt; this.turn3 = ((this.turn3 ?? Math.floor(Math.random() * 3)) + 1) % 3;
+    if (cameraDistance < 160 || this.turn3 === 0 || dt === 0) { this.sails.update(boat, time, this.rest); this.rest = 0; }
     for (const v of this.airs) v.set(-rad(boat.awaSteady), boat.aws * 0.5144, time % 1000);
   }
   dispose() {

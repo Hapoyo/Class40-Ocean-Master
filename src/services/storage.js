@@ -1,10 +1,11 @@
 /** Preferenze e primati salvati nel browser. Se lo spazio locale è bloccato il gioco funziona lo stesso. */
 const KEY = 'class40-ocean-master';
-const DEFAULTS = { version: 1, courseId: 'bastone', wind: 14, swell: 0.6, swellFrom: 'traverso', current: 0.3, currentFrom: 'traverso', level: 'medio', rivals: 4, daytime: 'giorno', quality: null, sound: true, trim: true, crew: true, seenHelp: false, hud: 'auto', records: {} };
+const DEFAULTS = { version: 2, courseId: 'bastone', wind: 14, swell: 0.6, swellFrom: 'traverso', current: 0.3, currentFrom: 'traverso', level: 'medio', rivals: 10, daytime: 'giorno', quality: null, sound: true, trim: true, crew: true, seenHelp: false, hud: 'auto', name: '', mode: 'solo', records: {} };
 
 export function loadSettings(store = safeStore()) {
   try {
     const saved = JSON.parse(store?.getItem(KEY) ?? '{}');
+    if (saved && saved.version !== DEFAULTS.version) { delete saved.rivals; saved.version = DEFAULTS.version; } // dalla 6.0 la flotta è di 11 barche
     return { ...DEFAULTS, ...(saved && typeof saved === 'object' ? saved : {}), records: { ...(saved?.records ?? {}) } };
   } catch { return { ...DEFAULTS, records: {} }; }
 }

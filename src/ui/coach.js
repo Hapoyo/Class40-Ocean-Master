@@ -4,6 +4,22 @@ import { HEADSAILS, recommendedPlan } from '../sim/sails.js';
 
 const SAIL = { solent: ['Il solent', 'cazzato'], trinchetta: ['La trinchetta', 'cazzata'], code0: ['Il code 0', 'cazzato'], gennaker: ['Il gennaker', 'cazzato'] };
 
+/** Prima del via: lato favorito della linea e anticipo o ritardo. */
+function startTip(world, entry) {
+  const { race, air } = world, left = -race.clock;
+  if (left > 70) {
+    const turn = air ? angleDiff(air.twd, race.course.line.up) : 0;
+    return Math.abs(turn) > 3 ? `Vento girato di ${Math.round(Math.abs(turn))}°: conviene partire ${turn > 0 ? 'vicino al comitato' : 'vicino alla boa'}` : null;
+  }
+  const { gap, time } = race.toLine(entry);
+  if (gap < 0) return 'Sei oltre la linea: rientra prima del via';
+  if (world.starting && world.helm === 0) return null; // ci pensa il pilota
+  if (time === null) return left < 35 ? 'Punta la linea: il via è vicino' : null;
+  const early = Math.round(left - time);
+  if (early > 8 && gap < 120) return `In anticipo di ${early} s: lasca o allontanati`;
+  return early < -8 ? `In ritardo di ${-early} s: cazza e punta la linea` : null;
+}
+
 export function advice(world) {
   const { race, player: b, assist } = world, entry = race.player;
   const heel = Math.abs(b.heelSteady), twa = Math.abs(b.steady?.twa ?? b.twa);
@@ -13,6 +29,7 @@ export function advice(world) {
   if (b.kiteStress > 0.45) return `${SAIL[b.headsail][0]} sta per rompersi: ammaina`;
   if (twa > 172 && b.tws > 12) return 'Rischio di strambata: orza un poco';
   if (world.shade && (race.free || race.clock > 5)) return `Sei nella coperta di ${world.shade.name}: cerca aria pulita`;
+  if (!race.free && race.clock < 0 && race.clock > -130) { const tip = startTip(world, entry); if (tip) return tip; }
   if (b.manoeuvring || world.pilot.manoeuvre) return null;
   if (!assist.trim) {
     const main = b.mainSheet - b.idealMain, head = b.headSheet - b.idealHead;

@@ -9,20 +9,21 @@ export const COURSES = {
   libera: { name: 'Uscita libera', detail: 'Nessuna regata: scegli tu dove andare', legs: [] },
 };
 
-const LINE_LENGTH = 190;
+/** Mezza linea in metri: con una flotta numerosa il comitato la allunga. */
+const halfLine = (boats) => (boats > 6 ? 130 : 95);
 export const MARK_RADIUS = 1.4;
 
 const polarPoint = (angle, range) => { const [x, z] = headingVec(angle); return { x: x * range, z: z * range }; };
 
 /** Genera linea, boe e arrivo. L'origine è il centro della linea di partenza. */
-export function buildCourse(id, twd) {
+export function buildCourse(id, twd, boats = 5) {
   const def = COURSES[id];
   const [rx, rz] = headingVec(twd + 90);
-  const half = LINE_LENGTH / 2;
+  const half = halfLine(boats);
   const line = {
     committee: { x: rx * half, z: rz * half }, // dritta guardando il vento
     pin: { x: -rx * half, z: -rz * half },
-    x: 0, z: 0, up: twd,
+    x: 0, z: 0, up: twd, half,
   };
   const marks = def.legs.map(([angle, range, name], i) => ({ ...polarPoint(twd + angle, range), name: `Boa ${i + 1}`, label: name, index: i }));
   const before = { x: 0, z: 0 };
@@ -54,7 +55,8 @@ export function lineSide(course, x, z) {
   const [ux, uz] = headingVec(course.line.up);
   return x * ux + z * uz;
 }
-const alongLine = (course, x, z) => {
+/** Coordinata lungo la linea: positiva verso la barca comitato. */
+export const alongLine = (course, x, z) => {
   const [rx, rz] = headingVec(course.line.up + 90);
   return x * rx + z * rz;
 };
@@ -65,7 +67,7 @@ export function crossesLine(course, a, b) {
   if ((sa < 0) === (sb < 0)) return 0;
   const f = sa / (sa - sb);
   const pos = alongLine(course, a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f);
-  if (Math.abs(pos) > LINE_LENGTH / 2) return 0;
+  if (Math.abs(pos) > course.line.half) return 0;
   return sb >= 0 ? 1 : -1;
 }
 
