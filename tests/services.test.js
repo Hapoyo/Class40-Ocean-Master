@@ -49,6 +49,7 @@ test('errori comprensibili', async () => {
 test('salvataggi: dati corrotti o memoria bloccata non fermano il gioco', () => {
   assert.equal(loadSettings({ getItem: () => '{rotto' }).courseId, 'bastone');
   assert.equal(loadSettings(null).sound, true);
+  const old = loadSettings({ getItem: () => '{"version":1,"rivals":4,"wind":20}' }); assert.equal(old.rivals, 10); assert.equal(old.wind, 20);
   assert.equal(saveSettings({}, { setItem() { throw new Error('pieno'); } }), false);
 });
 

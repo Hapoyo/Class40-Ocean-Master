@@ -60,6 +60,34 @@ for (const [courseId, tws] of [['bastone', 8], ['bastone', 30], ['doppio', 16], 
   });
 }
 
+test('partenza: cinque minuti, segnali e undici barche che partono bene', () => {
+  const w = new World({ conditions: { tws: 14, twd: 40, gust: 17.5, shift: 6 }, courseId: 'bastone', level: 'medio', rivals: 10, seed: 3 });
+  w.assist.crew = true; w.pilot.set('route', w.player);
+  assert.equal(w.race.clock, -300); assert.equal(w.race.entries.length, 11);
+  assert.equal(new Set(w.race.entries.map((e) => e.color)).size, 11);
+  for (const a of w.race.entries) for (const b of w.race.entries) assert.ok(a === b || Math.hypot(a.boat.x - b.boat.x, a.boat.z - b.boat.z) > 30, 'barche troppo vicine');
+  const signals = [];
+  let far = 0;
+  while (w.race.clock < 45) {
+    w.tick(STEP);
+    for (const e of w.race.drainEvents()) { if (e.type === 'signal') signals.push(e.signal.at); if (e.type === 'gun') signals.push(0); }
+    if (w.race.clock < 0) for (const e of w.race.entries) far = Math.max(far, Math.hypot(e.boat.x, e.boat.z));
+  }
+  assert.deepEqual(signals, [300, 240, 60, 0]);
+  assert.ok(far < 500, 'prima del via si resta vicini alla linea');
+  const started = w.race.entries.filter((e) => e.started);
+  assert.ok(started.length >= 9, `partite ${started.length}`); assert.ok(started.filter((e) => e.startTime < 20).length >= 6);
+  assert.ok(w.race.player.started && w.race.player.startTime < 25, 'il pilota di chi gioca parte puntuale');
+});
+
+test('distanza e tempo dalla linea', () => {
+  const w = new World({ conditions: { tws: 12, twd: 0, shift: 0, gust: 12 }, courseId: 'bastone', rivals: 0 });
+  Object.assign(w.player, { x: 0, z: 56.1, heading: 0, cog: 0, sog: 10 });
+  const { gap, time } = w.race.toLine(w.race.player);
+  assert.ok(Math.abs(gap - 50) < 0.1); assert.ok(Math.abs(time - 50 / 5.14) < 0.1);
+  w.player.cog = 180; assert.equal(w.race.toLine(w.race.player).time, null);
+});
+
 test('chi anticipa la partenza deve rientrare', () => {
   const w = new World({ conditions: { tws: 12, twd: 0 }, courseId: 'bastone', rivals: 0 });
   w.race.clock = -0.5; Object.assign(w.player, { x: 0, z: -30 });

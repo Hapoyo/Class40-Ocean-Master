@@ -1,10 +1,20 @@
-# Class40 Ocean Master 5.3
+# Class40 Ocean Master 6.0
 
-Simulatore di regata 3D su un Class40 moderno, per computer e telefono.
+Simulatore di regata 3D su un Class40 moderno, per computer e telefono. Da solo contro dieci avversari o online con gli amici.
 
 ## Giocare subito
 
-Apri `Gioca.html` con un doppio clic. È un file unico: non serve installare nulla e funziona senza rete. La connessione serve solo per le previsioni reali.
+Apri `Gioca.html` con un doppio clic. È un file unico: non serve installare nulla. La rete serve solo per le regate fra amici e le previsioni reali.
+
+Il file non sta nel codice: si crea con `npm run build:single` (esce in `dist-single/index.html`) oppure si scarica da **Actions**, dentro l'archivio `sito` dell'ultimo controllo riuscito.
+
+## Regate fra amici
+
+Nel menu scegli **Con gli amici**, apri una sala e manda il codice. I dettagli sono in [docs/ONLINE.md](docs/ONLINE.md).
+
+## Pagina web
+
+In **Settings > Pages** scegli **GitHub Actions** come sorgente: a ogni modifica su `main` il gioco viene controllato e messo online.
 
 ## Lavorare sul codice
 
@@ -18,7 +28,7 @@ npm run dev
 | Comando | Cosa fa |
 |---|---|
 | `npm run dev` | Avvia il gioco su http://localhost:5173, visibile solo dal tuo computer |
-| `npm test` | Esegue i test: vela, vento, mare, urti, regate complete, carta, meteo, modello 3D |
+| `npm test` | Esegue i test: vela, vento, mare, urti, regate complete, regate online, carta, meteo, modello 3D |
 | `npm run build` | Crea la versione per un sito in `dist/` (percorsi relativi, va bene anche GitHub Pages) |
 | `npm run build:single` | Crea il file unico in `dist-single/index.html` |
 | `npm run check` | Test e tutte e due le build |
@@ -30,10 +40,12 @@ npm run dev
 | `src/sim` | Polari, vele, dinamica, urti, vento, onde, navigazione, pilota. Nessuna dipendenza dal browser |
 | `src/race` | Percorsi, partenza, precedenze, avversari, classifica |
 | `src/render` | Mare, cielo, barca, vele, scie, telecamere |
-| `src/ui` | Menu, strumenti, carta, comandi, consigli, suoni |
+| `src/net` | Regate fra amici: collegamento, sala, sincronizzazione |
+| `src/ui` | Menu, sala, strumenti, carta, comandi, consigli, suoni |
 | `src/services` | Previsioni Open-Meteo, salvataggi |
 | `tools` | Generatore Python del modello 3D |
 | `docs/GRAFICA.md` | Come nascono cielo, mare e barca, e livelli di qualità |
+| `docs/ONLINE.md` | Come funzionano le regate fra amici |
 | `docs/FISICA.md` | Come funziona il modello velico, con formule, fonti e limiti |
 
 ## Modello 3D
@@ -53,10 +65,11 @@ Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori d
 - Gli scow più recenti sono più veloci del Mach 40.3 al lasco.
 - Le precedenze coprono mure opposte, sopravento e sottovento, libera dalla poppa. Non c'è la zona delle boe.
 - Le penalità sono in secondi, non in giri.
-- Non ci sono coste, fondali o multigiocatore.
+- Non ci sono coste né fondali.
+- Online non c'è un arbitro contro chi bara.
 - Le previsioni Open-Meteo sono gratuite solo per uso non commerciale.
 - Non usare il gioco per navigare.
 
 ## Licenze di terzi
 
-Three.js (MIT), Barlow e Barlow Condensed (SIL OFL 1.1), dati meteo Open-Meteo (CC BY 4.0), dati di barca dai certificati pubblici ORC. Barca, livrea e avversari sono originali e non riproducono uno scafo reale.
+Three.js (MIT), PeerJS (MIT), Barlow e Barlow Condensed (SIL OFL 1.1), dati meteo Open-Meteo (CC BY 4.0), dati di barca dai certificati pubblici ORC. Barca, livrea e avversari sono originali e non riproducono uno scafo reale.

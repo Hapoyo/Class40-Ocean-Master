@@ -1,5 +1,28 @@
 # Modifiche
 
+## 6.0.0
+
+### Partenza
+
+- Cinque minuti prima del via, con la sequenza vera: bandiera di classe a cinque, P a quattro, P ammainata a uno, via. Le bandiere salgono sulla barca comitato e suona la tromba.
+- Il riquadro in alto dice quanto manca alla linea e in quanti secondi ci arrivi. I consigli dicono se sei in anticipo o in ritardo e quale lato conviene.
+- Il pilota aspetta dietro la linea, prende posto e parte. Niente vele volanti né zavorra prima del lancio.
+- Da soli si può accelerare l'attesa. All'ultimo minuto si torna in tempo reale.
+
+### Flotta
+
+- Dieci avversari, undici barche in tutto. Il numero si sceglie nel menu.
+- Linea di partenza più lunga quando la flotta è numerosa.
+- Gli avversari girano dietro la linea, scelgono il posto e calcolano il lancio. Valutano più rotte contro tutte le barche vicine, non una alla volta.
+- Le barche lontane pesano meno sulla grafica.
+
+### Regate fra amici
+
+- Sala con codice di cinque caratteri, invito, elenco dei giocatori, via dato da chi ospita.
+- Stesso vento, stesse onde e stesso orologio per tutti. Nomi sopra le barche degli amici.
+- Chi perde la linea prosegue col pilota e può rientrare. Se chi ospita esce, la regata continua.
+- Funziona fra browser e dentro un artifact di Claude.
+
 ## 5.3.0
 
 ### Contatti

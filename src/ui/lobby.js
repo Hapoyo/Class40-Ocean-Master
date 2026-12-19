@@ -6,8 +6,6 @@ import { CODE_LENGTH, chooseTransport, cleanCode } from '../net/transport.js';
 import { saveSettings } from '../services/storage.js';
 import { $, comma, put } from './dom.js';
 
-/** Dove gli amici trovano il gioco se questa copia è aperta da un file. */
-export const HOME_URL = 'https://hapoyo.github.io/Class40-Ocean-Master/';
 const tab = { get: (k) => { try { return sessionStorage.getItem(`class40-${k}`); } catch { return null; } }, set: (k, v) => { try { if (v) sessionStorage.setItem(`class40-${k}`, v); else sessionStorage.removeItem(`class40-${k}`); } catch { /* memoria chiusa: si gioca lo stesso */ } } };
 
 export class Lobby {
@@ -55,13 +53,14 @@ export class Lobby {
   }
   leave() { this.session?.close(); this.session = null; tab.set('room', null); this.status(''); this.refresh(); }
   async invite() {
-    const { code } = this.session, inClaude = !!window.claude?.use;
-    const base = /^https?:$/.test(location.protocol) ? location.origin + location.pathname : HOME_URL, url = `${base}#sala=${code}`;
-    const text = inClaude ? `Regata su Class40 Ocean Master: apri il gioco, scegli "Con gli amici" e scrivi il codice ${code}` : `Regata su Class40 Ocean Master. Codice della sala: ${code}`;
+    const { code } = this.session;
+    // Un link apre direttamente la sala solo se il gioco sta su un sito; da file o da Claude si manda il codice.
+    const url = !window.claude?.use && /^https?:$/.test(location.protocol) ? `${location.origin}${location.pathname}#sala=${code}` : null;
+    const text = url ? `Regata su Class40 Ocean Master. Codice della sala: ${code}` : `Regata su Class40 Ocean Master: apri il gioco, scegli "Con gli amici" e scrivi il codice ${code}`;
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share(inClaude ? { text } : { text, url });
-      else { await navigator.clipboard.writeText(inClaude ? text : `${text}\n${url}`); this.status('Invito copiato: incollalo in un messaggio.'); }
-    } catch (error) { if (error.name !== 'AbortError') this.status(inClaude ? `Dai agli amici il codice ${code}.` : `Manda agli amici questo link: ${url}`); }
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share(url ? { text, url } : { text });
+      else { await navigator.clipboard.writeText(url ? `${text}\n${url}` : text); this.status('Invito copiato: incollalo in un messaggio.'); }
+    } catch (error) { if (error.name !== 'AbortError') this.status(url ? `Manda agli amici questo link: ${url}` : `Dai agli amici il codice ${code}.`); }
   }
 
   /** Aggiorna la sala sullo schermo. */

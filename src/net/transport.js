@@ -123,7 +123,7 @@ export class StanzaClaude extends Base {
   async #lobby() {
     const late = new Promise((r) => setTimeout(() => r(null), 9000));
     const room = await Promise.race([this.claude.use('room'), late]);
-    if (!room) throw new Error('Qui il gioco online non è disponibile. Tu e i tuoi amici dovete aprire il gioco con un account Claude, oppure usare la versione su GitHub.');
+    if (!room) throw new Error('Qui il gioco online non è disponibile. Tu e i tuoi amici dovete aprire il gioco con un account Claude, oppure usare la versione scaricata.');
     return room;
   }
   async #enter(code) {
