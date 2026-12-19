@@ -24,15 +24,19 @@
       <div id="online" hidden>
         <div id="doorway">
           <label class="field">Il tuo nome<input id="myName" maxlength="14" autocomplete="nickname" placeholder="Come ti vedono gli altri"></label>
-          <div class="doors"><button type="button" class="btn" id="openRoom">Apri una sala</button><span>oppure</span><label class="field">Codice ricevuto<input id="roomCode" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label><button type="button" class="btn" id="joinRoom">Entra</button></div>
-          <p class="note">Chi apre la sala sceglie percorso e vento e dà il via. I browser si collegano fra loro: chi è in sala può vedere il tuo indirizzo di rete, quindi gioca con persone che conosci.</p>
+          <div class="rooms"><strong>Sale pubbliche</strong><ul id="harbours"></ul></div>
+          <div class="rooms"><strong>Sala privata</strong>
+            <div class="doors"><button type="button" class="btn" id="openRoom">Apri una sala</button><span>oppure</span><label class="field">Codice ricevuto<input id="roomCode" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label><button type="button" class="btn" id="joinRoom">Entra</button></div>
+          </div>
+          <p class="note">I browser si collegano fra loro: chi è in sala può vedere il tuo indirizzo di rete. Nelle sale pubbliche può entrare chiunque abbia il gioco.</p>
         </div>
         <div id="room" hidden>
-          <div class="code"><small>Codice della sala</small><strong id="codeOut"></strong><button type="button" class="btn" id="invite">Invita</button></div>
+          <div class="code"><small id="codeLabel">Codice della sala</small><strong id="codeOut"></strong><button type="button" class="btn" id="invite">Invita</button></div>
           <ul id="crewList"></ul><p id="raceCard" class="note"></p>
           <button type="button" class="btn" id="leaveRoom">Esci dalla sala</button>
         </div>
         <p id="netStatus" class="note" role="status"></p>
+        <button type="button" class="btn" id="cancelJoin" hidden>Annulla</button>
       </div>
     </fieldset>
     <fieldset id="courseBox"><legend>Percorso</legend><div id="courses" class="choices"></div><p id="record" class="note"></p></fieldset>

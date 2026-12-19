@@ -3,6 +3,7 @@
  * Chi apre la sala fa da comitato: sceglie percorso e vento, tiene l'orologio, governa le barche del computer
  * e giudica i contatti. Vento e onde nascono da un seme comune, quindi sono identici per tutti senza trasmetterli.
  * Se qualcuno perde la linea la sua barca prosegue col pilota; quando rientra la riprende dov'è.
+ * Anche chi ospita può uscire e rientrare: `save()` conserva quanto serve a riaprire la stessa sala e la stessa regata.
  */
 import { COURSES } from '../race/course.js';
 import { FLEET, LEVELS } from '../race/race.js';
@@ -11,6 +12,8 @@ import { apply, check, pack } from './snapshot.js';
 const MINE_EVERY = 0.1, HOST_EVERY = 0.2, PING_EVERY = 1; // secondi
 const STALE = 3;       // senza notizie da tanto, la barca passa al pilota
 const HOST_LOST = 12;  // senza comitato da tanto, ognuno giudica da sé
+const AWAY = 180;      // quanto si tiene il posto in sala a chi si è allontanato
+const PUBLIC_LOST = 20; // in una sala pubblica la guida passa a un altro dopo tanto silenzio
 const MAX_NAME = 14;
 
 export const cleanName = (v, fallback = 'Ospite') => String(v ?? '').replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) || fallback;
@@ -34,27 +37,34 @@ export function cleanRace(r) {
 }
 
 export class Session {
-  constructor(transport, { pid, name, now = () => performance.now() / 1000 }) {
-    Object.assign(this, { transport, pid, now, name: cleanName(name), hosting: false, phase: 'lobby', crew: [], cfg: null, race: null, world: null, people: new Map() });
-    this.onChange = this.onRace = this.onLobby = this.onNotice = this.onEnd = () => {};
+  constructor(transport, { pid, name, open = false, now = () => Date.now() / 1000 }) {
+    Object.assign(this, { transport, pid, now, open, order: [], blocked: new Set(), name: cleanName(name), hosting: false, phase: 'lobby', crew: [], cfg: null, race: null, world: null, people: new Map() });
+    this.onChange = this.onRace = this.onLobby = this.onNotice = this.onEnd = this.onWait = () => {};
     transport.onState = (id, state) => this.#hear(id, state);
     transport.onLeave = (id) => this.#leave(id);
-    transport.onDown = () => { this.down = true; this.onNotice('Linea caduta: provo a rientrare', true); this.onChange(); };
-    transport.onUp = () => { this.down = false; this.onNotice('Di nuovo in linea'); this.onChange(); };
-    transport.onError = (text) => this.#end(text);
+    transport.onDown = () => { this.down = this.now(); this.onNotice(this.phase === 'race' ? 'Linea caduta: provo a rientrare' : `${this.hostName || 'Chi ospita'} non è davanti al gioco: lo aspetto`, true); this.onChange(); };
+    transport.onUp = () => { this.down = 0; this.onNotice('Di nuovo in linea'); this.onChange(); };
+    transport.onError = (text, why) => this.#end(text, why);
+    transport.onWait = (error) => this.onWait(error);
+    transport.onTaken = () => this.#end('', 'taken');
   }
-  async host() {
-    this.code = await this.transport.host(); this.hosting = true;
-    this.transport.publish({ host: 1, pid: this.pid, name: this.name, phase: 'lobby' });
-    this.#roster(); return this.code;
+  /** Apre una sala nuova, oppure riapre la propria con lo stesso codice. `saved`: regata da riprendere. */
+  async host(code = null, token = null, saved = null) {
+    this.code = await this.transport.host(code, token); this.token = this.transport.token; this.hosting = true; this.lastNo = saved?.lastNo;
+    // Tutto in un solo messaggio: chi era in regata non deve credere, nemmeno per un attimo, di essere tornato in sala.
+    const resumed = this.#resume(saved);
+    this.transport.publish({ host: 1, pid: this.pid, name: this.name, phase: this.phase, ...(resumed && { race: this.race, t: r3(this.time), calls: saved.calls ?? null }) });
+    this.#roster(); this.tend();
+    if (resumed) this.onRace(this.race);
+    return this.code;
   }
-  async join(code) {
+  async join(code, options) {
     this.transport.publish({ pid: this.pid, name: this.name });
-    await this.transport.join(code); this.code = code;
+    this.code = code; await this.transport.join(code, options);
     this.transport.publish({ pid: this.pid, name: this.name }); // la stanza accetta lo stato solo dopo l'ingresso
     await new Promise((resolve, reject) => {
       const t0 = this.now(), timer = setInterval(() => {
-        if (this.boss) { clearInterval(timer); resolve(); } else if (this.now() - t0 > 8 || this.ended) { clearInterval(timer); this.close(); reject(new Error('La sala non risponde.')); }
+        if (this.boss) { clearInterval(timer); resolve(); } else if (this.now() - t0 > 12 || this.ended) { clearInterval(timer); this.close(); reject(Object.assign(new Error('La sala non risponde.'), { type: 'timeout' })); }
       }, 100);
     });
   }
@@ -63,10 +73,41 @@ export class Session {
 
   /* ---- sala ---- */
   #roster() {
-    const list = [{ id: this.pid, name: this.name }];
-    for (const p of this.people.values()) if (p.state.pid && list.length < FLEET && !list.some((c) => c.id === p.state.pid)) list.push({ id: p.state.pid, name: cleanName(p.state.name) });
+    const list = [{ id: this.pid, name: this.name }], people = [...this.people.values()].filter((p) => p.state.pid && !this.blocked.has(p.state.pid));
+    for (const p of people) if (!this.order.includes(p.state.pid)) this.order.push(p.state.pid);
+    for (const pid of this.order) {
+      const same = people.filter((p) => p.state.pid === pid), p = same.find((x) => !x.away) ?? same[0];
+      if (p && pid !== this.pid && list.length < FLEET) list.push({ id: pid, name: cleanName(p.state.name), ...(p.away && { away: 1 }) });
+    }
     if (JSON.stringify(list) === JSON.stringify(this.crew)) return;
     this.crew = list; this.transport.publish({ crew: list }); this.onChange();
+  }
+  /** Una volta al secondo, anche in attesa: posti da liberare, riassunto per l'elenco, guida scomparsa. */
+  tend() {
+    if (this.ended) return;
+    const now = this.now();
+    if (this.hosting) {
+      for (const [id, p] of this.people) if (p.away && now - p.away > AWAY) { this.people.delete(id); this.#roster(); }
+      if (this.open) this.transport.announce({ host: this.name, n: this.crew.length, race: this.phase === 'race' ? 1 : 0, tws: r3(this.cfg?.conditions.tws), course: this.cfg?.courseId });
+    } else if (this.open && this.phase === 'lobby' && this.down && now - this.down > PUBLIC_LOST) this.#end('', 'lost');
+  }
+  /** Chi ospita toglie una persona, che non può rientrare finché la sala resta sua. */
+  remove(pid) {
+    this.blocked.add(pid); this.transport.publish({ out: [...this.blocked].slice(-20) });
+    for (const [id, p] of this.people) if (p.state.pid === pid) { this.transport.drop(id); this.people.delete(id); }
+    this.#roster();
+  }
+  /** Quanto serve per ritrovare sala e regata dopo una ricarica della pagina. */
+  save() {
+    const { world, race } = this, out = { lastNo: this.lastNo };
+    if (world && race && this.phase === 'race') Object.assign(out, { race, zero: this.zero, t: world.time, b: Object.fromEntries(world.race.entries.filter((e) => this.hosting || e.player).map((e) => [e.id, pack(e, world.time)])), calls: world.race.calls });
+    return out;
+  }
+  #resume(saved) {
+    const race = saved?.race && cleanRace(saved.race);
+    if (!race || !Number.isFinite(saved.zero)) return false;
+    Object.assign(this, { race, phase: 'race', zero: saved.zero, saved });
+    return true;
   }
   /** Scelte del comitato, mostrate agli ospiti in attesa. */
   setConfig(cfg) { this.cfg = cfg; if (this.hosting && this.phase === 'lobby') this.transport.publish({ cfg: { ...cfg, conditions: cleanConditions(cfg.conditions) } }); }
@@ -85,29 +126,36 @@ export class Session {
   close() {
     if (this.ended) return;
     this.ended = true;
-    if (this.hosting) this.transport.publish({ bye: 1 });
-    setTimeout(() => this.transport.close(), this.hosting ? 250 : 0);
+    this.transport.publish({ bye: 1 });
+    setTimeout(() => this.transport.close(), 250);
   }
-  #end(text) { if (this.ended) return; this.close(); this.onEnd(text); }
+  #end(text, why = 'lost') { if (this.ended) return; this.ended = true; this.transport.close(); this.onEnd(text, why); }
 
   /* ---- in ascolto ---- */
   #hear(id, state) {
     if (this.ended || !state || typeof state !== 'object') return;
     const known = this.people.get(id), p = known ?? { news: -1e9 };
+    if (this.hosting && this.blocked.has(state.pid)) { this.transport.drop(id); return; }
     p.state = state; p.at = this.now(); this.people.set(id, p);
+    if (p.away) { p.away = 0; this.#roster(); }
     if (state.ping !== p.ping) { p.ping = state.ping; p.pingAt = p.at; }
-    if (this.hosting) { if (state.pid && (!known || p.pid !== state.pid || p.name !== state.name)) { p.pid = state.pid; p.name = state.name; this.#roster(); } } else if (state.host) this.#boss(id, state, p);
+    if (this.hosting) { if (state.pid && (!known || p.pid !== state.pid || p.name !== state.name)) { p.pid = state.pid; p.name = state.name; for (const [other, q] of this.people) if (other !== id && q.away && q.state.pid === state.pid) this.people.delete(other); this.#roster(); } } else if (state.host) this.#boss(id, state, p);
     if (this.world) this.#boat(state.pid, state.s, p);
   }
   #leave(id) {
     const p = this.people.get(id); if (!p) return;
-    this.people.delete(id);
-    if (this.hosting) { const name = cleanName(p.state.name); this.#roster(); this.onNotice(this.phase === 'race' ? `${name} si è scollegato: la sua barca va col pilota` : `${name} è uscito`); } else if (id === this.bossId) this.onNotice('Il comitato si è scollegato', true);
+    const { pid, bye } = p.state, name = cleanName(p.state.name), doubled = [...this.people].some(([other, q]) => other !== id && q.state.pid === pid && !q.away);
+    if (!this.hosting || bye || doubled || !pid) this.people.delete(id); else p.away = this.now();
+    if (!this.hosting) { if (id === this.bossId && !this.down) this.transport.onDown(); return; }
+    this.#roster();
+    if (!doubled && !this.blocked.has(pid)) this.onNotice(this.phase === 'race' ? `${name} si è scollegato: la sua barca va col pilota` : bye ? `${name} è uscito` : `${name} si è allontanato: gli tengo il posto`);
   }
   /** Notizie da chi ospita: sala, orologio, barche del computer, decisioni. */
   #boss(id, s, p) {
     this.bossId = id;
-    if (s.bye) { this.#end(`${this.hostName || 'Chi ospita'} ha chiuso la sala.`); return; }
+    if (this.down) this.transport.onUp();
+    if (s.bye) { this.#end(`${this.hostName || 'Chi ospita'} ha chiuso la sala.`, 'bye'); return; }
+    if (Array.isArray(s.out) && s.out.includes(this.pid)) { this.#end(`${this.hostName || 'Chi ospita'} ti ha tolto dalla sala.`, 'out'); return; }
     if (Number.isFinite(s.t) && s.t !== this.lastT) {
       this.lastT = s.t; this.hostNews = p.at;
       const e = s.echo?.[this.pid];
@@ -119,7 +167,7 @@ export class Session {
     const crew = Array.isArray(s.crew) ? s.crew : [], key = JSON.stringify([crew, s.cfg, s.phase, s.race?.no]);
     if (key !== this.seen) {
       this.seen = key;
-      this.crew = crew.slice(0, FLEET).map((c) => ({ id: String(c?.id ?? ''), name: cleanName(c?.name) }));
+      this.crew = crew.slice(0, FLEET).map((c) => ({ id: String(c?.id ?? ''), name: cleanName(c?.name), ...(c?.away && { away: 1 }) }));
       this.cfg = s.cfg && COURSES[s.cfg.courseId] ? { courseId: s.cfg.courseId, rivals: num(s.cfg.rivals, 0, FLEET, 0), conditions: cleanConditions(s.cfg.conditions) } : null;
       const race = s.phase === 'race' ? cleanRace(s.race) : null;
       if (race && race.no > (this.lastNo ?? 0) && Number.isFinite(s.t)) {
@@ -160,10 +208,21 @@ export class Session {
   bind(world) {
     this.world = world; this.sent = { mine: -1, host: -1, ping: -1 };
     world.race.referee = this.hosting;
-    const back = !this.hosting && this.time > 8 && check(this.boss?.b?.[this.pid]);
-    if (back) { world.advanceTo(this.time); apply(world.race.player, back, this.time, world.race.course.marks.length, true); world.race.player.fix = null; }
+    const { saved } = this, marks = world.race.course.marks.length, kept = saved?.race?.no === this.race?.no ? saved : null;
+    this.saved = null;
+    let back = false;
+    if (this.hosting && kept?.b) {
+      // Chi ospita rimette ogni barca dov'era e recupera il tempo perso simulandolo.
+      world.skip(Math.max(0, kept.t - world.time));
+      for (const e of world.race.entries) { const data = check(kept.b[e.id]); if (data) { apply(e, data, kept.t, marks, true); e.fix = null; } }
+      if (Array.isArray(kept.calls)) world.race.calls = kept.calls.slice(-6);
+      back = true;
+    } else if (!this.hosting && this.time > 8) {
+      const [data] = [this.boss?.b?.[this.pid], kept?.b?.[this.pid]].map(check).filter(Boolean).sort((a, b) => b[0] - a[0]);
+      if (data) { world.advanceTo(this.time); apply(world.race.player, data, this.time, marks, true); world.race.player.fix = null; back = true; }
+    }
     for (const p of this.people.values()) this.#boat(p.state.pid, p.state.s, p);
-    return !!back;
+    return back;
   }
   /** Da chiamare a ogni fotogramma, e ogni tanto anche con la pagina in secondo piano. */
   step() {

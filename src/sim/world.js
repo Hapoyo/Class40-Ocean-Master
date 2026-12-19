@@ -99,7 +99,7 @@ export class World {
   /** Online: porta la simulazione all'istante comune a tutti. Dopo un buco lungo vento e mare saltano, le barche no. */
   advanceTo(time) {
     const gap = time - this.time;
-    if (gap > 45) this.skip(gap - 1);
+    if (gap > 120) this.skip(gap - 1);
     for (let n = 0; this.time + STEP <= time && n < 900; n++) this.tick(STEP);
   }
   skip(seconds) {

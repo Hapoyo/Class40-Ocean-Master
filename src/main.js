@@ -48,6 +48,7 @@ class Game {
       $('boot').classList.add('gone');
       setTimeout(() => { $('boot').hidden = true; }, 600);
       requestAnimationFrame((t) => this.#frame(t));
+      this.lobby.resume();
     } catch (error) {
       console.error(error);
       put($('bootText'), `Avvio non riuscito. ${error.message}`);
@@ -65,7 +66,7 @@ class Game {
     this.menu.onLook = () => this.stage.setSky(this.settings.daytime, 0.25);
     this.lobby = this.menu.lobby = new Lobby(this.settings, {
       onRace: (race, session) => this.sailTogether(race, session), onLobby: () => { this.session = null; $('results').close(); $('paused').close(); this.openMenu(); },
-      onEnd: (text) => this.#alone(text), onNotice: (text, alert) => { if (this.state !== 'menu') this.say(text, alert, 4); }, onChange: () => this.menu.refresh(),
+      onEnd: (text) => this.#alone(text || 'Sala chiusa.'), onNotice: (text, alert) => { if (this.state !== 'menu') this.say(text, alert, 4); }, onChange: () => this.menu.refresh(),
     });
     if (this.lobby.invited) { this.settings.mode = 'online'; this.menu.mode('online'); }
     this.menu.refresh();
@@ -93,7 +94,9 @@ class Game {
     addEventListener('visibilitychange', () => { if (document.hidden) { this.controls.release(); if (this.active && !this.online) this.pause(); } });
     // Con la pagina in secondo piano la regata online continua: la barca resta collegata.
     setInterval(() => { if (document.hidden && this.online) { this.world.helm = 0; this.session.step(); this.#events(); } }, 500);
-    addEventListener('pagehide', () => { if (this.lobby.hosting) this.lobby.session.close(); });
+    // Uscendo dal gioco la sala resta aperta: al ritorno, o dopo una ricarica, ci si ritrova dentro.
+    addEventListener('pagehide', () => this.lobby.sleep());
+    for (const name of ['visibilitychange', 'pageshow', 'online', 'focus']) addEventListener(name, () => { if (!document.hidden) this.lobby.wake(); });
     this.stage.renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (this.active && !this.online) this.pause(); this.say('Grafica interrotta dal sistema: riprendo appena possibile', true, 6); });
   }
   #setQuality(name, manual) {

@@ -11,8 +11,8 @@ class Net {
   constructor(delay = 0.06, jitter = 0.04) { Object.assign(this, { time: 100, delay, jitter, queue: [], ports: new Map(), n: 0 }); }
   port(skew) {
     const net = this, id = `p${++this.n}`;
-    const port = { id, skew, state: {}, cut: false, onState() {}, onLeave() {}, onDown() {}, onUp() {}, onError() {},
-      async host() { return 'ABCDE'; }, async join() {}, close() { net.ports.delete(id); for (const p of net.ports.values()) p.onLeave(id); },
+    const port = { id, skew, state: {}, cut: false, onState() {}, onLeave() {}, onDown() {}, onUp() {}, onError() {}, announce(info) { this.info = info; }, drop(other) { net.ports.delete(other); }, wake() {},
+      async host(code) { return code ?? 'ABCDE'; }, async join() {}, close() { net.ports.delete(id); for (const p of net.ports.values()) p.onLeave(id); },
       publish(patch) {
         for (const [k, v] of Object.entries(patch)) if (v === null) delete this.state[k]; else this.state[k] = v;
         net.biggest = Math.max(net.biggest ?? 0, JSON.stringify(this.state).length);
@@ -130,4 +130,45 @@ test('i messaggi malformati non fanno danni', async () => {
   assert.equal(cleanName('  <b>Mario\u0000\n Rossi dei Venti </b>').includes('<'), false); assert.equal(cleanName(''), 'Ospite');
   assert.equal(cleanRace({ courseId: 'boh', crew: [1] }), null); assert.equal(cleanConditions({ tws: 'x' }).tws, 14);
   assert.match(newCode(), /^[A-Z2-9]{5}$/); assert.equal(cleanCode(' ab-c2 3z'), 'ABC23');
+});
+
+test('chi ospita ricarica la pagina: stessa sala, stessa regata, tutti ancora dentro', async () => {
+  const { net, all, go, run } = await room(['Anna', 'Bruno'], 3);
+  go(); run(COUNTDOWN + 30);
+  const [a, b] = all, saved = JSON.parse(JSON.stringify(a.save())), before = b.world.player, leg = a.world.race.entries.map((e) => `${e.id}${e.leg}${e.penalty}`);
+  a.port.cut = true; a.frozen = true; run(15); // pagina chiusa per un po'
+  net.ports.delete(a.port.id); b.port.onLeave(a.port.id);
+  const again = player(net, 'Anna', 0, true); all[0] = again;
+  await again.host('ABCDE', null, saved); run(4);
+  assert.ok(again.back, 'ritrova le barche'); assert.equal(b.worlds, 1, 'gli ospiti non ripartono da capo'); assert.equal(b.world.player, before);
+  assert.ok(Math.abs(again.world.time - b.world.time) < 0.3, 'orologio comune'); assert.equal(again.world.race.entries.length, 5);
+  assert.equal(leg.length, 5); assert.ok(b.world.race.entries.slice(1).every((e) => e.fresh)); assert.equal(b.world.race.referee, false);
+  for (const e of again.world.race.entries) { const seen = b.world.race.entries.find((x) => x.id === e.id).boat; assert.ok(Math.hypot(e.boat.x - seen.x, e.boat.z - seen.z) < 4, e.id); }
+});
+
+test('in sala si tiene il posto a chi si allontana, poi lo si libera', async () => {
+  const { net, all, run } = await room(['Anna', 'Bruno', 'Carla']);
+  const [a, b] = all;
+  const tend = (s) => { for (let i = 0; i < s; i++) { run(1); for (const x of all) x.tend(); } };
+  net.ports.delete(b.port.id); a.port.onLeave(b.port.id); tend(5);
+  assert.deepEqual(a.crew.filter((c) => c.away).map((c) => c.name), ['Bruno']); assert.equal(all[2].crew.length, 3);
+  const again = player(net, 'Bruno', 5, false); all[1] = again; tend(2);
+  assert.equal(a.crew.length, 3); assert.ok(!a.crew.some((c) => c.away), 'rientra al suo posto');
+  net.ports.delete(again.port.id); a.port.onLeave(again.port.id); tend(200);
+  assert.equal(a.crew.length, 2);
+});
+
+test('chi ospita toglie una persona e la sala pubblica si racconta', async () => {
+  const { all, run } = await room(['Anna', 'Bruno', 'Carla']);
+  let why; all[1].onEnd = (_, w) => { why = w; };
+  all[0].open = true; all[0].tend(); assert.equal(all[0].port.info.n, 3); assert.equal(all[0].port.info.race, 0);
+  all[0].remove('pid-Bruno'); run(1);
+  assert.equal(why, 'out'); assert.deepEqual(all[2].crew.map((c) => c.name), ['Anna', 'Carla']);
+});
+
+test('in una sala pubblica chi resta senza guida se ne accorge', async () => {
+  const { all, run } = await room(['Anna', 'Bruno']);
+  let why; all[1].onEnd = (_, w) => { why = w; }; all[1].open = true; all[0].frozen = true; all[0].port.cut = true;
+  all[1].port.onDown(); for (let i = 0; i < 25; i++) { run(1); all[1].tend(); }
+  assert.equal(why, 'lost');
 });

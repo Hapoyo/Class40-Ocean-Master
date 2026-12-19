@@ -99,7 +99,7 @@ export class Menu {
     const length = free ? 0 : buildCourse(settings.courseId, 0).length / NM;
     $('record').textContent = free ? 'Posa un punto sulla carta per scegliere la meta. Il vento si può cambiare in mare.' : `${comma(length)} miglia di percorso. ${best ? `Il tuo primato con vento ${windBand(tws)}: ${formatTime(best)}` : `Nessun primato con vento ${windBand(tws)}`}`;
     $('start').disabled = !c || guest || (online && !lobby?.active);
-    $('start').textContent = guest ? `Aspetta il via di ${lobby.session.hostName}` : !c ? 'Scarica prima le previsioni' : online ? (!lobby?.active ? 'Apri una sala o entra con un codice' : friends > 1 ? `Dai il via a ${friends} giocatori` : 'Salpa, chi manca resta fuori') : 'Salpa';
+    $('start').textContent = guest ? `Aspetta il via di ${lobby.session.hostName}` : !c ? 'Scarica prima le previsioni' : online ? (!lobby?.active ? 'Scegli prima una sala' : friends > 1 ? `Dai il via a ${friends} giocatori` : 'Salpa, chi manca resta fuori') : 'Salpa';
     $('start').classList.toggle('long', $('start').textContent.length > 12);
     if (c && online && lobby?.hosting) lobby.session.setConfig({ courseId: settings.courseId, rivals: settings.level === 'nessuno' ? 0 : settings.rivals, conditions: c });
   }
