@@ -81,12 +81,14 @@ class Trail {
     this.geometry = new THREE.BufferGeometry();
     this.geometry.setAttribute('position', this.position); this.geometry.setAttribute('info', this.info); this.geometry.setIndex(index);
   }
-  update(boat, time) {
+  /** `draw` falso: si ricorda la rotta ma non si riscrive il nastro, perché nessuno lo vede. */
+  update(boat, time, draw = true) {
     const [fx, fz] = headingVec(boat.heading), v = Math.max(0, boat.speed) * 0.5144;
     const head = { x: boat.x - fx * 5.7, z: boat.z - fz * 5.7, dx: -fz, dz: fx, v, time };
     const last = this.points[0], moved = last ? Math.hypot(head.x - last.x, head.z - last.z) : Infinity;
     if (moved > 60 || (last && time < last.time)) this.points.length = 0;
     if (moved > 1.5 + v * 0.14) { this.points.unshift(head); if (this.points.length > POINTS - 1) this.points.pop(); }
+    if (!draw) return;
     const p = this.position.array, info = this.info.array, n = this.points.length;
     let s = 0, before = head;
     for (let i = 0; i < POINTS; i++) {
@@ -126,7 +128,7 @@ export class FoamMap {
     this.trails = []; this.setQuality('media');
   }
   setQuality(q) {
-    const size = { bassa: 512, media: 1024, alta: 1024, ultra: 2048 }[q];
+    const size = { bassa: 512, media: 768, alta: 1024, ultra: 2048 }[q];
     if (size === this.size) return;
     this.size = size; this.targets?.forEach((t) => t.dispose());
     this.targets = this.spans.map(() => new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
@@ -162,10 +164,12 @@ export class FoamMap {
     this.rings.geometry.instanceCount = n; this.rings.visible = n > 0;
     this.spot.needsUpdate = this.ring.needsUpdate = true;
   }
-  update(entries, time, dt, player, floats = []) {
+  /** `far`: ridisegna anche la mappa larga, che cambia lentamente. */
+  update(entries, time, dt, player, floats = [], far = true) {
     this.#rings(floats, player, dt);
     entries.forEach(({ boat }, i) => {
-      this.trails[i].update(boat, time);
+      const gap = Math.max(Math.abs(boat.x - player.x), Math.abs(boat.z - player.z)), seen = gap < 520;
+      this.trails[i].update(boat, time, seen && (far || gap < 90)); this.meshes[i].visible = seen;
       const [fx, fz] = headingVec(boat.heading);
       this.splash[i] *= Math.exp(-dt * 1.3);
       this.place.setXYZW(i, boat.x - origin.x, boat.z - origin.z, fx, fz);
@@ -177,6 +181,7 @@ export class FoamMap {
     const [fx, fz] = headingVec(player.heading);
     r.autoClear = true; r.setClearColor(0x000000, 0);
     this.targets.forEach((target, i) => {
+      if (i && !far) return;
       const span = this.spans[i], texel = span / this.size, back = i ? 0 : 26;
       const snap = (v, o) => Math.round((v + o) / texel) * texel - o; // la griglia resta ferma nel mondo
       const u = i ? this.uniforms.uFar.value : this.uniforms.uNear.value;

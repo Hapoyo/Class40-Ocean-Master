@@ -96,7 +96,14 @@ export class Hud {
     const p = stage.project(goal.x, world.sea.heightAt(goal.x, goal.z) + 7, goal.z);
     const wide = el.offsetWidth / 2 + 8, inside = p && p.x > wide && p.x < innerWidth - wide && p.y > 60 && p.y < innerHeight - 150;
     el.classList.toggle('edge', !inside);
-    if (inside) { el.style.transform = `translate(-50%, -100%) translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`; return; }
+    if (inside) {
+      // L'etichetta scende sotto gli strumenti in alto invece di coprirli.
+      const now = performance.now();
+      if (!(now - this.boxAt < 700)) { this.boxAt = now; this.boxes = ['dials', 'chart'].map((id) => $(id).getBoundingClientRect()); }
+      let { y } = p;
+      for (const r of this.boxes) if (r.width && p.x + wide > r.left && p.x - wide < r.right && y - el.offsetHeight < r.bottom + 6) y = r.bottom + 8 + el.offsetHeight;
+      el.style.transform = `translate(-50%, -100%) translate(${p.x.toFixed(1)}px, ${y.toFixed(1)}px)`; return;
+    }
     const turn = stage.sideOf(goal.x, goal.z), right = p && p.y > 60 && p.y < innerHeight - 150 ? p.x > innerWidth / 2 : turn > 0;
     el.style.setProperty('--a', right ? '0deg' : '180deg'); el.style.flexDirection = right ? 'row-reverse' : 'row';
     el.style.transform = `translate(${right ? `calc(${innerWidth - 8}px - 100%)` : '8px'}, ${Math.round(innerHeight * 0.42)}px)`;

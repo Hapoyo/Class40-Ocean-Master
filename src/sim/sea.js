@@ -90,8 +90,13 @@ export class Sea {
     this.total = 4 * Math.sqrt(energy);
     const steep = this.waves.reduce((s, w) => s + w.k * w.a, 0);
     this.q = steep > 0 ? Math.min(1, 0.8 / steep) : 0;
-    this.waveX = this.waves.map((w) => w.dx * w.k); this.waveZ = this.waves.map((w) => w.dz * w.k);
+    const numbers = (f) => Float64Array.from(this.waves, f);
+    this.waveX = numbers((w) => w.dx * w.k); this.waveZ = numbers((w) => w.dz * w.k);
+    this.ampX = numbers((w) => w.dx * w.a * this.q); this.ampZ = numbers((w) => w.dz * w.a * this.q); this.ampY = numbers((w) => w.a);
+    this.phase = new Float64Array(this.waves.length); this.#phases();
   }
+  /** Fase di ogni onda adesso: si calcola una volta per passo, non per ogni punto chiesto. */
+  #phases() { const { waves, phase, time } = this; for (let i = 0; i < waves.length; i++) phase[i] = waves[i].phase - waves[i].omega * time; }
   /** Deviazione standard dell'indice di ripiegamento delle prime `n` onde: lo shader ne ricava la soglia di frangimento. */
   foldDeviation(n) { return Math.sqrt(this.waves.slice(0, n).reduce((s, w) => s + (w.k * w.a * this.q) ** 2 / 2, 0)); }
   /** Cambia stato del mare spianando e rialzando le onde, senza scatti. */
@@ -102,6 +107,7 @@ export class Sea {
       this.gain -= dt / 5;
       if (this.gain <= 0.04) { this.gain = 0.04; this.build(this.pending); this.pending = null; }
     } else if (this.gain < 1) this.gain = Math.min(1, this.gain + dt / 6);
+    this.#phases();
   }
   displacement(X, Z, out = { x: 0, y: 0, z: 0 }) {
     let x = 0, y = 0, z = 0;
@@ -116,10 +122,15 @@ export class Sea {
   }
   /** Quota dell'acqua nel punto geografico (x, z): inverte lo spostamento orizzontale. */
   heightAt(x, z) {
-    const d = this.scratch ??= { x: 0, y: 0, z: 0 };
-    let X = x, Z = z;
-    for (let i = 0; i < 2; i++) { this.displacement(X, Z, d); X = x - d.x; Z = z - d.z; }
-    return this.displacement(X, Z, d).y;
+    const { waveX, waveZ, phase, ampX, ampZ, ampY, gain } = this, n = phase.length;
+    let X = x, Z = z, y = 0;
+    for (let k = 0; k < 2; k++) {
+      let dx = 0, dz = 0;
+      for (let i = 0; i < n; i++) { const c = Math.cos(waveX[i] * X + waveZ[i] * Z + phase[i]); dx += ampX[i] * c; dz += ampZ[i] * c; }
+      X = x - dx * gain; Z = z - dz * gain;
+    }
+    for (let i = 0; i < n; i++) y += Math.sin(waveX[i] * X + waveZ[i] * Z + phase[i]) * ampY[i];
+    return y * gain;
   }
   /** Quota e velocità orbitale dell'acqua in superficie (m/s): in cresta l'acqua corre con l'onda. */
   particle(x, z, out) {

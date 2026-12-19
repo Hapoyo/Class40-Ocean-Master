@@ -14,6 +14,7 @@ import { Ocean } from './ocean.js';
 import { Sky } from './sky.js';
 import { pixelSize } from './materials.js';
 import { Mirror } from './mirror.js';
+import { Pacer } from './pace.js';
 import { origin, recenter } from './space.js';
 import { Yacht, loadModel } from './yacht.js';
 
@@ -34,7 +35,7 @@ export function detectQuality() {
 export class Stage {
   constructor(mount) {
     this.mount = mount;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: matchMedia('(pointer: coarse)').matches ? 'default' : 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.92;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -51,7 +52,7 @@ export class Stage {
     this.yachts = []; this.poses = [];
     this.windVec = new THREE.Vector2();
     this.focus = new THREE.Vector3();
-    this.frameTimes = [];
+    this.pacer = new Pacer(); this.turn = 0; this.fps = 60;
     this.quality = 'media';
   }
   async load() { this.model = await loadModel(); }
@@ -62,7 +63,7 @@ export class Stage {
     this.gust = makeGustTexture(world.wind.grid);
     if (!this.ocean) this.ocean = new Ocean(this.scene, this.sky, this.detail, this.gust, this.foam);
     this.ocean.uniforms.uGust.value = this.gust;
-    this.ocean.setQuality(this.quality);
+    this.ocean.setQuality(this.quality, !QUALITY[this.quality].bloom);
     this.yachts = world.race.entries.map((e) => new Yacht(this.scene, this.model, { color: e.color, name: e.name === 'Tu' ? 'Ocean Master' : e.name, sail: e.sail, player: !!e.player, detail: this.detail }));
     this.foam.setBoats(world.race.entries.length);
     this.poses = world.race.entries.map(() => ({ heave: 0, pitch: 0 }));
@@ -81,7 +82,7 @@ export class Stage {
     this.renderer.shadowMap.enabled = q.shadows;
     this.sky.sun.castShadow = q.shadows;
     this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
-    this.ocean?.setQuality(name); this.foam.setQuality(name); this.sky.setQuality(name); this.mirror.setSize(q.mirror);
+    this.ocean?.setQuality(name, !q.bloom); this.foam.setQuality(name); this.sky.setQuality(name); this.mirror.setSize(q.mirror, !q.bloom);
     this.detail.anisotropy = q.filter; this.detail.needsUpdate = true;
     this.composer?.dispose(); this.composer = null;
     if (q.bloom) {
@@ -95,7 +96,7 @@ export class Stage {
   }
   resize() {
     const w = this.mount.clientWidth || innerWidth, h = this.mount.clientHeight || innerHeight;
-    const ratio = Math.min(devicePixelRatio || 1, QUALITY[this.quality].ratio);
+    const ratio = Math.min(devicePixelRatio || 1, QUALITY[this.quality].ratio) * this.pacer.scale * (this.saving ? 0.92 : 1);
     this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h);
     if (this.composer) { this.composer.setPixelRatio(ratio); this.composer.setSize(w, h); }
     this.camera.aspect = w / h;
@@ -105,22 +106,27 @@ export class Stage {
     this.rig.lift = h < 500 ? 4.6 : 8.2;
   }
 
-  /** Abbassa la qualità se il dispositivo non regge almeno 24 fotogrammi al secondo. */
+  /**
+   * Se il dispositivo non tiene il ritmo si riduce prima la risoluzione, un poco alla volta, e solo dopo la qualità.
+   * Quando torna a reggere si risale.
+   */
   #watchSpeed(dt) {
-    if (!this.adaptive || document.hidden) return;
-    this.frameTimes.push(dt);
-    if (this.frameTimes.length < 150) return;
-    const median = [...this.frameTimes].sort((a, b) => a - b)[75];
-    this.frameTimes.length = 0;
+    if (!this.watching || document.hidden) return;
+    const verdict = this.pacer.judge(dt, this.fps);
+    if (verdict === 'scala') this.resize();
     const order = Object.keys(QUALITY), i = order.indexOf(this.quality);
-    if (median > 1 / 24 && i > 0) { this.setQuality(order[i - 1]); this.onQuality?.(order[i - 1]); }
+    if (verdict === 'meno' && this.adaptive && i > 0) { this.pacer.level = 1; this.pacer.reset(); this.setQuality(order[i - 1]); this.onQuality?.(order[i - 1]); }
   }
 
-  render(dt, goal, simulating = true) {
+  render(dt, goal, simulating = true, gap = dt) {
     const { world } = this;
     const { player } = world;
-    this.#watchSpeed(dt);
+    this.#watchSpeed(gap);
+    const ox = origin.x, oz = origin.z;
     recenter(player.x, player.z);
+    // A 60 fotogrammi ombre, riflessi e mappa larga della schiuma si rinnovano a turno: l'occhio non lo nota.
+    const moved = ox !== origin.x || oz !== origin.z, full = moved || this.fps <= 30 || !this.turn;
+    this.turn++;
     syncWaves(world.sea, origin);
     const env = world.playerEnv;
     const [wx, wz] = headingVec(env.twd + 180);
@@ -142,9 +148,10 @@ export class Stage {
     this.flow.update(player, step);
     this.course.update(world, goal, env.twd, world.time);
     this.sky.update(step, this.camera, this.focus, this.windVec);
-    this.foam.update(world.race.entries, world.time, step, player, world.race.floats);
+    this.foam.update(world.race.entries, world.time, step, player, world.race.floats, moved || this.turn % (this.fps <= 30 ? 2 : 4) === 1);
     this.ocean.update(world, this.focus, this.windVec, this.camera, this.height, this.yachts);
-    if (QUALITY[this.quality].mirror) this.mirror.update(this.scene, this.camera, this.poses[0].heave, this.ocean.uniforms);
+    this.renderer.shadowMap.autoUpdate = full || this.turn % 2 === 0;
+    if (QUALITY[this.quality].mirror) { if (full || this.turn % 2 === 1) this.mirror.update(this.scene, this.camera, this.poses[0].heave, this.ocean.uniforms); }
     else this.ocean.uniforms.uHasMirror.value = 0;
     if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
   }

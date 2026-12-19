@@ -1,3 +1,4 @@
+import { Pacer } from '../src/render/pace.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -47,4 +48,21 @@ test('il modello 3D contiene i nodi usati dal gioco ed è coerente', async () =>
   assert.ok(last.byteOffset + last.byteLength <= doc.buffers[0].byteLength);
   const hull = doc.meshes.find((m) => m.name === 'BASE_HULL').primitives[0], box = doc.accessors[hull.attributes.POSITION];
   assert.ok(Math.abs(box.max[2] - box.min[2] - 12.19) < 0.01 && box.max[0] - box.min[0] <= 4.5);
+});
+
+test('ritmo: pochi fotogrammi quando bastano, qualunque sia lo schermo', () => {
+  for (const [hz, fps, want] of [[60, 30, 30], [120, 60, 60], [120, 30, 30], [60, 60, 60], [60, 10, 10]]) {
+    const p = new Pacer(); p.last = 0; let n = 0;
+    for (let i = 1; i <= hz * 4; i++) if (p.due((i * 1000) / hz, fps)) n++;
+    assert.ok(Math.abs(n / 4 - want) <= want * 0.07 + 0.5, `${hz} Hz, richiesti ${fps}, ottenuti ${n / 4}`);
+  }
+  assert.equal(new Pacer().due(1e6, 0), 0);
+});
+
+test('ritmo: riduce la risoluzione a gradi, poi la qualità, e risale quando può', () => {
+  const p = new Pacer(), feed = (dt, s) => { const out = []; for (let t = 0; t < s; t += dt) { const v = p.judge(dt, 30); if (v) out.push(v); } return out; };
+  assert.deepEqual(feed(1 / 30, 20), []); assert.equal(p.scale, 1);
+  const worse = feed(1 / 18, 40); assert.deepEqual(worse.slice(0, 5), ['scala', 'scala', 'scala', 'scala', 'meno']); assert.ok(p.scale < 0.65);
+  feed(1 / 30, 400); assert.equal(p.scale, 1);
+  p.judge(2, 30); assert.equal(p.times.length, 0, 'una sosta non conta come lentezza');
 });

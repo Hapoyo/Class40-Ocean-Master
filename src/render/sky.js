@@ -102,7 +102,7 @@ export class Sky {
   }
   setQuality(q) {
     this.clouds.setQuality(q);
-    this.sun.shadow.mapSize.setScalar(q === 'ultra' ? 4096 : 2048);
+    this.sun.shadow.mapSize.setScalar({ media: 1024, ultra: 4096 }[q] ?? 2048);
     this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
   }
   /** cover: copertura nuvolosa 0-1; sopra 0.85 piove. */

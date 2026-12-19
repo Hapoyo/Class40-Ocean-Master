@@ -75,6 +75,10 @@ class Game {
     this.qualitySeg = segmented('quality', Object.fromEntries(Object.entries(QUALITY).map(([k, v]) => [k, v.name])), (v) => this.#setQuality(v, true));
     this.lightSeg = segmented('light', Object.fromEntries(Object.entries(DAYTIMES).map(([k, v]) => [k, v.name])), (v) => { this.settings.daytime = v; this.menu.daytimes(v); this.save(); this.stage.setSky(v, this.cover); });
     $('keys').replaceChildren(...KEYS.map(([k, v]) => { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = k; li.append(v, b); return li; }));
+    // Trenta fotogrammi dimezzano quasi il consumo: sul telefono sono la scelta iniziale.
+    this.settings.fps ??= matchMedia('(pointer: coarse)').matches ? 30 : 60;
+    this.stage.saving = this.settings.fps <= 30;
+    segmented('fpsMode', { 30: 'Risparmio', 60: 'Più fluido' }, (v) => { this.settings.fps = +v; this.stage.saving = +v <= 30; this.stage.pacer.reset(); this.stage.resize(); this.save(); })(String(this.settings.fps));
     this.hudSeg = segmented('hudMode', { auto: 'Dinamici', sempre: 'Sempre', mare: 'Solo mare' }, (v) => { this.settings.hud = v; this.save(); }); this.hudSeg(this.settings.hud);
     $('pause').onclick = () => this.pause();
     $('view').onclick = () => this.nextView();
@@ -96,7 +100,7 @@ class Game {
     setInterval(() => { if (document.hidden && this.online) { this.world.helm = 0; this.session.step(); this.#events(); } }, 500);
     // Uscendo dal gioco la sala resta aperta: al ritorno, o dopo una ricarica, ci si ritrova dentro.
     addEventListener('pagehide', () => this.lobby.sleep());
-    for (const name of ['visibilitychange', 'pageshow', 'online', 'focus']) addEventListener(name, () => { if (!document.hidden) this.lobby.wake(); });
+    for (const name of ['visibilitychange', 'pageshow', 'online', 'focus']) addEventListener(name, () => { if (document.hidden) return; this.lobby.wake(); if (this.active) this.#stayAwake(); });
     this.stage.renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (this.active && !this.online) this.pause(); this.say('Grafica interrotta dal sistema: riprendo appena possibile', true, 6); });
   }
   #setQuality(name, manual) {
@@ -117,6 +121,7 @@ class Game {
   }
   openMenu() {
     if (this.state !== 'boot') this.#demo();
+    this.awake?.release().catch(() => {}); this.awake = null;
     this.state = 'menu'; this.warp = 1; this.chart.hide(); this.controls.togglePilot(false); this.stage.sailing = false; this.stage.resize();
     $('menu').hidden = false; $('hud').hidden = true; document.body.dataset.view = 'menu';
     document.body.classList.remove('sails-open');
@@ -172,7 +177,7 @@ class Game {
     $('menu').hidden = true; $('hud').hidden = false; document.body.dataset.view = 'sail'; document.body.classList.remove('sails-open');
     this.#dress();
     $('windNow').value = Math.round(conditions.tws); put($('windNowOut'), `${Math.round(conditions.tws)} kn`);
-    this.state = 'sail'; this.stage.sailing = true; this.stage.resize();
+    this.state = 'sail'; this.stage.sailing = true; this.stage.resize(); this.stage.pacer.reset(); this.launched = performance.now(); this.#stayAwake();
     this.sound.unlock();
     document.activeElement?.blur?.();
     const touch = matchMedia('(pointer: coarse)').matches;
@@ -182,6 +187,8 @@ class Game {
 
   pause() { if (!this.active || $('paused').open) return; if (!this.online) this.state = 'pause'; this.controls.release(); $('paused').showModal(); }
   resume() { $('paused').close(); this.state = 'sail'; this.sound.unlock(); }
+  /** In navigazione lo schermo non si spegne; altrove decide il telefono. */
+  async #stayAwake() { try { this.awake ??= await navigator.wakeLock?.request('screen'); this.awake?.addEventListener('release', () => { this.awake = null; }); } catch { /* non disponibile */ } }
   nextView() { this.say(CAMERAS[this.stage.rig.mode] && this.stage.rig.next(), false, 1.2); }
   nextWarp() { if (this.online) return; this.warp = WARPS[(WARPS.indexOf(this.warp) + 1) % WARPS.length]; }
   toggleSound() { this.settings.sound = !this.settings.sound; this.sound.set(this.settings.sound); this.save(); this.#showSound(); }
@@ -267,12 +274,20 @@ class Game {
 
   #frame(now) {
     requestAnimationFrame((t) => this.#frame(t));
-    const dt = Math.min((now - this.last) / 1000, 0.1); this.last = now;
-    if (document.hidden || dt <= 0) return;
-    this.step(dt, now);
+    const { pacer } = this.stage, gap = pacer.due(now, this.fps());
+    if (!gap) return;
+    this.step(Math.min(gap, 0.1), now, gap);
+  }
+  /** Fotogrammi al secondo che servono adesso. In pausa e nei menu quasi nulla si muove: lì si risparmia. */
+  fps() {
+    if (document.hidden) return 0;
+    const coarse = matchMedia('(pointer: coarse)').matches, { lobby } = this;
+    if (this.state === 'pause') return 2;
+    if (this.state === 'menu') return lobby.active || lobby.opening ? 10 : coarse ? 15 : 30;
+    return $('results').open || $('paused').open ? 15 : this.settings.fps;
   }
   /** Un fotogramma: simula, disegna, aggiorna gli strumenti. */
-  step(dt, now = performance.now()) {
+  step(dt, now = performance.now(), gap = dt) {
     const { world, stage } = this, sailing = this.active, running = sailing || this.state === 'menu';
     if (sailing) {
       const helm = $('results').open ? 0 : this.controls.readHelm();
@@ -296,7 +311,8 @@ class Game {
     if (running) this.#events();
 
     const goal = sailing || this.state === 'pause' ? this.goal() : null;
-    stage.render(dt, goal, running);
+    stage.fps = this.settings.fps; stage.watching = sailing && !$('results').open && !$('paused').open && now - this.launched > 4000;
+    stage.render(dt, goal, running, gap);
     const luffing = clamp((world.player.mainSheet - world.player.idealMain - 6) / 18, 0, 1);
     this.sound.update(world.player, { active: sailing, luffing });
     if (!sailing) return;
@@ -307,7 +323,7 @@ class Game {
     this.hud.instruments(world.player); this.hud.race(world, goal); this.hud.advise(advice(world), now);
     this.hud.gust(world.nextGust());
     this.controls.refresh();
-    if (this.chart.open) { this.chart.refresh(); this.chart.plot.draw(world, goal); } else if (document.body.dataset.hud !== 'clean') this.plotter.draw(world, goal);
+    if (this.chart.open) { this.chart.refresh(); this.chart.plot.draw(world, goal); } else if (document.body.dataset.hud !== 'clean' && now - (this.tickMap ?? 0) > 240) { this.tickMap = now; this.plotter.draw(world, goal); }
     const soon = !world.race.free && world.race.clock < 0 && world.race.clock > -30;
     this.hud.presence(this.settings.hud, this.controls.auto, this.controls.busy || this.chart.open || soon, now);
     put($('warp'), `×${this.warp}`);

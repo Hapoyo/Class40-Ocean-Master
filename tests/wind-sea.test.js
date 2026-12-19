@@ -103,3 +103,13 @@ test('mare da vento e scala Douglas', () => {
   assert.ok(seaFromWind(8).hs < seaFromWind(20).hs && seaFromWind(20).hs < seaFromWind(35).hs);
   assert.deepEqual([0.3, 1, 2, 3, 5].map(douglas), [2, 3, 4, 5, 6]);
 });
+
+test('quota del mare: il calcolo veloce coincide con quello per esteso', () => {
+  const sea = new Sea({ hs: 1.8, tp: 6.5, from: 200, swell: { hs: 1.2, tp: 10, from: 250 }, seed: 4, current: { speed: 0.4, dir: 90 } });
+  for (let k = 0; k < 40; k++) {
+    sea.advance(0.37);
+    const x = k * 13.7 - 200, z = k * -9.1 + 60; let X = x, Z = z;
+    for (let i = 0; i < 2; i++) { const d = sea.displacement(X, Z); X = x - d.x; Z = z - d.z; }
+    assert.ok(Math.abs(sea.heightAt(x, z) - sea.displacement(X, Z).y) < 1e-9);
+  }
+});

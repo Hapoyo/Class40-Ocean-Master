@@ -7,9 +7,10 @@ import { SKY_GLSL, WAVES_GLSL, waveUniforms } from './glsl.js';
 import { origin } from './space.js';
 
 export const MAX_HULLS = 6;
+const HULL_VIEW = 160; // metri: più lontano l'acqua dentro uno scafo non si vede
 const GROWTH = { bassa: 1.075, media: 1.055, alta: 1.042, ultra: 1.032 };
 /** Onde usate per luce e schiuma: le più corte le rende già la texture di dettaglio. */
-const LIT = { bassa: 11, media: 15, alta: 18, ultra: 18 };
+const LIT = { bassa: 11, media: 13, alta: 18, ultra: 18 };
 const SECTORS = { bassa: 128, media: 192, alta: 256, ultra: 336 };
 
 const FOAM_GLSL = /* glsl */ `
@@ -57,11 +58,14 @@ uniform vec3 uFoam; // soglia di frangimento, morbidezza, strisce
 uniform vec3 uSkyLight;
 uniform float uTime, uWind, uGustSpread, uPuff, uPixel, uVariance, uHaze, uHasShadow, uHasMirror;
 uniform mat4 uBoats[${MAX_HULLS}]; // dal mondo agli assi di ogni barca
+uniform int uHulls;                // quante sono abbastanza vicine da contare
+uniform float uReach;              // distanza della più lontana fra queste
 varying vec3 vPos; varying vec2 vBase;
 
 /** Vero se il punto cade dentro uno scafo: lì l'acqua non c'è, nemmeno con la barca sbandata. */
 bool insideHull(vec3 p) {
   for (int i = 0; i < ${MAX_HULLS}; i++) {
+    if (i >= uHulls) break;
     vec3 q = (uBoats[i] * vec4(p, 1.0)).xyz;
     if (dot(q, q) > 42.0 || q.z < -6.07 || q.z > 5.9) continue;
     float fore = max(q.z, 0.0) / 6.1, aft = max(-q.z, 0.0) / 6.1;
@@ -83,6 +87,17 @@ vec2 ripples(vec2 q, float L, float speed, float turn, out float seen, float foo
   return vec2(g.x * c - g.y * s, g.x * s + g.y * c) * 0.7071;
 }
 
+#if MIRROR > 1
+/** Inverso della compressione dei toni ACES di three.js: dal colore sullo schermo alla luce. */
+vec3 untone(vec3 c) {
+  c = mat3(0.643038, 0.059269, 0.005962, 0.311187, 0.931436, 0.063929, 0.045775, 0.009295, 0.930109) * pow(c, vec3(2.2));
+  c = clamp(c, 0.0, 0.985);
+  vec3 a = 1.0 - 0.983729 * c, b = 0.0245786 - 0.432951 * c, d = 0.000090537 + 0.238081 * c;
+  c = (sqrt(b * b + 4.0 * a * d) - b) / (2.0 * a);
+  return max(vec3(0.0), mat3(1.764741, -0.147028, -0.036337, -0.675778, 1.160252, -0.162436, -0.088963, -0.013224, 1.198773) * c) * 0.6 / toneMappingExposure;
+}
+#endif
+
 #if BOAT_SHADOW
 float boatShadow(vec3 p) {
   vec4 c = uShadowMatrix * vec4(p, 1.0);
@@ -98,9 +113,9 @@ float boatShadow(vec3 p) {
 #endif
 
 void main() {
-  if (insideHull(vPos)) discard;
   vec3 toCam = cameraPosition - vPos;
   float dist = length(toCam);
+  if (dist < uReach && insideHull(vPos)) discard;
   vec3 V = toCam / dist;
   float foot = dist * uPixel / max(0.12, V.y) * 0.5;    // lato di un pixel sull'acqua
 
@@ -124,7 +139,8 @@ void main() {
   float wind = max(0.0, uWind + g * uGustSpread);
   // Zampata della raffica: bordo a dita sul fronte, pelle d'acqua scura e fitta dentro.
   vec2 w0 = vec2(dot(vBase, uWindDir), dot(vBase, vec2(-uWindDir.y, uWindDir.x)));
-  float claws = texture2D(uDetail, vec2(w0.x * 0.0045 - uTime * 0.004, w0.y * 0.021)).b * 0.65 + texture2D(uDetail, vec2(w0.x * 0.017 - uTime * 0.02, w0.y * 0.09)).b * 0.35;
+  float claws = 0.5;
+  if (uPuff > 0.0) claws = texture2D(uDetail, vec2(w0.x * 0.0045 - uTime * 0.004, w0.y * 0.021)).b * 0.65 + texture2D(uDetail, vec2(w0.x * 0.017 - uTime * 0.02, w0.y * 0.09)).b * 0.35;
   float paw = smoothstep(0.17, 0.44, g + (claws - 0.5) * 1.7) * (0.75 + 0.25 * smoothstep(0.3, 0.9, g)) * uPuff;
   float lull = smoothstep(-0.1, -0.8, g) * uPuff;
 
@@ -132,7 +148,7 @@ void main() {
   vec4 hull = foamMap(vPos.xz);
   #if HULL_WAVES
   vec2 hs = vec2(0.0);
-  if (dist < 260.0) {
+  if (dist < HULL_RANGE) {
     float e = max(0.16, foot);
     hs = vec2(foamMap(vPos.xz + vec2(e, 0.0)).b - foamMap(vPos.xz - vec2(e, 0.0)).b, foamMap(vPos.xz + vec2(0.0, e)).b - foamMap(vPos.xz - vec2(0.0, e)).b) / (2.0 * e);
     slope += clamp(hs, -0.6, 0.6);
@@ -179,6 +195,9 @@ void main() {
     vec2 uv = c.xy / c.w;
     if (c.w > 0.0 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
       vec4 b = texture2D(uMirror, uv);
+      #if MIRROR > 1
+      b.rgb = untone(b.rgb);
+      #endif
       mirror = mix(mirror, b.rgb, clamp(b.a, 0.0, 1.0) * 0.72);
     }
   }
@@ -215,12 +234,13 @@ void main() {
   float old = smoothstep(edge - soft * 0.2, edge + soft * 1.8, fold.z + (ta - 0.5) * soft * 3.0);
   float cover = max(fresh * 0.96, max(recent * 0.55, old * 0.27));
   // Strisce di schiuma allineate al vento: compaiono verso forza 7.
-  float lanes = texture2D(uDetail, vec2(q.x * 0.0035 - uTime * 0.0012, q.y * 0.05)).b;
-  cover = max(cover, uFoam.z * smoothstep(0.50, 0.66, lanes) * 0.42);
+  if (uFoam.z > 0.0) cover = max(cover, uFoam.z * smoothstep(0.50, 0.66, texture2D(uDetail, vec2(q.x * 0.0035 - uTime * 0.0012, q.y * 0.05)).b) * 0.42);
   // Sopra i 22 nodi la raffica strappa acqua polverizzata in veli bassi che corrono sottovento.
   #if FINE_WATER
+  if (uWind + uGustSpread > 20.0) {
   float smoke = texture2D(uDetail, vec2(q.x * 0.012 - uTime * 0.13, q.y * 0.07)).b * texture2D(uDetail, vec2(q.x * 0.045 - uTime * 0.37, q.y * 0.19)).b;
   cover = max(cover, smoothstep(0.27, 0.46, smoke) * paw * smoothstep(20.0, 34.0, wind) * 0.5);
+  }
   #endif
   cover = 1.0 - (1.0 - cover) * (1.0 - min(0.90, hull.r * (1.0 - 0.22 * clamp(hull.r - 0.5, 0.0, 1.0))));
   float blur = mix(0.13, 0.75, 1.0 - exp(-foot * 2.6));
@@ -228,7 +248,7 @@ void main() {
   // Rilievo della schiuma, più spessa dove copre di più.
   vec2 e = vec2(0.006, 0.0);
   vec2 bump = vec2(0.0);
-  #if FINE_WATER
+  #if FINE_WATER > 1
   bump = vec2(texture2D(uDetail, vBase * 0.41 + e.xy + uWindDir * uTime * 0.006).a - tb, texture2D(uDetail, vBase * 0.41 + e.yx + uWindDir * uTime * 0.006).a - tb) * exp(-foot * 14.0);
   #endif
   vec3 Nf = normalize(vec3(-slope.x - bump.x * 0.8, 1.0, -slope.y - bump.y * 0.8));
@@ -237,7 +257,7 @@ void main() {
   col = mix(col, white, foam * (0.50 + 0.46 * smoothstep(0.1, 0.8, cover)));
 
   // Brina: creste minute che si accendono e si spengono dentro la zampata.
-  #if FINE_WATER
+  #if FINE_WATER > 1
   float frost = texture2D(uDetail, vec2(q.x * 0.33 - uTime * 0.55, q.y * 0.11)).b * texture2D(uDetail, vec2(q.x * 0.9 - uTime * 0.8, q.y * 0.31) + 0.4).b;
   col += (Es * 0.009 + uSkyLight * 0.015) * smoothstep(0.22, 0.46, frost) * paw * (1.0 - foam) * exp(-dist * 0.004);
   #endif
@@ -281,23 +301,25 @@ export class Ocean {
       uTime: { value: 0 }, uWind: { value: 10 }, uGustSpread: { value: 3 }, uPuff: { value: 0 }, uPixel: { value: 0.001 }, uVariance: { value: 0.01 }, uHaze: { value: 1e-4 },
       uCenter: { value: new THREE.Vector2() }, uGrowth: { value: GROWTH.media },
       uShadow: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uHasShadow: { value: 0 },
+      uHulls: { value: 0 }, uReach: { value: 0 },
       uBoats: { value: Array.from({ length: MAX_HULLS }, () => FAR_AWAY.clone()) },
       uMirror: { value: null }, uMirrorMatrix: { value: new THREE.Matrix4() }, uHasMirror: { value: 0 },
     };
-    this.material = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { LIT_WAVES: LIT.media, BOAT_SHADOW: 1, HULL_WAVES: 1, MIRROR: 1, FINE_WATER: 1 } });
+    this.material = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { LIT_WAVES: LIT.media, BOAT_SHADOW: 1, HULL_WAVES: 1, HULL_RANGE: '150.0', MIRROR: 1, FINE_WATER: 1 } });
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
     this.setQuality('media');
   }
-  setQuality(q) {
-    if (q === this.quality) return;
-    this.quality = q;
+  /** `screen`: il riflesso arriva già compresso nei toni (vedi Mirror). */
+  setQuality(q, screen = false) {
+    if (q === this.quality && screen === this.screen) return;
+    this.quality = q; this.screen = screen;
     this.mesh.geometry.dispose();
     this.mesh.geometry = radialGrid(GROWTH[q], SECTORS[q]);
     this.uniforms.uGrowth.value = GROWTH[q];
     const low = q === 'bassa';
-    Object.assign(this.material.defines, { LIT_WAVES: LIT[q], BOAT_SHADOW: low ? 0 : 1, HULL_WAVES: low ? 0 : 1, MIRROR: low ? 0 : 1, FINE_WATER: low ? 0 : 1 });
+    Object.assign(this.material.defines, { LIT_WAVES: LIT[q], BOAT_SHADOW: low ? 0 : 1, HULL_WAVES: low ? 0 : 1, HULL_RANGE: q === 'media' ? '150.0' : '260.0', MIRROR: low ? 0 : screen ? 2 : 1, FINE_WATER: { bassa: 0, media: 1 }[q] ?? 2 });
     this.material.needsUpdate = true;
   }
   /** `focus` è il punto più dettagliato della griglia, in coordinate di scena. */
@@ -321,11 +343,13 @@ export class Ocean {
     u.uFoam.value.set(z * deviation, Math.max(0.01, deviation * 0.45), clamp((wind.tws - 25) / 15, 0, 1));
     u.uVariance.value = sea.waves.slice(0, lit).reduce((v, w) => v + (w.k * w.a * sea.gain) ** 2 / 2, 0);
     // Lo shader scava l'acqua solo dentro le barche più vicine: da lontano non si distingue.
-    const close = yachts.length > MAX_HULLS ? [...yachts].sort((a, b) => a.range - b.range) : yachts;
+    let hulls = 0, reach = 0;
+    const close = yachts.length > 1 ? [...yachts].sort((a, b) => a.range - b.range) : yachts;
     for (let i = 0; i < MAX_HULLS; i++) {
       const m = u.uBoats.value[i], y = close[i];
-      if (y) { y.root.updateMatrix(); m.copy(y.root.matrix).invert(); } else m.copy(FAR_AWAY);
+      if (y && y.range < HULL_VIEW) { y.root.updateMatrix(); m.copy(y.root.matrix).invert(); hulls = i + 1; reach = Math.max(reach, y.range + 14); } else m.copy(FAR_AWAY);
     }
+    u.uHulls.value = hulls; u.uReach.value = reach;
     const { shadow, castShadow } = this.sky.sun;
     u.uHasShadow.value = castShadow && shadow.map && this.sky.cover < 0.8 ? 1 : 0;
     if (shadow.map) { u.uShadow.value = shadow.map.texture; u.uShadowMatrix.value.copy(shadow.matrix); }

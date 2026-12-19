@@ -113,15 +113,21 @@ export class World {
     this.wind.advance(dt);
     this.sea.advance(dt);
     const before = this.race.entries.map(({ boat }) => ({ x: boat.x, z: boat.z }));
-    this.race.entries.forEach((entry) => {
+    this.count = (this.count ?? 0) + 1;
+    this.race.entries.forEach((entry, i) => {
       if (entry.player) this.#stepPlayer(dt, entry);
       else {
+        // Le altre barche si calcolano un passo sì e uno no, a turno. Nel passo saltato avanzano per inerzia.
+        const { boat, ahead } = entry;
+        if ((this.count + i) % 2) { this.#coast(dt, entry); return; }
+        let span = dt;
+        if (ahead) { boat.x -= ahead.x; boat.z -= ahead.z; boat.heading = wrap360(boat.heading - ahead.h); span += ahead.dt; entry.ahead = null; }
         const air = this.windFor(entry);
-        entry.air = smoothWind(entry.air, air, dt);
-        if (entry.finished && !(entry.remote && entry.fresh)) this.#heaveTo(entry.boat, dt);
-        else if (entry.remote && entry.fresh) this.#follow(dt, entry);
-        else entry.skipper.update(dt, entry, this.race, { ...entry.air, shade: air.shade });
-        entry.boat.step(dt, this.#env(air));
+        entry.air = smoothWind(entry.air, air, span);
+        if (entry.finished && !(entry.remote && entry.fresh)) this.#heaveTo(boat, span);
+        else if (entry.remote && entry.fresh) this.#follow(span, entry);
+        else entry.skipper.update(span, entry, this.race, { ...entry.air, shade: air.shade });
+        boat.step(span, this.#env(air));
       }
     });
     for (const f of this.race.floats) f.step(dt, this.sea, this.current, this.wind.at(f.x, f.z));
@@ -131,6 +137,12 @@ export class World {
       this.route.shift();
       this.race.emit('waypoint', this.race.player, { left: this.route.length });
     }
+  }
+
+  #coast(dt, entry) {
+    const { boat } = entry, [cx, cz] = headingVec(boat.cog), v = boat.sog * KN * dt;
+    entry.ahead = { x: cx * v, z: cz * v, h: boat.yawRate * dt, dt };
+    boat.x += entry.ahead.x; boat.z += entry.ahead.z; boat.heading = wrap360(boat.heading + entry.ahead.h);
   }
 
   /** Barca governata altrove: qui si simula con gli stessi comandi e si assorbe un poco alla volta lo scarto. */

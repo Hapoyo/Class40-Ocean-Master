@@ -1,4 +1,4 @@
-# Class40 Ocean Master 6.0
+# Class40 Ocean Master 6.1
 
 Simulatore di regata 3D su un Class40 moderno, per computer e telefono. Da solo contro dieci avversari o online con gli amici.
 
@@ -10,7 +10,7 @@ Il file non sta nel codice: si crea con `npm run build:single` (esce in `dist-si
 
 ## Regate fra amici
 
-Nel menu scegli **Con gli amici**, apri una sala e manda il codice. I dettagli sono in [docs/ONLINE.md](docs/ONLINE.md).
+Nel menu scegli **Con gli amici**. Entra in una delle quattro sale pubbliche, sempre in elenco, oppure apri una sala privata e manda il codice. I dettagli sono in [docs/ONLINE.md](docs/ONLINE.md).
 
 ## Pagina web
 

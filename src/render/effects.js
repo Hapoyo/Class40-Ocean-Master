@@ -44,7 +44,7 @@ export class Spray {
           float c = cos(vI.z), s = sin(vI.z); vec2 p = mat2(c, s, -s, c) * (gl_PointCoord - 0.5);
           if (max(abs(p.x), abs(p.y)) > 0.49) discard;
           vec2 cell = vec2(mod(vI.y, 2.0), floor(vI.y / 2.0));
-          float a = texture2D(uMap, (p + 0.5 + cell) * 0.5).a * vI.x;
+          float a = texture2D(uMap, (p + 0.5 + cell) * 0.5).a * vI.x * smoothstep(0.5, 0.34, length(p));
           if (a < 0.004) discard;
           gl_FragColor = vec4(uLight * 0.27 + uSunLight * 0.22 * vGlow, min(a, 0.95));
           #include <tonemapping_fragment>

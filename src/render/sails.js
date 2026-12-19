@@ -177,8 +177,20 @@ class Cloth {
       }
     }
     this.position.needsUpdate = true;
-    this.geometry.attributes.uv.needsUpdate = true;
-    this.geometry.computeVertexNormals();
+    if (v0 !== this.v0) { this.v0 = v0; this.geometry.attributes.uv.needsUpdate = true; }
+    this.#normals();
+  }
+  /** Normali dalle differenze fra vicini di griglia: molto più leggere del calcolo per triangoli. */
+  #normals() {
+    const { rows, cols } = this, p = this.position.array, w = cols + 1;
+    const normal = this.geometry.attributes.normal ?? this.geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(p.length), 3).setUsage(THREE.DynamicDrawUsage)).attributes.normal, n = normal.array;
+    for (let r = 0, i = 0; r <= rows; r++) for (let c = 0; c <= cols; c++, i += 3) {
+      const a = (c < cols ? i + 3 : i), b = (c > 0 ? i - 3 : i), u = (r < rows ? i + w * 3 : i), d = (r > 0 ? i - w * 3 : i);
+      const ax = p[a] - p[b], ay = p[a + 1] - p[b + 1], az = p[a + 2] - p[b + 2], bx = p[u] - p[d], by = p[u + 1] - p[d + 1], bz = p[u + 2] - p[d + 2];
+      const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, s = 1 / (Math.hypot(x, y, z) || 1);
+      n[i] = x * s; n[i + 1] = y * s; n[i + 2] = z * s;
+    }
+    normal.needsUpdate = true;
   }
   point(r, c, out) { const i = (r * (this.cols + 1) + c) * 3, p = this.position.array; return out.set(p[i], p[i + 1], p[i + 2]); }
   dispose() { this.geometry.dispose(); this.materials.forEach((m) => { if (!m.map.userData.shared) m.map.dispose(); m.dispose(); }); }

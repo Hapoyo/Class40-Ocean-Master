@@ -1,5 +1,24 @@
 # Modifiche
 
+## 6.1.0
+
+### Sale
+
+- Quattro sale pubbliche fisse, sempre in elenco con chi c'è dentro: Ventotene, Ponza, Capri, Ischia. Chi entra per primo guida. Se esce o sparisce, la guida passa a un altro.
+- Le sale private restano aperte con lo stesso codice anche se chi le ha aperte esce dal gioco, cambia app o ricarica la pagina. Prima si chiudevano.
+- Se chi ospita ricarica la pagina durante una regata, la riprende da dove era e gli ospiti restano in acqua.
+- Chi arriva mentre chi ospita è lontano aspetta ed entra da solo appena torna.
+- A chi si allontana si tiene il posto per tre minuti. Chi ospita può togliere una persona.
+
+### Consumo e fluidità
+
+- Nuova scelta **Consumo** in Pausa: Risparmio (30 fotogrammi, iniziale sul telefono) o Più fluido (60). Menu, sala d'attesa e pausa disegnano molto meno.
+- Riflessi e scena usano gli stessi programmi grafici: prima ogni fotogramma ricontrollava tutti i materiali due volte.
+- Shader del mare più leggero a qualità Media, con lo stesso aspetto.
+- Le altre barche si simulano a passi alterni e il calcolo delle onde è più rapido: la simulazione costa circa la metà.
+- Se il dispositivo fatica si riduce prima la risoluzione, un poco alla volta, e poi la qualità. Quando regge si risale.
+- L'etichetta della meta non copre più gli strumenti in alto.
+
 ## 6.0.0
 
 ### Partenza

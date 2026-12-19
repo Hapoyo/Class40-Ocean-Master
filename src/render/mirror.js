@@ -12,10 +12,15 @@ export class Mirror {
     this.plane = new THREE.Plane(); this.clip = new THREE.Vector4(); this.q = new THREE.Vector4();
     this.look = new THREE.Vector3(); this.color = new THREE.Color();
   }
-  setSize(size) {
-    if (size === this.size) return;
-    this.size = size; this.target?.dispose();
-    this.target = size ? new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, samples: 2 }) : null;
+  /**
+   * `screen`: la scena va dritta sullo schermo, già compressa nei toni. Anche il riflesso si disegna così, altrimenti
+   * a ogni fotogramma tutti i materiali cambierebbero programma due volte. Il mare poi ricostruisce la luce originale.
+   */
+  setSize(size, screen = false) {
+    if (size === this.size && screen === this.screen) return;
+    this.size = size; this.screen = screen; this.target?.dispose();
+    this.target = size ? new THREE.WebGLRenderTarget(size, size, screen ? { type: THREE.UnsignedByteType, samples: 2, colorSpace: THREE.SRGBColorSpace } : { type: THREE.HalfFloatType, samples: 2 }) : null;
+    if (this.target && screen) { this.target.isXRRenderTarget = true; this.target.texture.internalFormat = 'RGBA8'; } // valori già pronti per lo schermo
   }
   update(scene, camera, level, uniforms) {
     const { camera: cam, renderer: r, look, clip, q } = this;
