@@ -32,3 +32,10 @@ test('il modello 3D contiene i nodi animati e le luci dal lato giusto', async ()
   const hull = bounds('BASE_HULL');
   assert.ok(Math.abs(hull.max[2] - hull.min[2] - 12.19) < 0.01 && hull.max[0] - hull.min[0] <= 4.5);
 });
+
+test('la pagina pubblicata è compilata e non rimanda a sé stessa', async () => {
+  const source = await read('index.html'), built = await read('gioca/index.html');
+  assert.match(source, /location\.replace/);
+  assert.ok(!built.includes('location.replace(') && !built.includes('/src/main.js'));
+  for (const [, path] of built.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)) await readFile(new URL(`../gioca/${path}`, import.meta.url));
+});

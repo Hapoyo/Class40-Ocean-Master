@@ -14,7 +14,16 @@ Nel menu scegli **Con gli amici**, apri una sala e manda il codice. I dettagli s
 
 ## Pagina web
 
-In **Settings > Pages** scegli **GitHub Actions** come sorgente: a ogni modifica su `main` il gioco viene controllato e messo online.
+Il gioco si apre da <https://hapoyo.github.io/Class40-Ocean-Master/>.
+
+GitHub Pages pubblica i file del ramo `main` così come sono, quindi la versione compilata sta in `gioca/` e la pagina principale vi rimanda. Dopo una modifica al codice rigenerala e caricala:
+
+```powershell
+npm run build:pagina
+git add gioca
+```
+
+In alternativa, in **Settings > Pages** scegli **GitHub Actions** come sorgente: allora la pagina si aggiorna da sola a ogni modifica e la cartella `gioca/` non serve più.
 
 ## Lavorare sul codice
 
@@ -30,6 +39,7 @@ npm run dev
 | `npm run dev` | Avvia il gioco su http://localhost:5173, visibile solo dal tuo computer |
 | `npm test` | Esegue i test: vela, vento, mare, urti, regate complete, regate online, carta, meteo, modello 3D |
 | `npm run build` | Crea la versione per un sito in `dist/` (percorsi relativi, va bene anche GitHub Pages) |
+| `npm run build:pagina` | Aggiorna la pagina web in `gioca/` |
 | `npm run build:single` | Crea il file unico in `dist-single/index.html` |
 | `npm run check` | Test e tutte e due le build |
 
