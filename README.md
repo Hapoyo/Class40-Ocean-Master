@@ -16,14 +16,9 @@ Nel menu scegli **Con gli amici**, apri una sala e manda il codice. I dettagli s
 
 Il gioco si apre da <https://hapoyo.github.io/Class40-Ocean-Master/>.
 
-GitHub Pages pubblica i file del ramo `main` così come sono, quindi la versione compilata sta in `gioca/` e la pagina principale vi rimanda. Dopo una modifica al codice rigenerala e caricala:
+A ogni modifica su `main` il gioco viene controllato, compilato e messo online in circa tre minuti.
 
-```powershell
-npm run build:pagina
-git add gioca
-```
-
-In alternativa, in **Settings > Pages** scegli **GitHub Actions** come sorgente: allora la pagina si aggiorna da sola a ogni modifica e la cartella `gioca/` non serve più.
+Nel frattempo GitHub mostra i file del ramo così come sono: per questo la cartella `gioca/` contiene una versione già compilata e la pagina principale vi rimanda. Rigenerala con `npm run build:pagina` prima di caricare una versione nuova. Se in **Settings > Pages** scegli **GitHub Actions** come sorgente, questo passaggio non serve più.
 
 ## Lavorare sul codice
 
