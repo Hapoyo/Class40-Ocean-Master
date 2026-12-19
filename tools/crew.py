@@ -1,0 +1,115 @@
+"""Velisti a figura intera: volumi fusi insieme, resi superficie con i marching cubes e semplificati."""
+from __future__ import annotations
+
+import fast_simplification
+import numpy as np
+import trimesh
+from skimage.measure import marching_cubes
+
+SKIN, GLOVE, BOOT, TROUSER, VEST, CAP = (0.50, 0.25, 0.15), (0.03, 0.032, 0.036), (0.025, 0.027, 0.03), (0.055, 0.062, 0.072), (0.02, 0.022, 0.026), (0.03, 0.05, 0.09)
+JACKET = None  # prende il colore dell'equipaggio
+
+
+def capsule(p, a, b, ra, rb):
+    """Distanza da un tronco di cono con estremi sferici."""
+    a, b = np.array(a, float), np.array(b, float)
+    d = b - a
+    t = np.clip(((p - a) @ d) / (d @ d), 0, 1)
+    return np.linalg.norm(p - a - t[..., None] * d, axis=-1) - (ra + (rb - ra) * t)
+
+
+def ellipsoid(p, c, r, tilt=0.0):
+    q = p - np.array(c)
+    if tilt:
+        y, z = q[..., 1] * np.cos(tilt) + q[..., 2] * np.sin(tilt), -q[..., 1] * np.sin(tilt) + q[..., 2] * np.cos(tilt)
+        q = np.stack([q[..., 0], y, z], -1)
+    r = np.array(r)
+    k0, k1 = np.linalg.norm(q / r, axis=-1), np.linalg.norm(q / r**2, axis=-1)
+    return k0 * (k0 - 1) / np.maximum(k1, 1e-6)
+
+
+def blend(a, b, k):
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
+    return b + (a - b) * h - k * h * (1 - h)
+
+
+def sailor(pose: str, faces: int = 9000) -> list[tuple[trimesh.Trimesh, bool]]:
+    """Restituisce coppie (mesh, colore_equipaggio). Origine sotto il bacino, prua verso +Z."""
+    if pose == "helm":     # seduto in falchetta, una mano sulla barra
+        hip, chest, head, lean = (0, 0.11, 0.0), (0, 0.50, 0.07), (0, 0.80, 0.13), 0.14
+        legs = [((s * 0.10, 0.11, 0.04), (s * 0.17, 0.15, 0.47), (s * 0.15, -0.28, 0.53)) for s in (1, -1)]
+        arms = [((0.19, 0.60, 0.07), (0.31, 0.36, 0.06), (0.23, 0.24, 0.30)), ((-0.19, 0.60, 0.07), (-0.34, 0.39, 0.16), (-0.30, 0.22, 0.40))]
+    else:                  # in piedi nel pozzetto, chino sul verricello
+        hip, chest, head, lean = (0, 0.86, -0.08), (0, 1.22, 0.10), (0, 1.50, 0.25), 0.42
+        legs = [((0.10, 0.86, -0.06), (0.15, 0.50, 0.10), (0.15, 0.10, -0.04)), ((-0.10, 0.86, -0.06), (-0.17, 0.48, -0.02), (-0.18, 0.10, -0.24))]
+        arms = [((0.19, 1.31, 0.12), (0.30, 1.08, 0.24), (0.14, 0.98, 0.46)), ((-0.19, 1.31, 0.12), (-0.31, 1.09, 0.20), (-0.10, 1.00, 0.47))]
+    lo, hi, h = np.array([-0.5, -0.45, -0.45]), np.array([0.5, 1.75, 0.80]), 0.0115
+    n = np.ceil((hi - lo) / h).astype(int)
+    p = np.stack(np.meshgrid(*[lo[i] + h * np.arange(n[i]) for i in range(3)], indexing="ij"), -1)
+    hip, chest, head = (np.array(v, float) for v in (hip, chest, head))
+    parts: list[tuple[object, np.ndarray]] = []
+    # Giacca: torace, vita e maniche larghe.
+    body = blend(ellipsoid(p, chest, (0.205, 0.24, 0.145), lean), ellipsoid(p, hip + (chest - hip) * 0.35, (0.175, 0.20, 0.145), lean), 0.10)
+    for shoulder, elbow, hand in arms:
+        hand, elbow = np.array(hand, float), np.array(elbow, float)
+        wrist = elbow + (hand - elbow) * 0.80
+        arm = np.minimum(capsule(p, shoulder, elbow, 0.078, 0.062), capsule(p, elbow, wrist, 0.060, 0.047))
+        body = blend(body, arm, 0.045)
+    collar = capsule(p, chest + (head - chest) * 0.52, chest + (head - chest) * 0.66, 0.088, 0.080)
+    body = blend(body, collar, 0.03)
+    q = p * 1.0
+    folds = np.sin(q[..., 1] * 46 + 5 * np.sin(q[..., 0] * 13) + 4 * np.sin(q[..., 2] * 11)) * 0.0034 + np.sin(q[..., 1] * 21 + q[..., 2] * 27 + 3 * np.sin(q[..., 0] * 17)) * 0.0040
+    parts.append((JACKET, body + folds))
+    legs_d = ellipsoid(p, hip + np.array([0, -0.01, 0.0]), (0.172, 0.125, 0.15), lean * 0.5)
+    for a, b, c in legs:
+        c2 = np.array(b) + (np.array(c) - np.array(b)) * 0.62
+        legs_d = blend(legs_d, np.minimum(capsule(p, a, b, 0.098, 0.072), capsule(p, b, c2, 0.072, 0.066)), 0.05)
+    parts.append((TROUSER, legs_d + folds * 0.9))
+    for a, b, c in legs:
+        c, b = np.array(c, float), np.array(b, float)
+        shaft = capsule(p, b + (c - b) * 0.55, c, 0.064, 0.055)
+        foot = capsule(p, c + (0, -0.055, -0.03), c + (0, -0.072, 0.155), 0.048, 0.040)
+        parts.append((BOOT, blend(shaft, foot, 0.03)))
+    for shoulder, elbow, hand in arms:
+        hand, elbow = np.array(hand, float), np.array(elbow, float)
+        d = (hand - elbow) / np.linalg.norm(hand - elbow)
+        parts.append((GLOVE, blend(capsule(p, elbow + (hand - elbow) * 0.80, hand, 0.037, 0.043), capsule(p, hand, hand + d * 0.045 + (0, -0.03, 0), 0.034, 0.026), 0.02)))
+    # Testa: cranio, mascella, naso, collo; berretto con visiera.
+    f = np.array([0, np.cos(lean * 0.4), 0]) * 0 + np.array([0, 0, 1.0])
+    skull = blend(ellipsoid(p, head + (0, 0.035, -0.005), (0.076, 0.098, 0.094)), ellipsoid(p, head + (0, -0.045, 0.030), (0.056, 0.060, 0.062)), 0.04)
+    skull = blend(skull, capsule(p, head + f * 0.088 + (0, 0.018, 0), head + f * 0.108 + (0, -0.012, 0), 0.010, 0.014), 0.018)
+    skull = blend(skull, capsule(p, chest + (head - chest) * 0.5, head + (0, -0.04, -0.01), 0.058, 0.055), 0.03)
+    for s in (1, -1):
+        skull = blend(skull, ellipsoid(p, head + (s * 0.076, 0.010, -0.005), (0.012, 0.030, 0.020)), 0.01)
+    parts.append((SKIN, skull))
+    cap = ellipsoid(p, head + (0, 0.045, -0.008), (0.087, 0.104, 0.104))
+    cap = np.maximum(cap, (head[1] + 0.052 - p[..., 1]) + 0.12 * (p[..., 2] - head[2]))
+    visor = np.maximum(ellipsoid(p, head + (0, 0.060, 0.115), (0.072, 0.012, 0.070)), head[2] + 0.06 - p[..., 2])
+    parts.append((CAP, np.minimum(cap, visor)))
+    glasses = np.maximum(np.abs(ellipsoid(p, head + (0, 0.022, 0.002), (0.083, 0.10, 0.101))) - 0.004, np.abs(p[..., 1] - head[1] - 0.026) - 0.017)
+    parts.append((VEST, np.maximum(glasses, head[2] - 0.0 - p[..., 2])))
+    # Giubbotto autogonfiabile: ferro di cavallo attorno al collo, cintura e cosciali.
+    axis = chest + (head - chest) * 0.35
+    for s in (1, -1):
+        parts.append((VEST, capsule(p, chest + (s * 0.085, 0.17, 0.085), chest + (s * 0.088, -0.12, 0.135), 0.040, 0.032)))
+    parts.append((VEST, np.maximum(np.abs(np.linalg.norm((p - axis - (0, 0.0, 0.0))[..., [0, 2]], axis=-1) - 0.105) - 0.030, np.abs(p[..., 1] - axis[1] - 0.045) - 0.032)))
+    belt = np.maximum(body - 0.012, np.abs(p[..., 1] - chest[1] + 0.15 + (p[..., 2] - chest[2]) * lean) - 0.018)
+    parts.append((VEST, belt))
+
+    # Ogni capo è una superficie chiusa a sé: i bordi fra giacca, cintura e pelle restano netti.
+    groups: dict[object, np.ndarray] = {}
+    for color, d in parts:
+        groups[color] = d if color not in groups else np.minimum(groups[color], d)
+    area = {c: float((np.abs(d) < h).sum()) for c, d in groups.items()}
+    total, out = sum(area.values()), []
+    for color, d in groups.items():
+        verts, tris, _, _ = marching_cubes(d, 0.0, spacing=(h, h, h))
+        mesh = trimesh.Trimesh(verts + lo, tris, process=True)
+        target = max(260, int(faces * area[color] / total * (1.7 if color in (SKIN, VEST) else 1.0)))
+        v, t = fast_simplification.simplify(mesh.vertices.astype(np.float32), mesh.faces, target_count=min(target, len(mesh.faces) - 1), agg=3)
+        mesh = trimesh.Trimesh(v, t, process=True)
+        trimesh.repair.fix_normals(mesh, multibody=True)
+        mesh.metadata["normals"] = mesh.vertex_normals.copy()
+        mesh.metadata["tint"] = (1.0, 1.0, 1.0) if color is JACKET else color
+        out.append((mesh, color is JACKET))
+    return out

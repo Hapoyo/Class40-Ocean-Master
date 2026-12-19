@@ -1,0 +1,39 @@
+# Resa grafica
+
+| File | Cosa fa |
+|---|---|
+| `src/render/atmosphere.js` | Tabella del cielo: Rayleigh, Mie, ozono e diffusione multipla (schema di Hillaire 2020) |
+| `src/render/clouds.js` | Nuvole attraversate da raggi e salvate in una mappa, rinnovata a pezzi durante la navigazione |
+| `src/render/sky.js` | Sole, luna, stelle, pioggia, luce diffusa e ombra delle nuvole |
+| `src/render/ocean.js` | Superficie del mare: riflessi, corpo dell'acqua, luccichio, schiuma |
+| `src/render/foam.js` | Mappa dall'alto di scie, baffi di prua e onde di scafo |
+| `src/render/mirror.js` | Immagine riflessa di barche e boe |
+| `src/render/materials.js` | Luce negli angoli, antisdrucciolo, cavi sottili, tela traslucida, superfici bagnate |
+| `src/render/deckwater.js` | Acqua che scorre in coperta |
+| `src/render/ropes.js` | Scotte con peso e vento |
+| `src/render/effects.js` | Spruzzi e veli di raffica |
+| `tools/build_class40_glb.py`, `tools/crew.py` | Generano barca ed equipaggio |
+
+## Scala della luce
+
+Tutte le luci usano la stessa unità. `gain` in `DAYTIMES` è l'esposizione, cioè l'intensità del sole fuori dall'atmosfera. Cambiandola si schiarisce o si scurisce un'ora del giorno senza alterare i rapporti fra sole, cielo e mare.
+
+## Qualità
+
+| | Bassa | Media | Alta | Ultra |
+|---|---|---|---|---|
+| Ombre e riflesso della barca | no | sì | sì | sì |
+| Onde di scafo, ombra delle nuvole, brina di raffica | no | sì | sì | sì |
+| Bagliore | no | no | sì | sì |
+| Mappa delle nuvole | 1536 × 384 | 2560 × 640 | 4096 × 896 | 6144 × 1280 |
+
+Se il dispositivo scende sotto 24 fotogrammi al secondo, il gioco passa da solo al livello inferiore.
+
+## Rigenerare il modello
+
+```
+pip install -r tools/requirements.txt
+python tools/build_class40_glb.py
+```
+
+Nel GLB il colore dei vertici contiene la tinta (RGB) e la luce diffusa che arriva in quel punto (A).

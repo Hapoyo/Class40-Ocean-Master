@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Class40 Ocean Master</title>
+<meta name="claude:search" content="Simulatore di regata 3D su un Class40, in italiano. Si timona, si regolano randa, fiocco e gennaker, si prendono terzaroli e si travasa la zavorra in regate con avversari, partenza, boe e classifica. Funziona su telefono e computer. Barca bianca e arancio su mare blu.">
+<meta name="theme-color" content="#0b1e2b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1e2b'/%3E%3Cpath d='M15 4v19H6z' fill='%23f2f3ee'/%3E%3Cpath d='M17 7l8 16h-8z' fill='%23f07a3a'/%3E%3Cpath d='M5 25h22l-3 4H8z' fill='%23f2f3ee'/%3E%3C/svg%3E">
+</head>
+<body data-view="boot">
+<div id="scene" aria-hidden="true"></div>
+
+<div id="boot" role="status"><p id="bootText">Preparo la barca…</p><button id="bootRetry" class="btn main" hidden>Riprova</button></div>
+
+<main id="menu" class="menu" hidden>
+  <form id="setup" class="card">
+    <header><h1>Class40 Ocean Master</h1><p>Scegli percorso e vento, poi molla gli ormeggi.</p></header>
+    <fieldset><legend>Percorso</legend><div id="courses" class="choices"></div><p id="record" class="note"></p></fieldset>
+    <fieldset><legend>Vento</legend>
+      <div class="seg" id="source"><label><input type="radio" name="source" value="locale" checked><span>Scelto da me</span></label><label><input type="radio" name="source" value="reale"><span>Previsioni reali</span></label></div>
+      <div id="local">
+        <div class="slider"><label for="setWind">Intensità</label><input id="setWind" type="range" min="6" max="38" step="1"><output id="setWindOut"></output></div>
+        <p id="seaNote" class="note"></p>
+        <details id="seaBox"><summary>Onda lunga e corrente</summary>
+          <div class="slider"><label for="setSwell">Onda lunga</label><input id="setSwell" type="range" min="0" max="4" step="0.2"><output id="setSwellOut"></output></div>
+          <div class="seg" id="swellFrom"></div>
+          <div class="slider"><label for="setCurrent">Corrente</label><input id="setCurrent" type="range" min="0" max="3" step="0.1"><output id="setCurrentOut"></output></div>
+          <div class="seg" id="currentFrom"></div>
+          <p class="note">La corrente contraria al vento accorcia e alza le onde.</p></details>
+      </div>
+      <div id="live" hidden>
+        <div class="fields"><label>Zona<select id="place"></select></label><label>Latitudine<input id="lat" inputmode="text" autocomplete="off"></label><label>Longitudine<input id="lon" inputmode="text" autocomplete="off"></label></div>
+        <button type="button" class="btn" id="loadWx">Scarica previsioni</button>
+        <p id="wxStatus" class="note" role="status"></p>
+        <div id="wxResult" hidden><canvas id="wxChart" aria-label="Vento, raffiche e onde nelle prossime ore"></canvas>
+          <div class="slider"><label for="wxHour">Partenza</label><input id="wxHour" type="range" min="0" value="0"><output id="wxHourOut"></output></div></div>
+        <p class="note">Dati <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0), uso non commerciale. Previsioni per il gioco, non per navigare.</p>
+      </div>
+    </fieldset>
+    <fieldset id="levelBox"><legend>Avversari</legend><div class="seg" id="levels"></div></fieldset>
+    <fieldset><legend>Luce</legend><div class="seg" id="daytimes"></div></fieldset>
+    <fieldset><legend>Aiuti a bordo</legend>
+      <label class="check"><input type="checkbox" id="setTrim"><span>Scotte automatiche<small>Vele sempre regolate, 2% di velocità in meno</small></span></label>
+      <label class="check"><input type="checkbox" id="setCrew"><span>Manovre automatiche<small>Terzaroli, vele di prua e zavorra fatti dall’equipaggio, 1% in meno</small></span></label>
+    </fieldset>
+    <div class="go"><button class="btn main" id="start">Salpa</button></div>
+  </form>
+</main>
+
+<div id="hud" hidden>
+  <section id="race" class="panel" aria-live="off">
+    <div class="clock"><strong id="clock">00:00</strong><span id="phase"></span><b id="placing"></b></div>
+    <div class="goal"><span id="goalName"></span><b id="goalInfo"></b></div>
+    <span id="penalty"></span>
+  </section>
+  <section id="dials" class="panel">
+    <button class="main3" id="moreDials" aria-expanded="false" aria-label="Mostra o nascondi gli altri strumenti"><span><small>SOG</small><b id="sog">0.0</b></span><span><small>TWA</small><b id="twa">0</b></span><span><small>TWS</small><b id="tws">0</b></span></button>
+    <div class="more" hidden><div><small>AWA</small><b id="awa">0</b></div><div><small>AWS</small><b id="aws">0</b></div><div><small>HDG</small><b id="hdg">000</b></div><div><small>COG</small><b id="cog">000</b></div><div><small>VMG</small><b id="vmg">0.0</b></div><div><small>% polare</small><b id="perf">0</b></div><div><small>Sband.</small><b id="heel">0°</b></div><div><small>Scarr.</small><b id="lee">0°</b></div></div>
+    <div id="puff" role="status"><i></i><span></span></div>
+  </section>
+  <nav id="tools" class="soft" aria-label="Comandi generali">
+    <button class="icon" id="warp" aria-label="Velocità del tempo">×1</button>
+    <button class="icon" id="view" aria-label="Cambia vista"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg></button>
+    <button class="icon" id="pause" aria-label="Pausa"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  </nav>
+  <button id="chart" class="panel" aria-label="Apri la carta"><canvas id="plotter"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button>
+  <div id="marker" hidden><i></i><span></span></div>
+  <p id="hint" role="status"></p>
+
+  <section id="sails" class="panel">
+    <div class="sheet-head"><h2>Vele e zavorra</h2><button class="mini" id="closeSails">Chiudi</button></div>
+    <div class="slider trim"><label for="main">Randa</label><div class="track"><input id="main" type="range" min="0" max="85" step="1"><i id="mainIdeal"></i></div><output id="mainOut"></output></div>
+    <div class="slider trim"><label for="head" id="headLabel">Solent</label><div class="track"><input id="head" type="range" min="8" max="85" step="1"><i id="headIdeal"></i></div><output id="headOut"></output></div>
+    <div class="row"><span>Terzaroli</span><div class="seg" id="reef"></div></div>
+    <div class="row"><span>Prua</span><div class="seg" id="headsail"></div></div>
+    <div class="row"><span>Zavorra</span><div class="seg" id="ballast"></div></div>
+    <div class="slider" id="libero" hidden><label for="windNow">Vento</label><input id="windNow" type="range" min="6" max="38" step="1"><output id="windNowOut"></output></div>
+    <div class="row aids"><label class="check"><input type="checkbox" id="trim"><span>Scotte auto</span></label><label class="check"><input type="checkbox" id="crew"><span>Manovre auto</span></label><label class="check"><input type="checkbox" id="flow"><span>Flusso vento</span></label></div>
+    <div id="wear" class="note"></div>
+  </section>
+
+  <section id="helm">
+    <div id="pilot" class="panel" hidden>
+      <div class="seg" id="pilotMode" aria-label="Chi timona"></div>
+      <div id="nudge" role="group" aria-label="Correggi la rotta del pilota"><button class="mini" data-d="-10" aria-label="10 gradi a sinistra">−10</button><button class="mini" data-d="-1" aria-label="1 grado a sinistra">−1</button><button class="mini" data-d="1" aria-label="1 grado a dritta">+1</button><button class="mini" data-d="10" aria-label="10 gradi a dritta">+10</button></div>
+    </div>
+    <div class="acts"><button id="pilotChip" class="panel" data-state="off" aria-expanded="false" aria-controls="pilot"><i class="lamp"></i><span role="status"><b id="pilotTitle">Timoni tu</b><small id="pilotInfo"></small></span></button>
+      <button class="btn soft" id="openSails">Vele</button><button class="btn soft" id="turn">Vira</button></div>
+    <div id="pad" role="slider" aria-label="Timone" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" tabindex="0"><span class="l">Sinistra</span><span class="r">Dritta</span><i id="rudder"></i></div>
+  </section>
+
+  <section id="bigchart" hidden aria-label="Carta">
+    <canvas id="bigplot" tabindex="0" aria-label="Carta: trascina per spostarti, pizzica o usa la rotella per lo zoom, tocca per mettere il punto"></canvas>
+    <div class="chart-top"><p id="chartInfo" class="panel"></p><button class="btn" id="chartMode">Polare</button><button class="btn" id="closeChart">Chiudi</button></div>
+    <div class="chart-zoom"><button class="icon" id="zoomIn" aria-label="Ingrandisci">+</button><button class="icon" id="zoomOut" aria-label="Riduci">−</button><button class="icon" id="centerChart" aria-label="Torna sulla barca"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button></div>
+    <div class="chart-foot panel"><p id="pinInfo" role="status"></p><div><button class="btn main" id="goPin">Naviga qui</button><button class="btn" id="addPin">Aggiungi tappa</button><button class="btn" id="dropPin">Annulla</button><button class="btn" id="clearWp">Togli rotta</button></div></div>
+  </section>
+</div>
+
+<dialog id="paused"><h2>Pausa</h2>
+  <div class="row"><span>Grafica</span><div class="seg" id="quality"></div></div>
+  <div class="row"><span>Luce</span><div class="seg" id="light"></div></div>
+  <div class="row"><span>Strumenti</span><div class="seg" id="hudMode"></div></div>
+  <label class="check"><input type="checkbox" id="sound"><span>Suoni</span></label>
+  <details id="help"><summary>Comandi e come si regola la barca</summary>
+    <ul class="keys" id="keys"></ul>
+    <p>La tacca sui cursori di randa e fiocco segna la regolazione giusta per il vento apparente del momento. Se lasci troppo, la vela fileggia. Se cazzi troppo, la barca sbanda e rallenta.</p>
+    <p>Oltre i 25° di sbandamento il Class40 rallenta: riempi la zavorra sopravento o prendi una mano. Le chiazze scure sull’acqua sono raffiche in arrivo.</p>
+    <p>La targhetta con la luce dice sempre chi timona. Verde: governa il pilota. Arancio: governi tu. Toccala per scegliere il modo del pilota e correggere la rotta con −10, −1, +1 e +10. Se prendi la barra il pilota si fa da parte, e riprende appena la lasci.</p>
+    <p>Prua tiene una rotta bussola, Vento tiene l’angolo al vento reale, Rotta sceglie da sola i bordi verso la prossima boa e costa l’1% di velocità.</p>
+    <p>Tocca la carta piccola per aprirla. Trascina per spostarti, pizzica o usa la rotella per lo zoom, tocca per posare il punto e trascina il punto per metterlo dove vuoi. Da tastiera lo muovi con le frecce. Poi premi Naviga qui. Puoi aggiungere più tappe.</p>
+    <p>Le raffiche si vedono come zampate scure e veli chiari che corrono sull’acqua, e come macchie azzurre sulla carta. Un avviso dice fra quanto arrivano.</p>
+    <p>Boe e barche sono oggetti veri: se le tocchi le sposti, prendi una penalità e un urto forte danneggia l’attrezzatura.</p>
+    <p>Dietro le vele di un avversario il vento cala: cerca aria pulita. Al lasco, poggia quando la prua scende dall’onda e la barca surfa.</p>
+    <p>Trascina la scena per girare la vista, pizzica o usa la rotella per lo zoom. Gli strumenti si ritirano quando il pilota governa e tu non tocchi nulla.</p></details>
+  <div class="ends"><button class="btn" id="toMenu">Torna al menu</button><button class="btn" id="restart">Ricomincia</button><button class="btn main" id="resume">Riprendi</button></div>
+</dialog>
+<dialog id="results"><h2 id="resultTitle">Arrivo</h2><p id="resultNote"></p><table><thead><tr><th>Pos.</th><th>Barca</th><th>Tempo</th><th>Penalità</th></tr></thead><tbody id="resultRows"></tbody></table>
+  <div class="ends"><button class="btn" id="resultMenu">Torna al menu</button><button class="btn" id="resultStay">Continua a navigare</button><button class="btn main" id="resultAgain">Altra regata</button></div></dialog>
+<noscript>Per giocare serve JavaScript attivo.</noscript>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

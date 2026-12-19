@@ -1,0 +1,158 @@
+/** Mondo simulato a passo fisso: vento, mare, barche e regata. Nessuna dipendenza dal browser. */
+import { KN, headingVec, wrap360 } from '../core/math.js';
+import { Race } from '../race/race.js';
+import { Skipper, planningTwa } from '../race/skipper.js';
+import { Pilot, smoothWind, steerTo } from './nav.js';
+import { Crew, autoTrim } from './sails.js';
+import { Sea, seaFromWind } from './sea.js';
+import { WindField, windShadow } from './wind.js';
+
+export const STEP = 1 / 60;
+/** Resa persa con gli aiuti: chi regola e manovra bene a mano va più forte. */
+export const AID_COST = { trim: 0.02, crew: 0.01, route: 0.01 };
+
+export class World {
+  /** conditions: { tws, twd, gust, shift, hs, tp, waveFrom, swell: { hs, tp, from }, currentSpeed, currentDir } */
+  constructor({ conditions, courseId, level, rivals, seed = 11 }) {
+    this.conditions = { ...conditions };
+    const c = this.conditions;
+    this.wind = new WindField({ ...c, seed });
+    this.current = { speed: c.currentSpeed ?? 0, dir: c.currentDir ?? 0 };
+    this.sea = new Sea({ ...this.#seaState(), seed });
+    this.base = seaFromWind(c.tws);
+    this.race = new Race({ courseId, twd: c.twd, tws: c.tws, level, rivals, seed, current: this.current });
+    this.pilot = new Pilot();
+    this.assist = { trim: true, crew: false };
+    this.helm = 0;
+    this.steered = false;
+    this.route = []; // punti messi sulla carta, il primo è quello verso cui si naviga
+    this.twsSmooth = c.tws;
+    this.crew = new Crew();
+    this.shade = null; // avversario che ci copre il vento
+    this.accumulator = 0;
+    this.time = 0;
+    this.playerEnv = this.wind.at(this.player.x, this.player.z);
+  }
+  get waypoint() { return this.route[0] ?? null; }
+  set waypoint(p) { this.route = p ? [p] : []; }
+  get player() { return this.race.player.boat; }
+
+  #seaState() {
+    const c = this.conditions, own = seaFromWind(c.tws, c.fetch);
+    return { hs: c.hs ?? own.hs, tp: c.tp ?? own.tp, from: c.waveFrom ?? c.twd, swell: c.swell?.hs > 0.05 ? c.swell : null, current: this.current };
+  }
+  /** Cambia condizioni in corsa. Il mare segue solo se `sea` è vero, perché ricostruirlo lo spiana per qualche secondo. */
+  setConditions(next, sea = true) {
+    const c = Object.assign(this.conditions, next);
+    this.wind.set(c, this.player);
+    this.base = seaFromWind(c.tws);
+    this.current.speed = c.currentSpeed ?? 0;
+    this.current.dir = c.currentDir ?? 0;
+    if (sea) this.sea.transitionTo(this.#seaState());
+  }
+  /** Vento che arriva davvero a una barca, coperta delle altre compresa. */
+  windFor(entry) {
+    const { x, z } = entry.boat, air = this.wind.at(x, z);
+    let worst = 1, by = null, factor = 1;
+    for (const other of this.race.entries) {
+      if (other === entry || Math.abs(other.boat.x - x) > 200 || Math.abs(other.boat.z - z) > 200) continue;
+      const f = windShadow(x, z, other.boat);
+      factor *= f;
+      if (f < worst) { worst = f; by = other; }
+    }
+    air.tws *= Math.max(0.45, factor);
+    air.shade = worst < 0.9 ? by : null;
+    return air;
+  }
+
+  /**
+   * Prossima raffica sulla rotta attuale: le celle viaggiano sottovento e la barca va loro incontro.
+   * Ritorna { in: secondi, tws } con in = 0 se ci siamo già dentro, oppure null.
+   */
+  nextGust(horizon = 25) {
+    const { wind, player: b } = this, spread = wind.gust - wind.tws;
+    if (spread < 1.2) return null;
+    const [cx, cz] = headingVec(b.cog), [ax, az] = wind.axis, v = b.sog * KN, g = wind.tws * KN * 0.8;
+    const at = (t) => wind.gustAt(b.x + (cx * v - ax * g) * t, b.z + (cz * v - az * g) * t);
+    const tws = (value) => Math.round(wind.tws + Math.max(0, value) * spread);
+    if (at(0) > 0.34) return { in: 0, tws: tws(at(0)) };
+    for (let t = 1; t <= horizon; t++) if (at(t) > 0.42) return { in: t, tws: tws(Math.max(at(t), at(t + 2), at(t + 4))) };
+    return null;
+  }
+
+  /** Punto verso cui naviga il giocatore: prossima boa, arrivo o waypoint. */
+  destination() {
+    if (this.waypoint) return this.waypoint;
+    const { race } = this, entry = race.player;
+    if (race.free || entry.finished) return null;
+    return Skipper.destination(entry, race.course);
+  }
+
+  /** Avanza del tempo reale `elapsed`, accelerato di `warp`. */
+  advance(elapsed, warp = 1) {
+    this.accumulator += Math.min(elapsed, 0.1) * warp;
+    let guard = 0;
+    while (this.accumulator >= STEP && guard++ < 120) { this.tick(STEP); this.accumulator -= STEP; }
+    if (guard >= 120) this.accumulator = 0;
+  }
+
+  tick(dt) {
+    this.time += dt;
+    this.wind.advance(dt);
+    this.sea.advance(dt);
+    const before = this.race.entries.map(({ boat }) => ({ x: boat.x, z: boat.z }));
+    this.race.entries.forEach((entry) => {
+      if (entry.player) this.#stepPlayer(dt, entry);
+      else {
+        const air = this.windFor(entry);
+        entry.air = smoothWind(entry.air, air, dt);
+        if (entry.finished) this.#heaveTo(entry.boat, dt);
+        else entry.skipper.update(dt, entry, this.race, { ...entry.air, shade: air.shade });
+        entry.boat.step(dt, this.#env(air));
+      }
+    });
+    for (const f of this.race.floats) f.step(dt, this.sea, this.current, this.wind.at(f.x, f.z));
+    this.race.step(dt, before);
+    const wp = this.waypoint;
+    if (wp && Math.hypot(this.player.x - wp.x, this.player.z - wp.z) < 25) {
+      this.route.shift();
+      this.race.emit('waypoint', this.race.player, { left: this.route.length });
+    }
+  }
+
+  /** Dopo l'arrivo gli avversari si allontanano e si fermano con le vele lasche. */
+  #heaveTo(boat, dt) {
+    boat.setHeadsail('solent');
+    boat.rudderCmd = steerTo(boat, wrap360(boat.twd - (Math.sign(boat.twa) || 1) * 75));
+    autoTrim(boat, dt);
+    if (Math.abs(boat.twa) < 95) { boat.mainSheet = Math.min(85, boat.mainSheet + 40 * dt); boat.headSheet = Math.min(80, boat.headSheet + 40 * dt); }
+  }
+
+  #stepPlayer(dt, entry) {
+    const { boat } = entry;
+    const wind = this.playerEnv = this.windFor(entry);
+    this.air = smoothWind(this.air, wind, dt);
+    this.shade = wind.shade;
+    this.twsSmooth += (wind.tws - this.twsSmooth) * Math.min(1, dt / 20);
+    if (this.assist.crew) {
+      // In virata si comincia subito a travasare verso il nuovo lato sopravento.
+      const m = this.pilot.manoeuvre, ballast = m?.type === 'tack' && boat.ballastTarget ? Math.sign(m.twa) : null;
+      this.crew.update(dt, boat, this.twsSmooth, planningTwa(entry, this.race, this.air.twd), { ballast });
+    }
+    if (this.helm) { this.steered = true; this.pilot.manoeuvre = null; }
+    else if (this.steered) {
+      // Lasciato il timone, il pilota riprende dalla rotta appena scelta.
+      this.steered = false;
+      if (this.pilot.mode !== 'off') this.pilot.set(this.pilot.mode === 'route' ? 'wind' : this.pilot.mode, boat);
+    }
+    const auto = this.helm ? null : this.pilot.update(boat, dt, this.destination(), { ...this.air, current: this.current });
+    boat.rudderCmd = auto ?? this.helm;
+    boat.skill = 1 - (this.assist.trim ? AID_COST.trim : 0) - (this.assist.crew ? AID_COST.crew : 0) - (this.pilot.mode === 'route' ? AID_COST.route : 0);
+    if (this.assist.trim && this.pilot.manoeuvre?.type !== 'gybe') autoTrim(boat, dt);
+    boat.step(dt, this.#env(wind));
+  }
+
+  #env(wind) {
+    return { tws: wind.tws, twd: wind.twd, currentSpeed: this.current.speed, currentDir: this.current.dir, sea: this.sea, base: this.base };
+  }
+}

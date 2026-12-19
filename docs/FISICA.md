@@ -1,0 +1,74 @@
+# Modello fisico
+
+## Convenzioni
+
+Rotte bussola in gradi, vento e onde indicati per provenienza, corrente per direzione verso cui va. TWA e AWA sono positivi con vento da dritta. Nel mondo x è est e z è sud. Il vento è quello a 10 m, come nelle polari ORC.
+
+## Dati della barca
+
+Mach 40.3 "Velocity", USA 145, certificato internazionale ORC US7589 (rif. 04560002S83).
+
+| Dato | Valore |
+|---|---|
+| Dislocamento | 4.636 kg |
+| Lunghezza IMS | 11,469 m |
+| Superficie bagnata | 35,30 m² |
+| Momento raddrizzante | 372,2 kg·m per grado |
+| Stabilità positiva | fino a 121,8° |
+| Randa, fiocco | 63,12 e 50,43 m² |
+| Vela di prua volante, asimmetrico | 79,92 e 194,70 m² |
+
+Le colonne da 6 a 20 nodi sono quelle del certificato. I 4 e i 24 nodi usano i rapporti del Class40 "Longbow" USA 143 (rif. 04560003VJ6). Oltre i 24 nodi e sotto l'angolo di bolina la tabella è estrapolata.
+
+Sono stime mie: la curva di stabilità oltre i 10°, la resistenza d'onda, le inerzie, le superfici terzarolate e la trinchetta.
+
+## Avanzamento
+
+La resistenza somma attrito (formula ITTC 1957) e resistenza d'onda per numero di Froude. La spinta a velatura perfetta è quella che pareggia la resistenza alla velocità certificata. Poi si applicano:
+
+1. velatura e regolazione, in proporzione alla forza;
+2. sbandamento oltre 22°;
+3. vento apparente effettivo alle andature portanti: se la barca corre più della polare la spinta cala;
+4. gravità lungo l'onda e velocità orbitale dell'acqua: da qui nascono le surfate;
+5. resistenza aggiunta dal mare di prua rispetto al mare tipico di quel vento.
+
+## Sbandamento
+
+Momento delle vele contro raddrizzamento e zavorra (750 l per lato). Il raddrizzamento è riferito alla superficie inclinata dell'onda. Con il rinforzo le vele si smagriscono. Il vento apparente è calcolato al centro velico, che si muove con rollio e beccheggio.
+
+## Moto sulle onde
+
+Quattordici punti lungo lo scafo ricevono la spinta dell'acqua che hanno sotto. Ne risultano moto verticale, beccheggio, colpi di prua e tendenza a straorzare con onda al giardinetto. Gli avversari usano tre punti.
+
+## Mare
+
+- Crescita con vento e fetch secondo JONSWAP (Hasselmann 1973), fino al mare sviluppato. Fetch: 60 km nei percorsi brevi, 120 in uscita libera, 250 in altura.
+- 17 onde di mare vivo e 5 di onda lunga, con dispersione direzionale di Mitsuyasu (1975).
+- Onda su corrente: conservazione dell'azione d'onda (Longuet-Higgins e Stewart).
+- Copertura dei frangenti secondo Monahan e O'Muircheartaigh (1980).
+
+## Vento
+
+Celle di raffica che viaggiano all'80% del vento, con fronte ripido e coda di circa un minuto. Nel rinforzo il vento ruota fino a 5° a destra e si apre ai lati della cella. Sopra ci sono turbolenza breve e due oscillazioni lente. Dietro le vele di un'altra barca il vento cala fino al 40% circa e si riprende in un paio di centinaia di metri.
+
+## Urti
+
+Ogni scafo è un poligono convesso ricavato dalla coperta del modello 3D. Il contatto si trova con il metodo degli assi separatori. Nel punto di contatto si applica un impulso con rimbalzo (0,12 fra scafi, 0,45 con le boe) e attrito. La parte lungo la rotta cambia la velocità, quella di lato diventa uno spostamento che la carena smorza in circa un secondo.
+
+Le boe pesano 520 kg e la barca comitato 7 t. Sono legate all'ancora da una molla che lavora solo quando la catena è tesa. Il percorso di regata resta riferito all'ancora, il contatto alla posizione vera. Masse, rimbalzi e smorzamenti sono stime mie.
+
+## Acqua in coperta
+
+`src/render/deckwater.js` usa una griglia di 23 × 19 cm con la quota vera di coperta, tuga e pozzetto. L'acqua passa da una cella all'altra in base al dislivello, che cambia con sbandamento e beccheggio. È un effetto visivo: non pesa sulla stabilità.
+
+## Aiuti
+
+Scotte automatiche costano il 2% di velocità, manovre automatiche l'1%, pilota in rotta l'1%.
+
+## Fonti
+
+- https://data.orc.org/public/WPub.dll/CC/04560002S83
+- https://data.orc.org/public/WPub.dll/CC/04560003VJ6
+- https://media.sailing.org/sailing/wp-content/uploads/2025/03/27093829/CLASS40-CLASS-RULES-2026-V1.pdf
+- https://airsea.ucsd.edu/wp-content/uploads/sites/10/2019/10/Jonswap-Hasselmann1973.pdf
+- https://open-meteo.com/en/docs/marine-weather-api

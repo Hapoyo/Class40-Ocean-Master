@@ -1,0 +1,169 @@
+/** Scena completa: collega il mondo simulato agli oggetti visibili e gestisce la qualità grafica. */
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { KN, headingVec } from '../core/math.js';
+import { CameraRig } from './camera.js';
+import { GustWisps, Spray, WindFlow } from './effects.js';
+import { FoamMap } from './foam.js';
+import { makeDetailTexture, makeGustTexture, syncWaves } from './glsl.js';
+import { CourseView } from './marks.js';
+import { Ocean } from './ocean.js';
+import { Sky } from './sky.js';
+import { pixelSize } from './materials.js';
+import { Mirror } from './mirror.js';
+import { origin, recenter } from './space.js';
+import { Yacht, loadModel } from './yacht.js';
+
+export const QUALITY = {
+  bassa: { name: 'Bassa', ratio: 1, shadows: false, bloom: 0, mirror: 0, filter: 1 },
+  media: { name: 'Media', ratio: 1.5, shadows: true, bloom: 0, mirror: 384, filter: 2 },
+  alta: { name: 'Alta', ratio: 2, shadows: true, bloom: 0.16, mirror: 640, filter: 4 },
+  ultra: { name: 'Ultra', ratio: 3, shadows: true, bloom: 0.2, mirror: 1024, filter: 8 },
+};
+
+export function detectQuality() {
+  const phone = matchMedia('(pointer: coarse)').matches;
+  const cores = navigator.hardwareConcurrency ?? 4, memory = navigator.deviceMemory ?? 8;
+  if (phone || cores <= 4 || memory <= 4) return 'media';
+  return 'alta';
+}
+
+export class Stage {
+  constructor(mount) {
+    this.mount = mount;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.92;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    mount.appendChild(this.renderer.domElement);
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(40, 1, 0.3, 12000);
+    this.rig = new CameraRig(this.camera, this.renderer.domElement);
+    this.detail = makeDetailTexture();
+    this.sky = new Sky(this.scene, this.renderer, this.detail);
+    this.spray = new Spray(this.scene);
+    this.wisps = new GustWisps(this.scene);
+    this.foam = new FoamMap(this.renderer, this.detail);
+    this.mirror = new Mirror(this.renderer);
+    this.yachts = []; this.poses = [];
+    this.windVec = new THREE.Vector2();
+    this.focus = new THREE.Vector3();
+    this.frameTimes = [];
+    this.quality = 'media';
+  }
+  async load() { this.model = await loadModel(); }
+
+  setWorld(world) {
+    this.world = world;
+    this.yachts.forEach((y) => y.dispose()); this.course?.dispose(); this.gust?.dispose();
+    this.gust = makeGustTexture(world.wind.grid);
+    if (!this.ocean) this.ocean = new Ocean(this.scene, this.sky, this.detail, this.gust, this.foam);
+    this.ocean.uniforms.uGust.value = this.gust;
+    this.ocean.setQuality(this.quality);
+    this.yachts = world.race.entries.map((e) => new Yacht(this.scene, this.model, { color: e.color, name: e.player ? 'Ocean Master' : e.name, sail: e.sail, player: !!e.player, detail: this.detail }));
+    this.foam.setBoats(world.race.entries.length);
+    this.poses = world.race.entries.map(() => ({ heave: 0, pitch: 0 }));
+    const flow = this.flow?.visible ?? false;
+    this.flow = new WindFlow(this.yachts[0].root); this.flow.visible = flow;
+    this.course = new CourseView(this.scene, world.race);
+    this.rig.snap = true;
+    this.setNight();
+  }
+  setSky(daytime, cover) { this.sky.set(daytime, cover); this.setNight(); }
+  setNight() { const n = this.sky.light.night > 0; this.yachts.forEach((y) => y.setNight(n)); }
+
+  setQuality(name) {
+    this.quality = name;
+    const q = QUALITY[name];
+    this.renderer.shadowMap.enabled = q.shadows;
+    this.sky.sun.castShadow = q.shadows;
+    this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
+    this.ocean?.setQuality(name); this.foam.setQuality(name); this.sky.setQuality(name); this.mirror.setSize(q.mirror);
+    this.detail.anisotropy = q.filter; this.detail.needsUpdate = true;
+    this.composer?.dispose(); this.composer = null;
+    if (q.bloom) {
+      const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+      this.composer = new EffectComposer(this.renderer, target);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), q.bloom, 0.5, 0.92));
+      this.composer.addPass(new OutputPass());
+    }
+    this.resize();
+  }
+  resize() {
+    const w = this.mount.clientWidth || innerWidth, h = this.mount.clientHeight || innerHeight;
+    const ratio = Math.min(devicePixelRatio || 1, QUALITY[this.quality].ratio);
+    this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h);
+    if (this.composer) { this.composer.setPixelRatio(ratio); this.composer.setSize(w, h); }
+    this.camera.aspect = w / h;
+    // Sul telefono in verticale i comandi occupano il basso: la barca sale un poco.
+    this.camera.setViewOffset(w, h, 0, this.sailing && h > w ? h * 0.03 : 0, w, h);
+    this.height = h * ratio;
+    this.rig.lift = h < 500 ? 4.6 : 8.2;
+  }
+
+  /** Abbassa la qualità se il dispositivo non regge almeno 24 fotogrammi al secondo. */
+  #watchSpeed(dt) {
+    if (!this.adaptive || document.hidden) return;
+    this.frameTimes.push(dt);
+    if (this.frameTimes.length < 150) return;
+    const median = [...this.frameTimes].sort((a, b) => a - b)[75];
+    this.frameTimes.length = 0;
+    const order = Object.keys(QUALITY), i = order.indexOf(this.quality);
+    if (median > 1 / 24 && i > 0) { this.setQuality(order[i - 1]); this.onQuality?.(order[i - 1]); }
+  }
+
+  render(dt, goal, simulating = true) {
+    const { world } = this;
+    const { player } = world;
+    this.#watchSpeed(dt);
+    recenter(player.x, player.z);
+    syncWaves(world.sea, origin);
+    const env = world.playerEnv;
+    const [wx, wz] = headingVec(env.twd + 180);
+    this.windVec.set(wx * env.tws * KN, wz * env.tws * KN);
+    world.race.entries.forEach(({ boat }, i) => { this.poses[i].heave = boat.heave; this.poses[i].pitch = boat.pitch; });
+    this.focus.set(player.x - origin.x, 4, player.z - origin.z);
+    this.rig.update(player, this.poses[0], dt, (x, z) => world.sea.heightAt(x, z));
+    const step = simulating ? dt : 0;
+    pixelSize.value = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / Math.max(1, this.height);
+    world.race.entries.forEach(({ boat }, i) => {
+      const distance = this.camera.position.distanceTo(this.yachts[i].root.position);
+      this.yachts[i].update(boat, this.poses[i], world.time, step, this.sky.light, distance);
+    });
+    const deck = this.yachts[0].water;
+    deck?.update(Math.min(step, 0.05), player, this.yachts[0].root, world.sea, origin, this.sky.cover > 0.85);
+    this.spray.update(player, this.poses[0].heave, this.windVec, step, this.sky.light, this.height, this.sky.shared.uSunDir.value, deck);
+    if (deck && step) this.spray.rail(deck.rail, player, step);
+    this.wisps.update(world, step, this.sky.light);
+    this.flow.update(player, step);
+    this.course.update(world, goal, env.twd, world.time);
+    this.sky.update(step, this.camera, this.focus, this.windVec);
+    this.foam.update(world.race.entries, world.time, step, player, world.race.floats);
+    this.ocean.update(world, this.focus, this.windVec, this.camera, this.height, this.yachts);
+    if (QUALITY[this.quality].mirror) this.mirror.update(this.scene, this.camera, this.poses[0].heave, this.ocean.uniforms);
+    else this.ocean.uniforms.uHasMirror.value = 0;
+    if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
+  }
+  /** Colpo di prua: acqua in aria, in coperta e sulla superficie. */
+  slam(boat, force) {
+    this.spray.burst(boat, boat.heave, force); this.foam.slam(0, force); this.yachts[0].water?.wash(force); this.rig.jolt(force * 0.55);
+    const [fx, fz] = headingVec(boat.heading); this.foam.ripple(boat.x + fx * 4.5, boat.z + fz * 4.5, force * 0.8, 1.4);
+  }
+  /** Urto fra corpi nel punto (x, z). `boats` = indici delle barche coinvolte. */
+  impact(x, z, force, boats) {
+    this.spray.splash(x, this.world.sea.heightAt(x, z), z, force); this.foam.ripple(x, z, 0.35 + force, 0.8);
+    for (const i of boats) this.yachts[i]?.knock(force);
+    if (boats.includes(0)) this.rig.jolt(0.25 + force * 0.75);
+  }
+  /** Positivo se il punto sta a destra di chi guarda. */
+  sideOf(x, z) { const d = this.camera.getWorldDirection(this.tmp2 ??= new THREE.Vector3()), px = x - origin.x - this.camera.position.x, pz = z - origin.z - this.camera.position.z; return d.x * pz - d.z * px; }
+  /** Proietta un punto del mondo sullo schermo; null se è alle spalle. */
+  project(x, y, z) {
+    const v = (this.tmp ??= new THREE.Vector3()).set(x - origin.x, y, z - origin.z).project(this.camera);
+    return v.z > 1 ? null : { x: (v.x * 0.5 + 0.5) * this.mount.clientWidth, y: (-v.y * 0.5 + 0.5) * this.mount.clientHeight };
+  }
+}
