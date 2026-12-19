@@ -27,7 +27,7 @@ Tutte le luci usano la stessa unità. `gain` in `DAYTIMES` è l'esposizione, cio
 | Bagliore | no | no | sì | sì |
 | Mappa delle nuvole | 1536 × 384 | 2560 × 640 | 4096 × 896 | 6144 × 1280 |
 
-Se il dispositivo scende sotto 24 fotogrammi al secondo, il gioco passa da solo al livello inferiore.
+Se il dispositivo non tiene il ritmo, il gioco riduce prima la risoluzione e poi la qualità (vedi Consumo).
 
 ## Rigenerare il modello
 
