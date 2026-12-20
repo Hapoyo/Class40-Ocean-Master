@@ -85,21 +85,21 @@ export class Spray {
   burst(boat, y, force) {
     const n = Math.round(190 * force);
     for (let i = 0; i < n; i++) {
-      const s = i % 2 ? 1 : -1, along = 2.2 + Math.random() * 3.2, beam = 2.1 * Math.sqrt(Math.max(0.02, 1 - (along / 6) ** 2.4));
+      const s = i % 2 ? 1 : -1, { contour, length } = boat.spec, along = length * (0.18 + Math.random() * 0.263), beam = contour.halfBeam(along) * 0.97;
       this.#spawn(boat, y + 0.15, along, s * beam, 2 + Math.random() * 4 * force, (2 + Math.random() * 3.4) * force + 0.8, 0.5 + Math.random() * 0.5, 1.2, Math.random() < 0.28);
     }
   }
   update(boat, y, windVec, dt, light, viewport, sunDir, deck = null) {
     const u = this.uniforms;
     u.uScale.value = viewport * 1.3; u.uLight.value.copy(light.sky); u.uSunLight.value.copy(light.sun); u.uSunDir.value.copy(sunDir);
-    const v = boat.speed, lee = -Math.sign(boat.awa || 1); // lato sottovento, dove lo scafo affonda
+    const { contour, length } = boat.spec, long = length / 12.19, reach = contour.reach + 0.6, v = boat.speed, lee = -Math.sign(boat.awa || 1); // lato sottovento, dove lo scafo affonda
     this.carry += dt * (Math.max(0, v - 4.5) ** 1.5) * 9;
     while (this.carry > 1) {
       this.carry--;
       const side = Math.random() < 0.68 ? lee : -lee, pick = Math.random();
-      if (v > 11 && pick < 0.4) this.#spawn(boat, y + 0.05, -6.1, side * Math.random() * 1.9, 0.7, 0.9 + v * 0.07, 0.35 + v * 0.018, 0.7, Math.random() < 0.4);
+      if (v > 11 && pick < 0.4) this.#spawn(boat, y + 0.05, -length / 2, side * Math.random() * contour.halfBeam(-length / 2) * 0.92, 0.7, 0.9 + v * 0.07, 0.35 + v * 0.018, 0.7, Math.random() < 0.4);
       else {
-        const along = 4.6 - Math.random() ** 1.4 * 5.5, beam = 2.2 * Math.sqrt(Math.max(0.03, 1 - Math.max(0, along / 6) ** 2.4));
+        const along = (4.6 - Math.random() ** 1.4 * 5.5) * long, beam = contour.halfBeam(along);
         this.#spawn(boat, y + 0.05, along, side * (beam + 0.1), 0.7 + v * 0.11, 0.5 + v * 0.085, 0.16 + v * 0.016, 0.55, Math.random() < 0.18);
       }
     }
@@ -112,7 +112,7 @@ export class Spray {
         d.vx += (windVec.x * 0.7 * eddy - d.vx) * dt * drag; d.vz += (windVec.y * 0.7 * eddy - d.vz) * dt * drag;
         d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
         // La goccia che cade a bordo si ferma lì e bagna la coperta.
-        if (deck && d.vy < 0 && d.y < y + 3.4 && Math.abs(d.x - boat.x) < 7 && Math.abs(d.z - boat.z) < 7 && deck.catch(d.x - origin.x, d.y, d.z - origin.z, d.s)) d.life = 0;
+        if (deck && d.vy < 0 && d.y < y + 3.4 && Math.abs(d.x - boat.x) < reach && Math.abs(d.z - boat.z) < reach && deck.catch(d.x - origin.x, d.y, d.z - origin.z, d.s)) d.life = 0;
       }
       const a = Math.max(0, d.life / d.max);
       p[i * 3] = d.x - origin.x; p[i * 3 + 1] = a ? d.y : -99; p[i * 3 + 2] = d.z - origin.z;

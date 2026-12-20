@@ -1,49 +1,40 @@
 /**
- * Acqua in coperta. Una griglia di 23 × 19 cm riceve l'acqua dal bordo che va sotto, dai colpi di
+ * Acqua in coperta. Una griglia di 20 × 64 celle riceve l'acqua dal bordo che va sotto, dai colpi di
  * prua, dagli spruzzi che ricadono e dalla pioggia. L'acqua scorre secondo sbandamento e
  * beccheggio, si raccoglie sottovento ed esce da falchetta e specchio di poppa. Il materiale della
  * barca legge la griglia: velo lucido dove è bagnato, schiuma dove l'acqua corre.
  */
 import * as THREE from 'three';
-import { clamp, interp, rad } from '../core/math.js';
-import { halfBeam, sheer } from '../sim/bodies.js';
+import { clamp, rad } from '../core/math.js';
 
-const NX = 20, NZ = 64, HALF = 2.3, LONG = 6.1, DX = (2 * HALF) / NX, DZ = (2 * LONG) / NZ;
-const ROOF_HALF = [[-2.7, 1.30], [-1, 1.27], [0.8, 1.08], [2, 0.74], [2.9, 0.30]];
-const ROOF_HEIGHT = [[-2.7, 0.62], [-1, 0.60], [0.8, 0.46], [2, 0.24], [2.9, 0.01]];
-const xs = Float32Array.from({ length: NX }, (_, i) => -HALF + (i + 0.5) * DX), zs = Float32Array.from({ length: NZ }, (_, j) => -LONG + (j + 0.5) * DZ);
-
-/** Quota della superficie calpestabile in assi barca; null fuori dallo scafo. */
-export function floorAt(x, z) {
-  if (Math.abs(z) > LONG || Math.abs(x) > halfBeam(z)) return null;
-  if (z < -2.7 && Math.abs(x) < 1.32) return 0.6;
-  const deck = sheer(z) + 0.07 * (1 - (x / halfBeam(z)) ** 2);
-  if (z > 2.9) return deck;
-  const w = interp(ROOF_HALF, z);
-  return Math.abs(x) < w ? deck + interp(ROOF_HEIGHT, z) * Math.sqrt(1 - (x / w) ** 4) : deck;
-}
+const NX = 20, NZ = 64;
 
 export class DeckWater {
-  constructor(detail) {
+  /** `deck`: mezza larghezza e mezza lunghezza della griglia, quota del ponte in ogni punto, contorno dello scafo. */
+  constructor(detail, deck) {
+    this.deck = deck; this.dx = (2 * deck.half) / NX; this.dz = (2 * deck.long) / NZ;
+    this.xs = Float32Array.from({ length: NX }, (_, i) => -deck.half + (i + 0.5) * this.dx); this.zs = Float32Array.from({ length: NZ }, (_, j) => -deck.long + (j + 0.5) * this.dz);
+    const { xs, zs } = this, { floorAt } = deck;
     this.film = new Float32Array(NX * NZ); this.wet = new Float32Array(NX * NZ); this.flow = new Float32Array(NX * NZ);
     this.floor = Float32Array.from({ length: NX * NZ }, (_, k) => floorAt(xs[k % NX], zs[Math.floor(k / NX)]) ?? -9);
     this.level = new Float32Array(NX * NZ); this.next = new Float32Array(NX * NZ);
     this.line = [new Float32Array(NZ).fill(0.12), new Float32Array(NZ).fill(0.12)]; // quota bagnata sui fianchi: sinistra e dritta
     const texture = (w, h) => { const t = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h); t.minFilter = t.magFilter = THREE.LinearFilter; return t; };
     this.map = texture(NX, NZ); this.sides = texture(NZ, 2); this.sides.minFilter = this.sides.magFilter = THREE.LinearFilter;
-    this.uniforms = { uDeck: { value: this.map }, uSides: { value: this.sides }, uDeckTime: { value: 0 }, uDeckDetail: { value: detail }, uDeckRun: { value: new THREE.Vector2() } };
+    this.uniforms = { uDeck: { value: this.map }, uSides: { value: this.sides }, uDeckTime: { value: 0 }, uDeckDetail: { value: detail }, uDeckRun: { value: new THREE.Vector2() }, uDeckSize: { value: new THREE.Vector2(deck.half, deck.long) } };
     this.inverse = new THREE.Matrix4(); this.p = new THREE.Vector3(); this.rail = []; this.dunk = 0;
   }
-  #cell(x, z) { const i = Math.floor((x + HALF) / DX), j = Math.floor((z + LONG) / DZ); return i < 0 || j < 0 || i >= NX || j >= NZ ? -1 : j * NX + i; }
+  #cell(x, z) { const i = Math.floor((x + this.deck.half) / this.dx), j = Math.floor((z + this.deck.long) / this.dz); return i < 0 || j < 0 || i >= NX || j >= NZ ? -1 : j * NX + i; }
   add(x, z, depth) { const k = this.#cell(x, z); if (k >= 0 && this.floor[k] > -1) this.film[k] = Math.min(0.14, this.film[k] + depth); }
   /** L'onda presa di prua scavalca la coperta e corre verso poppa. */
   wash(force) {
-    for (let j = 0; j < NZ; j++) if (zs[j] > 1.2) for (let i = 0; i < NX; i++) this.add(xs[i], zs[j], 0.055 * force * clamp((zs[j] - 1.2) / 2.5, 0, 1) * (0.5 + Math.random()));
+    const { xs, zs } = this, from = this.deck.long * 0.2, over = this.deck.long * 0.41;
+    for (let j = 0; j < NZ; j++) if (zs[j] > from) for (let i = 0; i < NX; i++) this.add(xs[i], zs[j], 0.055 * force * clamp((zs[j] - from) / over, 0, 1) * (0.5 + Math.random()));
   }
   /** Goccia in coordinate di scena: se ha toccato la barca la bagna e ritorna true. */
   catch(x, y, z, size) {
     const p = this.p.set(x, y, z).applyMatrix4(this.inverse);
-    if (Math.abs(p.x) > HALF || Math.abs(p.z) > LONG) return false;
+    if (Math.abs(p.x) > this.deck.half || Math.abs(p.z) > this.deck.long) return false;
     const k = this.#cell(p.x, p.z);
     if (k < 0 || this.floor[k] < -1 || p.y > this.floor[k] + 0.05 || p.y < this.floor[k] - 0.7) return false;
     this.film[k] = Math.min(0.14, this.film[k] + 0.004 * size);
@@ -54,19 +45,19 @@ export class DeckWater {
     root.updateMatrixWorld(); this.inverse.copy(root.matrixWorld).invert();
     this.rail.length = 0;
     if (dt > 0) {
-      const { film, wet, floor, level, flow } = this, sh = Math.sin(rad(boat.heel)), sp = Math.sin(rad(boat.pitch)) + clamp((boat.speed - (this.speed ?? boat.speed)) * 0.5, -0.1, 0.1);
+      const { film, wet, floor, level, flow, xs, zs } = this, { contour } = this.deck, sh = Math.sin(rad(boat.heel)), sp = Math.sin(rad(boat.pitch)) + clamp((boat.speed - (this.speed ?? boat.speed)) * 0.5, -0.1, 0.1);
       this.speed = boat.speed;
       let dunk = 0;
       // Falchetta sott'acqua: il mare entra da lì.
       for (let j = 0; j < NZ; j += 2) for (const side of [1, -1]) {
-        const z = zs[j], b = halfBeam(z), p = this.p.set(side * b, sheer(z), z).applyMatrix4(root.matrixWorld);
+        const z = zs[j], b = contour.halfBeam(z), p = this.p.set(side * b, contour.sheer(z), z).applyMatrix4(root.matrixWorld);
         const water = sea.heightAt(p.x + origin.x, p.z + origin.z) + Math.max(0, boat.speed - 4) * 0.012 * (side * boat.heel > 0 ? 1 : 0);
         const over = water - p.y, s = this.line[side > 0 ? 0 : 1];
-        const reach = clamp(sheer(z) + over / Math.max(0.5, Math.cos(rad(boat.heel))) + 0.10, -0.4, 2);
+        const reach = clamp(contour.sheer(z) + over / Math.max(0.5, Math.cos(rad(boat.heel))) + 0.10, -0.4, 2);
         for (const jj of [j, j + 1]) s[jj] = Math.max(reach, s[jj] - dt * 0.035 * (1 + 4 * Math.max(0, s[jj] - 0.5)));
         if (over > 0) {
           dunk = Math.max(dunk, over); this.rail.push([p.x, water, p.z, Math.min(1, over * 4), side]);
-          for (const jj of [j, j + 1]) for (let d = 0; d < 3; d++) this.add(side * (b - 0.12 - d * DX), zs[jj], Math.min(0.1, over) * dt * (5 - d * 1.5));
+          for (const jj of [j, j + 1]) for (let d = 0; d < 3; d++) this.add(side * (b - 0.12 - d * this.dx), zs[jj], Math.min(0.1, over) * dt * (5 - d * 1.5));
         }
       }
       this.dunk += (dunk - this.dunk) * Math.min(1, dt * 4);

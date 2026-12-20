@@ -1,12 +1,25 @@
-# Class40 Ocean Master 6.2
+# Class40 Ocean Master 6.3
 
-Simulatore di regata 3D su un Class40 moderno, per computer e telefono. Da solo contro dieci avversari o online con gli amici.
+Simulatore di regata 3D su Class40 e TP52, per computer e telefono. Da solo contro dieci avversari o online con gli amici.
 
 ## Giocare subito
 
 Apri `Gioca.html` con un doppio clic. È un file unico: non serve installare nulla. La rete serve solo per le regate fra amici e le previsioni reali.
 
 Il file non sta nel codice: si crea con `npm run build:single` (esce in `dist-single/index.html`) oppure si scarica da **Actions**, dentro l'archivio `sito` dell'ultimo controllo riuscito.
+
+## Barche
+
+| | Class40 | TP52 |
+|---|---|---|
+| Lunghezza, baglio, pescaggio | 12,19 × 4,47 × 2,97 m | 15,85 × 4,42 × 3,49 m |
+| Dislocamento | 4,6 t | 6,8 t |
+| Equipaggio | 2 | 12 |
+| Peso mobile | 750 l d'acqua per lato | 900 kg di persone in falchetta |
+| Randa, fiocco, gennaker | 63, 50, 195 m² | 98, 66, 270 m² |
+| Bolina a 12 nodi di vento | 7,7 kn | 8,8 kn |
+
+Si sceglie nel menu e vale per tutta la flotta. Per aggiungerne una servono una scheda in `src/boats`, una in `src/render/looks.js` e un modello.
 
 ## Regate fra amici
 
@@ -42,31 +55,34 @@ npm run dev
 
 | Cartella | Contenuto |
 |---|---|
+| `src/boats` | Scheda di ogni barca: polare, stabilità, vele, contorno, equipaggio |
 | `src/sim` | Polari, vele, dinamica, urti, vento, onde, navigazione, pilota. Nessuna dipendenza dal browser |
 | `src/race` | Percorsi, partenza, regole (`rules.js`), avversari (`skipper.js`, `planner.js`), classifica |
 | `src/render` | Mare, cielo, barca, vele, scie, telecamere |
 | `src/net` | Regate fra amici: collegamento, sala, sincronizzazione |
 | `src/ui` | Menu, sala, strumenti, carta, comandi, consigli, suoni |
 | `src/services` | Previsioni Open-Meteo, salvataggi |
-| `tools` | Generatore Python del modello 3D |
+| `tools` | Generatori Python dei modelli 3D |
 | `docs/GRAFICA.md` | Come nascono cielo, mare e barca, e livelli di qualità |
 | `docs/ONLINE.md` | Come funzionano le regate fra amici |
 | `docs/FISICA.md` | Come funziona il modello velico, con formule, fonti e limiti |
 
 ## Modello 3D
 
-`src/assets/class40.glb` nasce da `tools/build_class40_glb.py`, che controlla i limiti di stazza a ogni esportazione:
+`src/assets/class40.glb` e `src/assets/tp52.glb` nascono dai programmi in `tools`, che controllano i limiti di stazza a ogni esportazione:
 
 ```powershell
 python -m pip install -r tools/requirements.txt
 python tools/build_class40_glb.py
+python tools/build_tp52_glb.py
 ```
 
-Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori dei vertici (tinta e ombre di contatto). Devono restare i nodi `BASE`, `DETAIL`, `BOOM`, `RUDDER_PORT`, `RUDDER_STARBOARD`, `HELM`, `CREW`, `DISPLAY` e la mesh `BASE_HULL`. Le convenzioni sono metri, Y in alto, prua verso +Z, sinistra verso +X e galleggiamento a Y = 0. Le vele non sono nel file: si calcolano in `src/render/sails.js`.
+Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori dei vertici (tinta e ombre di contatto). Devono restare i nodi elencati in `nodes` dentro `src/render/looks.js`. Le convenzioni sono metri, Y in alto, prua verso +Z, sinistra verso +X e galleggiamento a Y = 0. Le vele non sono nel file: si calcolano in `src/render/sails.js`.
 
 ## Limiti
 
 - Le polari sono certificate fra 6 e 20 nodi. Sotto e sopra sono estrapolate.
+- Del TP52 sono stimate la stabilità, le superfici di J4 e code 0 e le mani di terzaroli: il certificato non le riporta.
 - Gli scow più recenti sono più veloci del Mach 40.3 al lasco.
 - Le precedenze seguono le regole da 10 a 18 in forma ridotta. Mancano le proteste e i casi rari, come lo spazio a un ostacolo.
 - Le penalità sono in secondi, non in giri: 30 per un contatto, 15 per una boa, 20 più 2 per ogni secondo di anticipo per chi parte prima del via.

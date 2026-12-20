@@ -1,7 +1,6 @@
 /** Plotter tattico e diagramma polare. Disegno e tocco usano la stessa trasformazione. */
 import { clamp, headingVec, rad } from '../core/math.js';
 import { laylines } from '../sim/nav.js';
-import { polarSpeed, vmgTargets } from '../sim/polars.js';
 
 const C = { grid: 'rgba(214,232,240,.10)', text: '#b4c6cf', white: '#f2f5f4', accent: '#f07a3a', gold: '#ffd27a', wind: '#8fd0ff', current: '#5fe0c4', port: '#ff5a4d', stbd: '#35cf7b' };
 
@@ -135,11 +134,11 @@ export class Plotter {
   #laylines(world, goal) {
     const g = this.ctx, b = world.player, { twd, tws } = world.playerEnv;
     const rel = Math.abs(((Math.atan2(goal.x - b.x, b.z - goal.z) * 180) / Math.PI - twd + 540) % 360 - 180);
-    const best = vmgTargets(tws), mode = rel < best.up.twa + 6 ? 'up' : rel > best.down.twa - 6 ? 'down' : null;
+    const { polar } = world.ship, best = polar.targets(tws), mode = rel < best.up.twa + 6 ? 'up' : rel > best.down.twa - 6 ? 'down' : null;
     const [gx, gy] = this.toScreen(goal.x, goal.z);
     g.setLineDash([4, 4]); g.lineWidth = 1.3;
     if (mode) {
-      laylines(twd, tws, mode).forEach((h, i) => {
+      laylines(twd, tws, mode, polar).forEach((h, i) => {
         const [dx, dz] = headingVec(h);
         // Rosso: ultimo bordo con mure a sinistra. Verde: mure a dritta.
         g.strokeStyle = i ? C.port : C.stbd; g.beginPath(); g.moveTo(gx, gy); g.lineTo(gx + dx * 600, gy + dz * 600); g.stroke();
@@ -166,9 +165,9 @@ export class Plotter {
   #polar(boat) {
     const g = this.ctx, side = Math.sign(boat.twa) || 1, R = Math.min(this.w - 46, (this.h - (this.big ? 150 : 0)) / 2 - 12, 420);
     const cx = this.big ? this.w / 2 - side * Math.min(R * 0.55, this.w / 2 - 16) : side > 0 ? 16 : this.w - 16, cy = this.h * 0.47;
-    const best = vmgTargets(boat.tws);
+    const { polar } = boat.spec, best = polar.targets(boat.tws);
     let max = 4;
-    for (let a = 30; a <= 180; a += 10) max = Math.max(max, polarSpeed(boat.tws, a));
+    for (let a = 30; a <= 180; a += 10) max = Math.max(max, polar.speed(boat.tws, a));
     max = Math.max(max, boat.speed) * 1.05;
     const at = (a, v) => [cx + side * Math.sin(rad(a)) * (v / max) * R * 1.2, cy - Math.cos(rad(a)) * (v / max) * R * 1.02];
     g.lineWidth = 1; g.strokeStyle = C.grid; g.fillStyle = C.text; g.font = '11px Barlow, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -177,7 +176,7 @@ export class Plotter {
       g.beginPath(); for (let a = 0; a <= 180; a += 6) { const p = at(a, v); if (a) g.lineTo(...p); else g.moveTo(...p); } g.stroke();
       g.fillText(String(v), ...at(90, v));
     }
-    const curve = (color, tws, width) => { g.strokeStyle = color; g.lineWidth = width; g.beginPath(); for (let a = 28; a <= 180; a += 2) { const p = at(a, polarSpeed(tws, a)); if (a > 28) g.lineTo(...p); else g.moveTo(...p); } g.stroke(); };
+    const curve = (color, tws, width) => { g.strokeStyle = color; g.lineWidth = width; g.beginPath(); for (let a = 28; a <= 180; a += 2) { const p = at(a, polar.speed(tws, a)); if (a > 28) g.lineTo(...p); else g.moveTo(...p); } g.stroke(); };
     curve(C.wind, boat.tws, 2);
     g.setLineDash([3, 3]); g.strokeStyle = C.gold;
     for (const t of [best.up, best.down]) { g.beginPath(); g.moveTo(cx, cy); g.lineTo(...at(t.twa, t.speed)); g.stroke(); }

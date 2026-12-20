@@ -1,12 +1,13 @@
 /** Schermata iniziale: percorso, vento scelto o previsto, avversari e aiuti. */
 import { NM, formatTime } from '../core/math.js';
+import { BOATS, cleanBoat } from '../boats/index.js';
 import { COURSES, buildCourse } from '../race/course.js';
 import { COUNTDOWNS, FLEET, LEVELS, cleanCountdown } from '../race/race.js';
 import { DAYTIMES } from '../render/sky.js';
-import { saveSettings, windBand } from '../services/storage.js';
+import { recordKey, saveSettings, windBand } from '../services/storage.js';
 import { PLACES, fetchForecast, forecastAt } from '../services/weather.js';
 import { DOUGLAS_NAMES, douglas, seaFromWind } from '../sim/sea.js';
-import { $, comma, segmented } from './dom.js';
+import { $, comma, put, segmented } from './dom.js';
 import { drawForecast } from './plotter.js';
 
 /** Mare aperto davanti al vento, in km: in altura l'onda ha più spazio per crescere. */
@@ -23,6 +24,8 @@ export class Menu {
     for (const [id, options] of Object.entries(towards)) segmented(id, options, (v) => { settings[id] = v; this.refresh(); })(settings[id]);
     this.daytimes = segmented('daytimes', Object.fromEntries(Object.entries(DAYTIMES).map(([k, v]) => [k, v.name])), (v) => { settings.daytime = v; this.onLook?.(); });
     this.levels = segmented('levels', { nessuno: 'Nessuno', ...Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [k, v.name])) }, (v) => { settings.level = v; this.refresh(); });
+    settings.boat = cleanBoat(settings.boat);
+    this.boats = segmented('boats', Object.fromEntries(Object.values(BOATS).map((b) => [b.id, b.name])), (v) => { settings.boat = v; this.refresh(); this.onBoat?.(); }); this.boats(settings.boat);
     settings.countdown = cleanCountdown(settings.countdown);
     this.timer = segmented('countdown', COUNTDOWNS, (v) => { settings.countdown = +v; this.refresh(); }); this.timer(settings.countdown);
     $('setRivals').value = settings.rivals; $('setRivals').oninput = () => { settings.rivals = +$('setRivals').value; this.refresh(); };
@@ -85,12 +88,12 @@ export class Menu {
       cover: tws < 12 ? 0.12 : tws < 22 ? 0.35 : tws < 29 ? 0.7 : 0.95 };
   }
   /** Chi prende la guida della sala riparte dalle scelte di chi c'era prima. */
-  adopt({ courseId, rivals, countdown, conditions: c }) {
+  adopt({ courseId, boat, rivals, countdown, conditions: c }) {
     const s = this.settings;
-    Object.assign(s, { courseId, countdown, wind: Math.round(Math.min(38, Math.max(6, c.tws))), current: c.currentSpeed ?? s.current, swell: Math.min(4, c.swell?.hs ?? s.swell) });
+    Object.assign(s, { courseId, countdown, boat: cleanBoat(boat), wind: Math.round(Math.min(38, Math.max(6, c.tws))), current: c.currentSpeed ?? s.current, swell: Math.min(4, c.swell?.hs ?? s.swell) });
     if (rivals) s.rivals = rivals;
     if (this.source !== 'locale') { this.source = 'locale'; $('source').querySelector('[value=locale]').checked = true; $('local').hidden = false; $('live').hidden = true; }
-    this.twd = c.twd; $('setWind').value = s.wind; $('setSwell').value = s.swell; $('setCurrent').value = s.current; this.timer(countdown);
+    this.twd = c.twd; $('setWind').value = s.wind; $('setSwell').value = s.swell; $('setCurrent').value = s.current; this.timer(countdown); this.boats(s.boat);
     for (const input of $('courses').querySelectorAll('input')) input.checked = input.value === courseId;
     this.refresh();
   }
@@ -98,7 +101,8 @@ export class Menu {
     const { settings, lobby } = this, free = settings.courseId === 'libera', online = settings.mode === 'online', guest = online && lobby?.active && !lobby.hosting;
     $('online').hidden = !online;
     for (const input of $('mode').querySelectorAll('input')) input.disabled = !!lobby?.active;
-    for (const id of ['courseBox', 'windBox']) $(id).hidden = guest;
+    put($('boatNote'), BOATS[settings.boat].note);
+    for (const id of ['boatBox', 'courseBox', 'windBox']) $(id).hidden = guest;
     $('levelBox').hidden = $('timerBox').hidden = free || guest; $('rivalsRow').hidden = settings.level === 'nessuno';
     const friends = online && lobby?.active ? lobby.session.present : 1;
     $('setRivals').max = FLEET - friends; $('setRivals').value = settings.rivals; $('setRivalsOut').textContent = String(Math.min(settings.rivals, FLEET - friends));
@@ -107,13 +111,13 @@ export class Menu {
     $('setWindOut').textContent = `${settings.wind} kn`;
     $('seaNote').textContent = `Mare ${DOUGLAS_NAMES[grade]}, onda significativa ${comma(hs)} m${settings.swell > 0 ? `, di cui ${comma(settings.swell)} m di onda lunga` : ''}`;
     const c = this.conditions(), tws = c?.tws ?? settings.wind;
-    const best = settings.records[`${settings.courseId}/${windBand(tws)}`];
+    const best = settings.records[recordKey(settings.courseId, tws, settings.boat)];
     const length = free ? 0 : buildCourse(settings.courseId, 0).length / NM;
-    $('record').textContent = free ? 'Posa un punto sulla carta per scegliere la meta. Il vento si può cambiare in mare.' : `${comma(length)} miglia di percorso. ${best ? `Il tuo primato con vento ${windBand(tws)}: ${formatTime(best)}` : `Nessun primato con vento ${windBand(tws)}`}`;
+    $('record').textContent = free ? 'Posa un punto sulla carta per scegliere la meta. Il vento si può cambiare in mare.' : `${comma(length)} miglia di percorso. ${best ? `Il tuo primato in ${BOATS[settings.boat].name} con vento ${windBand(tws)}: ${formatTime(best)}` : `Nessun primato in ${BOATS[settings.boat].name} con vento ${windBand(tws)}`}`;
     $('start').disabled = !c || guest || (online && !lobby?.active);
     $('start').textContent = guest ? `Aspetta il via di ${lobby.session.hostName}` : !c ? 'Scarica prima le previsioni' : online ? (!lobby?.active ? 'Scegli prima una sala' : friends > 1 ? `Dai il via a ${friends} giocatori` : 'Salpa, chi manca resta fuori') : 'Salpa';
     $('start').classList.toggle('long', $('start').textContent.length > 12);
-    if (c && online && lobby?.hosting) lobby.session.setConfig({ courseId: settings.courseId, countdown: settings.countdown, rivals: settings.level === 'nessuno' ? 0 : settings.rivals, conditions: c });
+    if (c && online && lobby?.hosting) lobby.session.setConfig({ courseId: settings.courseId, boat: settings.boat, countdown: settings.countdown, rivals: settings.level === 'nessuno' ? 0 : settings.rivals, conditions: c });
   }
   #submit(onStart) {
     const conditions = this.conditions();

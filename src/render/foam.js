@@ -13,12 +13,12 @@ const additive = { transparent: true, depthTest: false, depthWrite: false, side:
 
 /** Nastro lungo la rotta percorsa. info = età (s), distanza laterale (m), velocità (m/s), distanza dalla poppa (m). */
 const WAKE_FRAGMENT = /* glsl */ `
-uniform sampler2D uDetail;
+uniform sampler2D uDetail; uniform vec2 uHull;
 varying vec4 vInfo;
 void main() {
   float t = vInfo.x, x = abs(vInfo.y), v = vInfo.z, s = vInfo.w;
   float power = clamp((v - 0.9) / 4.2, 0.0, 1.0);
-  float w = 1.75 + 0.16 * t + 0.35 * smoothstep(0.0, 3.0, t);
+  float w = 1.75 * uHull.x + 0.16 * t + 0.35 * smoothstep(0.0, 3.0, t);
   float body = 1.0 - smoothstep(w * 0.62, w, x);
   float rails = exp(-pow((x - w * 0.80) / (0.38 + 0.035 * t), 2.0));
   // Vortici: chiazze piene e chiazze d'acqua scura che si allungano con l'età.
@@ -29,7 +29,7 @@ void main() {
   float air = power * body * exp(-t / 6.5);
   float slick = power * (1.0 - smoothstep(w * 0.8, w * 1.5, x)) * exp(-t / 26.0);
   // Onde di scafo: bracci divergenti a V e onde trasversali dietro la poppa.
-  float k = 9.81 / max(2.0, v * v), froude = v / 10.6;
+  float k = 9.81 / max(2.0, v * v), froude = v / (10.6 * sqrt(uHull.y));
   float open = 0.34 * min(1.0, 0.62 / max(froude, 0.1)), arm = 1.6 + s * open;
   float fade = smoothstep(0.0, 4.0, s) * exp(-s * 0.013);
   float height = 0.055 * v * pow(max(1.0, s * 0.12), -0.38);
@@ -82,9 +82,9 @@ class Trail {
     this.geometry.setAttribute('position', this.position); this.geometry.setAttribute('info', this.info); this.geometry.setIndex(index);
   }
   /** `draw` falso: si ricorda la rotta ma non si riscrive il nastro, perché nessuno lo vede. */
-  update(boat, time, draw = true) {
+  update(boat, time, stern, draw = true) {
     const [fx, fz] = headingVec(boat.heading), v = Math.max(0, boat.speed) * 0.5144;
-    const head = { x: boat.x - fx * 5.7, z: boat.z - fz * 5.7, dx: -fz, dz: fx, v, time };
+    const head = { x: boat.x - fx * stern, z: boat.z - fz * stern, dx: -fz, dz: fx, v, time };
     const last = this.points[0], moved = last ? Math.hypot(head.x - last.x, head.z - last.z) : Infinity;
     if (moved > 60 || (last && time < last.time)) this.points.length = 0;
     if (moved > 1.5 + v * 0.14) { this.points.unshift(head); if (this.points.length > POINTS - 1) this.points.pop(); }
@@ -111,11 +111,12 @@ export class FoamMap {
     this.scene = new THREE.Scene(); this.camera = new THREE.Camera();
     this.spans = [112, 900]; // metri coperti dalla mappa fine e da quella larga
     this.uMap = { value: new THREE.Vector3(0, 0, 1) };
-    this.wakeMaterial = new THREE.ShaderMaterial({ ...additive, uniforms: { uMap: this.uMap, uDetail: { value: detail } }, fragmentShader: WAKE_FRAGMENT,
+    this.uHull = { value: new THREE.Vector2(1, 1) }; // larghezza e lunghezza dello scafo rispetto a un Class40, su cui è disegnata la schiuma
+    this.wakeMaterial = new THREE.ShaderMaterial({ ...additive, uniforms: { uMap: this.uMap, uHull: this.uHull, uDetail: { value: detail } }, fragmentShader: WAKE_FRAGMENT,
       vertexShader: `${PROJECT} attribute vec4 info; varying vec4 vInfo; void main() { vInfo = info; gl_Position = onMap(position.xz); }` });
-    this.hullMaterial = new THREE.ShaderMaterial({ ...additive, uniforms: { uMap: this.uMap }, fragmentShader: HULL_FRAGMENT,
-      vertexShader: `${PROJECT} attribute vec4 place; attribute vec3 state; varying vec2 vQ; varying vec3 vState;
-        void main() { vQ = position.xz * vec2(8.0, 11.0); vState = state; vec2 f = place.zw; gl_Position = onMap(place.xy + f * vQ.y + vec2(f.y, -f.x) * vQ.x); }` });
+    this.hullMaterial = new THREE.ShaderMaterial({ ...additive, uniforms: { uMap: this.uMap, uHull: this.uHull }, fragmentShader: HULL_FRAGMENT,
+      vertexShader: `${PROJECT} uniform vec2 uHull; attribute vec4 place; attribute vec3 state; varying vec2 vQ; varying vec3 vState;
+        void main() { vQ = position.xz * vec2(8.0, 11.0); vState = state; vec2 f = place.zw; gl_Position = onMap(place.xy + f * vQ.y * uHull.y + vec2(f.y, -f.x) * vQ.x * uHull.x); }` });
     this.ringMaterial = new THREE.ShaderMaterial({ ...additive, uniforms: { uMap: this.uMap }, fragmentShader: RING_FRAGMENT,
       vertexShader: `${PROJECT} attribute vec3 spot; attribute vec4 ring; varying vec2 vQ; varying vec4 vRing;
         void main() { vQ = position.xz; vRing = ring; gl_Position = onMap(spot.xy + position.xz * ring.w); }` });
@@ -134,7 +135,8 @@ export class FoamMap {
     this.targets = this.spans.map(() => new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
     this.uniforms.uFoamNear.value = this.targets[0].texture; this.uniforms.uFoamFar.value = this.targets[1].texture;
   }
-  setBoats(n) {
+  setBoats(n, spec) {
+    this.uHull.value.set(spec.contour.widest / 2.235, spec.length / 12.19);
     this.clearBoats();
     this.trails = Array.from({ length: n }, () => new Trail());
     this.meshes = this.trails.map((t) => { const m = new THREE.Mesh(t.geometry, this.wakeMaterial); m.frustumCulled = false; this.scene.add(m); return m; });
@@ -169,7 +171,7 @@ export class FoamMap {
     this.#rings(floats, player, dt);
     entries.forEach(({ boat }, i) => {
       const gap = Math.max(Math.abs(boat.x - player.x), Math.abs(boat.z - player.z)), seen = gap < 520;
-      this.trails[i].update(boat, time, seen && (far || gap < 90)); this.meshes[i].visible = seen;
+      this.trails[i].update(boat, time, 5.7 * this.uHull.value.y, seen && (far || gap < 90)); this.meshes[i].visible = seen;
       const [fx, fz] = headingVec(boat.heading);
       this.splash[i] *= Math.exp(-dt * 1.3);
       this.place.setXYZW(i, boat.x - origin.x, boat.z - origin.z, fx, fz);

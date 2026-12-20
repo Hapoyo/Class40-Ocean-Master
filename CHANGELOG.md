@@ -1,5 +1,21 @@
 # Modifiche
 
+## 6.3.0
+
+### TP52
+
+- Nuova barca da scegliere nel menu, accanto al Class40. In una regata la flotta è tutta della stessa classe. Online la sceglie chi guida la sala.
+- Velocità dal certificato ORC internazionale di un TP52 vero, "Crioula 52". Misure e superfici veliche entro la TP52 Rule 2026.
+- Dodici persone a bordo: timoniere a una delle due ruote, tre in pozzetto alle colonnette, otto in falchetta. Non c'è zavorra d'acqua: si sposta l'equipaggio, in tre secondi e mezzo invece di diciotto.
+- Vele della classe: randa con due mani, J1, J4, code 0, gennaker da 270 m².
+- Modello originale: pozzetto aperto, bompresso fisso, timone singolo, crocette acquartierate, volanti che si scambiano in virata, strumenti sull'albero.
+- Primati separati per barca.
+
+### Codice
+
+- Tutto ciò che distingue una barca sta in `src/boats` (navigazione) e `src/render/looks.js` (aspetto).
+- Le sale 6.3 non si vedono dalla 6.2: chi gioca insieme deve ricaricare la pagina.
+
 ## 6.2.0
 
 ### Avversari

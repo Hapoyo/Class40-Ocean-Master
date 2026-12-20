@@ -100,6 +100,8 @@ export class Sky {
     this.rain.frustumCulled = false; this.rain.visible = false;
     this.scene.add(this.rain);
   }
+  /** Mezza ampiezza, in metri, della zona con ombre attorno alla barca. */
+  setReach(r) { const c = this.sun.shadow.camera; Object.assign(c, { left: -r, right: r, top: r, bottom: -r }); c.updateProjectionMatrix(); }
   setQuality(q) {
     this.clouds.setQuality(q);
     this.sun.shadow.mapSize.setScalar({ media: 1024, ultra: 4096 }[q] ?? 2048);

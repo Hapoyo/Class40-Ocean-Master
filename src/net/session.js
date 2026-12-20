@@ -6,6 +6,7 @@
  * in sala come in regata. `term` cresce a ogni passaggio: fra due che guidano vale il più recente.
  * Chi perde la linea ritrova la barca dove l'ha portata il pilota; chi arriva tardi prende una barca del computer.
  */
+import { cleanBoat } from '../boats/index.js';
 import { COURSES } from '../race/course.js';
 import { FLEET, LEVELS, cleanCountdown } from '../race/race.js';
 import { failure } from './transport.js';
@@ -42,7 +43,7 @@ export function cleanRace(r) {
   const crew = r.crew.slice(0, FLEET).map((c) => ({ id: String(c?.id ?? '').slice(0, 24), name: cleanName(c?.name) }));
   const seats = {};
   for (const [pid, v] of Object.entries(r.seats ?? {}).slice(0, FLEET)) if (/^pc\d$/.test(v?.id)) seats[String(pid).slice(0, 24)] = { id: v.id, name: cleanName(v.name) };
-  return { no: num(r.no, 1, 1e15, 1), seed: Math.round(num(r.seed, 1, 1e7, 1)), courseId: r.courseId, level: LEVELS[r.level] ? r.level : 'medio', rivals: Math.round(num(r.rivals, 0, FLEET, 0)), daytime: String(r.daytime ?? 'giorno').slice(0, 12), conditions: cleanConditions(r.conditions), countdown: cleanCountdown(r.countdown), crew, seats };
+  return { no: num(r.no, 1, 1e15, 1), seed: Math.round(num(r.seed, 1, 1e7, 1)), courseId: r.courseId, level: LEVELS[r.level] ? r.level : 'medio', rivals: Math.round(num(r.rivals, 0, FLEET, 0)), daytime: String(r.daytime ?? 'giorno').slice(0, 12), conditions: cleanConditions(r.conditions), countdown: cleanCountdown(r.countdown), boat: cleanBoat(r.boat), crew, seats };
 }
 
 export class Session {
@@ -143,7 +144,7 @@ export class Session {
       const back = [...this.people.values()].some((p) => p.state.pid === this.owner && !p.away && !p.state.bye);
       if (back !== !!this.giving) { this.giving = back; this.transport.publish({ give: back ? this.owner : null }); }
     }
-    if (this.open) this.transport.announce({ n: this.present, names: this.crew.filter((c) => !c.away).map((c) => c.name), race: this.phase === 'race' ? 1 : 0, tws: r3((this.race ?? this.cfg)?.conditions.tws), course: (this.race ?? this.cfg)?.courseId });
+    if (this.open) this.transport.announce({ n: this.present, names: this.crew.filter((c) => !c.away).map((c) => c.name), race: this.phase === 'race' ? 1 : 0, tws: r3((this.race ?? this.cfg)?.conditions.tws), course: (this.race ?? this.cfg)?.courseId, boat: (this.race ?? this.cfg)?.boat });
   }
   #checkSeat(now) {
     const full = this.boss && this.crew.length >= FLEET && !this.crew.some((c) => c.id === this.pid);
@@ -263,7 +264,7 @@ export class Session {
     if (key !== this.seen) {
       this.seen = key;
       if (crew.length) this.crew = crew.slice(0, FLEET).map((c) => ({ id: String(c?.id ?? ''), name: cleanName(c?.name), ...(c?.away && { away: 1 }) }));
-      if (s.cfg && COURSES[s.cfg.courseId]) this.cfg = { courseId: s.cfg.courseId, rivals: num(s.cfg.rivals, 0, FLEET, 0), countdown: cleanCountdown(s.cfg.countdown), conditions: cleanConditions(s.cfg.conditions) };
+      if (s.cfg && COURSES[s.cfg.courseId]) this.cfg = { courseId: s.cfg.courseId, boat: cleanBoat(s.cfg.boat), rivals: num(s.cfg.rivals, 0, FLEET, 0), countdown: cleanCountdown(s.cfg.countdown), conditions: cleanConditions(s.cfg.conditions) };
       const race = s.phase === 'race' ? cleanRace(s.race) : null;
       if (race && Number.isFinite(s.t) && race.no >= (this.racing ?? 0)) {
         this.lastNo = Math.max(this.lastNo ?? 0, race.no); this.race = race; this.#seat();

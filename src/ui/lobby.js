@@ -4,6 +4,7 @@
  * Se chi guida se ne va, la guida passa al primo dell'elenco e nessuno esce. Chi ricarica la pagina, la chiude o perde la linea
  * ritrova da solo la sala e la barca; chi è uscito apposta trova il pulsante per rientrare.
  */
+import { BOATS, cleanBoat } from '../boats/index.js';
 import { COURSES } from '../race/course.js';
 import { FLEET, livery, spell } from '../race/race.js';
 import { Session, cleanName } from '../net/session.js';
@@ -157,7 +158,7 @@ export class Lobby {
         const info = news.rooms[code], note = $(`port-${code}`), n = Math.min(FLEET, Math.max(0, Math.round(+info?.n || 0)));
         const names = (Array.isArray(info?.names) ? info.names.slice(0, FLEET) : []).map((x) => cleanName(x));
         online.push(...names.map((x) => `${x} (${HARBOURS[code]})`));
-        put(note, info === undefined ? 'Guardo chi c’è…' : !n ? 'Vuota: entra e guida tu' : `${names.length ? list(names) : `${n} ${n === 1 ? 'giocatore' : 'giocatori'}`}, ${info.race ? 'in regata' : 'in attesa'}${COURSES[info.course] ? `. ${COURSES[info.course].name}` : ''}${Number.isFinite(info.tws) ? `, ${Math.round(info.tws)} nodi` : ''}`);
+        put(note, info === undefined ? 'Guardo chi c’è…' : !n ? 'Vuota: entra e guida tu' : `${names.length ? list(names) : `${n} ${n === 1 ? 'giocatore' : 'giocatori'}`}, ${info.race ? 'in regata' : 'in attesa'}${COURSES[info.course] ? `. ${BOATS[cleanBoat(info.boat)].name}, ${COURSES[info.course].name.toLowerCase()}` : ''}${Number.isFinite(info.tws) ? `, ${Math.round(info.tws)} nodi` : ''}`);
         note.classList.toggle('busy', !!n);
       }
       put($('people'), online.length ? `Online adesso: ${list(online.slice(0, 14))}${online.length > 14 ? ` e altri ${online.length - 14}` : ''}.` : 'Online adesso ci sei solo tu.');
@@ -196,6 +197,6 @@ export class Lobby {
       return li;
     }));
     const { cfg } = s, pc = cfg ? Math.min(cfg.rivals, FLEET - s.crew.length) : 0;
-    put($('raceCard'), s.late ? 'C’è una regata in corso senza barche libere: entri alla prossima.' : guest && cfg ? `${COURSES[cfg.courseId].name}, vento ${Math.round(cfg.conditions.tws)} nodi${COURSES[cfg.courseId].legs.length ? `, partenza dopo ${spell(cfg.countdown)}${pc ? `, più ${pc} ${pc === 1 ? 'barca' : 'barche'} del computer` : ''}` : ''}.` : s.hosting ? (s.crew.length > 1 ? 'Guidi tu: scegli percorso, vento e attesa qui sotto, poi dai il via.' : s.open ? 'Guidi tu: scegli percorso e vento. Chi entra lo vedi qui.' : 'Manda il codice agli amici. Puoi uscire dal gioco e tornare: la sala resta tua.') : '');
+    put($('raceCard'), s.late ? 'C’è una regata in corso senza barche libere: entri alla prossima.' : guest && cfg ? `${BOATS[cfg.boat].name}, ${COURSES[cfg.courseId].name.toLowerCase()}, vento ${Math.round(cfg.conditions.tws)} nodi${COURSES[cfg.courseId].legs.length ? `, partenza dopo ${spell(cfg.countdown)}${pc ? `, più ${pc} ${pc === 1 ? 'barca' : 'barche'} del computer` : ''}` : ''}.` : s.hosting ? (s.crew.length > 1 ? 'Guidi tu: scegli percorso, vento e attesa qui sotto, poi dai il via.' : s.open ? 'Guidi tu: scegli percorso e vento. Chi entra lo vedi qui.' : 'Manda il codice agli amici. Puoi uscire dal gioco e tornare: la sala resta tua.') : '');
   }
 }

@@ -1,13 +1,13 @@
 /** Avvio e ciclo di gioco: menu, navigazione, pausa e risultati. */
 import './style.css';
 import { clamp, distance, formatTime } from './core/math.js';
+import { BOATS } from './boats/index.js';
 import { CAMERAS } from './render/camera.js';
 import { DAYTIMES } from './render/sky.js';
 import { QUALITY, Stage, detectQuality } from './render/stage.js';
 import { loadSettings, recordTime, saveSettings } from './services/storage.js';
 import { spell } from './race/race.js';
 import { World } from './sim/world.js';
-import { HEADSAILS } from './sim/sails.js';
 import { advice } from './ui/coach.js';
 import { Controls, KEYS } from './ui/controls.js';
 import { HARBOURS } from './net/transport.js';
@@ -44,7 +44,7 @@ class Game {
     }
     try {
       await document.fonts?.load('600 40px "Barlow Condensed"').catch(() => {});
-      await this.stage.load();
+      await this.stage.load(this.settings.boat);
       this.#wire();
       this.#demo();
       this.#setQuality(this.settings.quality ?? detectQuality(), false);
@@ -53,6 +53,8 @@ class Game {
       setTimeout(() => { $('boot').hidden = true; }, 600);
       requestAnimationFrame((t) => this.#frame(t));
       this.lobby.resume();
+      // L'altra barca si prepara intanto, così la scelta nel menu è immediata.
+      setTimeout(() => { for (const id of Object.keys(BOATS)) this.stage.load(id).catch(() => {}); }, 2500);
     } catch (error) {
       console.error(error);
       put($('bootText'), `Avvio non riuscito. ${error.message}`);
@@ -67,6 +69,8 @@ class Game {
     const big = new Plotter($('bigplot'), true); big.trail = this.plotter.trail;
     this.chart = new Chart(this, big); $('chart').onclick = () => this.chart.show();
     this.menu = new Menu(this.settings, (options) => this.sail(options));
+    this.menu.onBoat = () => { if (this.state === 'menu') this.#demo(); };
+    this.stage.onFail = () => this.say('Non riesco a scaricare la barca. Controlla la connessione', true, 8);
     this.menu.onLook = () => this.stage.setSky(this.settings.daytime, 0.25);
     this.lobby = this.menu.lobby = new Lobby(this.settings, {
       onRace: (race, session) => this.sailTogether(race, session), onLobby: () => { this.session = null; this.shared = false; $('results').close(); $('paused').close(); this.openMenu(); },
@@ -117,7 +121,7 @@ class Game {
   /** Dietro al menu una barca naviga da sola. */
   #demo() {
     const tws = 13;
-    this.world = new World({ conditions: { tws, twd: 320, gust: 15, shift: 5, swell: { hs: 0.8, tp: 8, from: 250 } }, courseId: 'libera', level: 'medio', rivals: 0, seed: 5 });
+    this.world = new World({ conditions: { tws, twd: 320, gust: 15, shift: 5, swell: { hs: 0.8, tp: 8, from: 250 } }, courseId: 'libera', level: 'medio', rivals: 0, seed: 5, boat: this.settings.boat });
     this.world.assist = { trim: true, crew: true };
     this.world.player.setHeadsail('gennaker'); Object.assign(this.world.player, { headsail: 'gennaker', heading: 205, speed: 11, twa: 115 });
     this.world.pilot.set('wind', this.world.player); this.world.pilot.target = 115;
@@ -136,7 +140,7 @@ class Game {
   sail(options) {
     this.options = options;
     const s = this.settings, rivals = s.level === 'nessuno' ? 0 : s.rivals;
-    const { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'medio' : s.level, rivals, countdown: s.countdown, seed: 1 + Math.floor(Math.random() * 1e6) };
+    const { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'medio' : s.level, rivals, countdown: s.countdown, boat: s.boat, seed: 1 + Math.floor(Math.random() * 1e6) };
     if (this.lobby.hosting) { this.lobby.session.start(spec); return; } // la regata torna da sailTogether, uguale per tutti
     this.session = null; this.shared = false;
     this.#launch(spec, evolve);
@@ -170,7 +174,7 @@ class Game {
     const s = this.settings, { conditions } = spec;
     this.world = new World(spec);
     if (this.session) this.session.world = this.world;
-    this.evolve = evolve; this.evolveAt = 0;
+    this.evolve = evolve; this.evolveAt = 0; this.controls.fit(this.world.ship);
     this.world.assist = { trim: s.trim, crew: s.crew };
     $('trim').checked = s.trim; $('crew').checked = s.crew;
     // Prima del via il pilota sa aspettare e partire; in uscita libera tiene l'angolo.
@@ -223,9 +227,9 @@ class Game {
       if (this.state === 'menu') continue;
       if (e.type === 'gybe' && e.violent) { this.say('Strambata violenta: attrezzatura danneggiata', true); this.sound.slam(1); }
       if (e.type === 'broach') this.say('Straorzata!', true);
-      if (e.type === 'sailLost') this.say(`${HEADSAILS[e.headsail].name} esploso`, true, 4);
+      if (e.type === 'sailLost') this.say(`${boat.spec.sails.heads[e.headsail].name} esploso`, true, 4);
       if (e.type === 'surf') this.surf = { peak: e.speed };
-      if (e.type === 'headsail') this.say(`${HEADSAILS[e.headsail].name} a riva`, false, 1.8);
+      if (e.type === 'headsail') this.say(`${boat.spec.sails.heads[e.headsail].name} a riva`, false, 1.8);
       if (e.type === 'reef') this.say(e.reef ? `${e.reef}ª mano presa` : 'Randa piena', false, 1.8);
     }
     if (this.surf) {
@@ -259,7 +263,7 @@ class Game {
   #buzz(ms) { if (this.settings.sound) navigator.vibrate?.(Math.round(ms)); }
   #finish(entry) {
     this.warp = Math.min(this.warp, 2);
-    this.newRecord = recordTime(this.settings, this.settings.courseId, this.world.conditions.tws, entry.time);
+    this.newRecord = recordTime(this.settings, this.settings.courseId, this.world.conditions.tws, entry.time, this.world.ship.id);
     this.save();
     setTimeout(() => { if (this.active && this.world.race.player === entry) { this.#results(); $('results').showModal(); this.controls.release(); } }, 1400);
   }

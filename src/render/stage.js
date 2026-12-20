@@ -16,6 +16,7 @@ import { pixelSize } from './materials.js';
 import { Mirror } from './mirror.js';
 import { Pacer } from './pace.js';
 import { origin, recenter } from './space.js';
+import { LOOKS } from './looks.js';
 import { Yacht, loadModel } from './yacht.js';
 
 export const QUALITY = {
@@ -49,23 +50,29 @@ export class Stage {
     this.wisps = new GustWisps(this.scene);
     this.foam = new FoamMap(this.renderer, this.detail);
     this.mirror = new Mirror(this.renderer);
-    this.yachts = []; this.poses = [];
+    this.models = {}; this.yachts = []; this.poses = [];
     this.windVec = new THREE.Vector2();
     this.focus = new THREE.Vector3();
     this.pacer = new Pacer(); this.turn = 0; this.fps = 60;
     this.quality = 'media';
   }
-  async load() { this.model = await loadModel(); }
+  /** Modello di una classe di barche, scaricato una volta sola. */
+  load(id) { return this.models[id] ??= loadModel(LOOKS[id]).then((m) => { this.models[id].ready = m; }).catch((e) => { delete this.models[id]; throw e; }); }
 
   setWorld(world) {
+    const { ship } = world, look = LOOKS[ship.id], model = this.models[ship.id]?.ready;
     this.world = world;
-    this.yachts.forEach((y) => y.dispose()); this.course?.dispose(); this.gust?.dispose();
+    this.yachts.forEach((y) => y.dispose()); this.yachts = [];
+    // Connessione lenta: la regata parte e la barca compare appena il modello è arrivato.
+    if (!model) { this.load(ship.id).then(() => { if (this.world === world) this.setWorld(world); }).catch((e) => this.onFail?.(e)); return; }
+    this.course?.dispose(); this.gust?.dispose();
     this.gust = makeGustTexture(world.wind.grid);
     if (!this.ocean) this.ocean = new Ocean(this.scene, this.sky, this.detail, this.gust, this.foam);
     this.ocean.uniforms.uGust.value = this.gust;
     this.ocean.setQuality(this.quality, !QUALITY[this.quality].bloom);
-    this.yachts = world.race.entries.map((e) => new Yacht(this.scene, this.model, { color: e.color, name: e.name === 'Tu' ? 'Ocean Master' : e.name, sail: e.sail, player: !!e.player, detail: this.detail }));
-    this.foam.setBoats(world.race.entries.length);
+    this.yachts = world.race.entries.map((e) => new Yacht(this.scene, model, look, { color: e.color, name: e.name === 'Tu' ? 'Ocean Master' : e.name, sail: e.sail, player: !!e.player, detail: this.detail }));
+    this.foam.setBoats(world.race.entries.length, ship); this.ocean.setHull(look); this.sky.setReach(13 * look.scale);
+    this.rig.size = look.scale; this.rig.helm = look.camera.helm; this.#frame();
     this.poses = world.race.entries.map(() => ({ heave: 0, pitch: 0 }));
     this.course = new CourseView(this.scene, world.race);
     this.rig.snap = true;
@@ -101,8 +108,9 @@ export class Stage {
     // Sul telefono in verticale i comandi occupano il basso: la barca sale un poco.
     this.camera.setViewOffset(w, h, 0, this.sailing && h > w ? h * 0.03 : 0, w, h);
     this.height = h * ratio;
-    this.rig.lift = h < 500 ? 4.6 : 8.2;
+    this.#frame();
   }
+  #frame() { this.rig.lift = ((this.mount.clientHeight || innerHeight) < 500 ? 4.6 : 8.2) * this.rig.size; }
 
   /**
    * Se il dispositivo non tiene il ritmo si riduce prima la risoluzione, un poco alla volta, e solo dopo la qualità.
@@ -118,6 +126,7 @@ export class Stage {
 
   render(dt, goal, simulating = true, gap = dt) {
     const { world } = this;
+    if (!this.yachts.length) return;
     const { player } = world;
     this.#watchSpeed(gap);
     const ox = origin.x, oz = origin.z;
@@ -131,7 +140,7 @@ export class Stage {
     const [wx, wz] = headingVec(env.twd + 180);
     this.windVec.set(wx * env.tws * KN, wz * env.tws * KN);
     world.race.entries.forEach(({ boat }, i) => { this.poses[i].heave = boat.heave; this.poses[i].pitch = boat.pitch; });
-    this.focus.set(player.x - origin.x, 4, player.z - origin.z);
+    this.focus.set(player.x - origin.x, 4 * this.rig.size, player.z - origin.z);
     this.rig.update(player, this.poses[0], dt, (x, z) => world.sea.heightAt(x, z));
     const step = simulating ? dt : 0;
     pixelSize.value = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / Math.max(1, this.height);
@@ -154,8 +163,8 @@ export class Stage {
   }
   /** Colpo di prua: acqua in aria, in coperta e sulla superficie. */
   slam(boat, force) {
-    this.spray.burst(boat, boat.heave, force); this.foam.slam(0, force); this.yachts[0].water?.wash(force); this.rig.jolt(force * 0.55);
-    const [fx, fz] = headingVec(boat.heading); this.foam.ripple(boat.x + fx * 4.5, boat.z + fz * 4.5, force * 0.8, 1.4);
+    this.spray.burst(boat, boat.heave, force); this.foam.slam(0, force); this.yachts[0]?.water?.wash(force); this.rig.jolt(force * 0.55);
+    const [fx, fz] = headingVec(boat.heading); this.foam.ripple(boat.x + fx * boat.spec.length * 0.37, boat.z + fz * boat.spec.length * 0.37, force * 0.8, 1.4);
   }
   /** Urto fra corpi nel punto (x, z). `boats` = indici delle barche coinvolte. */
   impact(x, z, force, boats) {

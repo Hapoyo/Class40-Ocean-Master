@@ -16,10 +16,10 @@ export const MARK_RADIUS = 1.4;
 const polarPoint = (angle, range) => { const [x, z] = headingVec(angle); return { x: x * range, z: z * range }; };
 
 /** Genera linea, boe e arrivo. L'origine è il centro della linea di partenza. */
-export function buildCourse(id, twd, boats = 5) {
+export function buildCourse(id, twd, boats = 5, scale = 1) {
   const def = COURSES[id];
   const [rx, rz] = headingVec(twd + 90);
-  const half = halfLine(boats);
+  const half = halfLine(boats) * scale;
   const line = {
     committee: { x: rx * half, z: rz * half }, // dritta guardando il vento
     pin: { x: -rx * half, z: -rz * half },

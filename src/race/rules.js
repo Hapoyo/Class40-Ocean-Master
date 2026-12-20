@@ -5,10 +5,11 @@
  * Le stesse funzioni servono agli avversari per decidere e al comitato per giudicare.
  */
 import { KN, angleDiff, headingVec } from '../core/math.js';
+import { class40 } from '../boats/class40.js';
 import { hullContact } from '../sim/bodies.js';
 
-export const LENGTH = 12.19;
-export const ZONE = 3 * LENGTH; // raggio della zona attorno alla boa
+const ZONE = 3; // raggio della zona attorno alla boa, in lunghezze
+const lengthOf = (b) => (b.spec ?? class40).length;
 const CLOSE_HAULED = 37;        // sotto questo angolo, dopo il passaggio nel vento, si sta ancora virando
 const SETTLE = 3;               // s in cui chi ha appena acquistato la precedenza deve ancora lasciare spazio (RRS 15)
 const MEMORY = 4;               // s di rotta ricordati per giudicare i cambi improvvisi (RRS 16)
@@ -17,7 +18,7 @@ const side = (b) => Math.sign(b.twa) || 1;
 /** Vero se `a` è libera dalla poppa di `b`: tutta dietro il traverso della poppa di b. */
 export function clearAstern(a, b) {
   const [fx, fz] = headingVec(b.heading), along = (a.x - b.x) * fx + (a.z - b.z) * fz;
-  return along + (LENGTH / 2) * Math.abs(Math.cos((angleDiff(a.heading, b.heading) * Math.PI) / 180)) < -LENGTH / 2;
+  return along + (lengthOf(a) / 2) * Math.abs(Math.cos((angleDiff(a.heading, b.heading) * Math.PI) / 180)) < -lengthOf(b) / 2;
 }
 export const overlapped = (a, b) => !clearAstern(a, b) && !clearAstern(b, a);
 /** Vero se `a` sta dal lato sottovento di `b`. */
@@ -54,7 +55,7 @@ export function closestApproach(a, b, horizon = 25) {
  * Lavora solo sulle posizioni, quindi online ognuno ricostruisce lo stesso quadro.
  */
 export class Umpire {
-  constructor(race) { this.race = race; this.room = new Map(); this.clock = 0; }
+  constructor(race) { this.race = race; this.zone = ZONE * race.ship.length; this.room = new Map(); this.clock = 0; }
 
   step(dt) {
     for (const e of this.race.entries) this.#watch(e, dt);
@@ -75,16 +76,16 @@ export class Umpire {
   }
   /** All'ingresso della prima barca in zona si fissa chi ha diritto allo spazio (RRS 18.2). */
   #zone(e) {
-    const mark = this.#mark(e), inside = mark && Math.hypot(e.boat.x - mark.x, e.boat.z - mark.z) < ZONE;
+    const mark = this.#mark(e), inside = mark && Math.hypot(e.boat.x - mark.x, e.boat.z - mark.z) < this.zone;
     if (!inside) {
       // Il diritto finisce quando la boa è girata e lasciata alle spalle.
-      if (e.zone && !(e.zone.mark === this.race.course.marks[e.leg - 1] && Math.hypot(e.boat.x - e.zone.mark.x, e.boat.z - e.zone.mark.z) < ZONE)) { for (const key of this.room.keys()) if (key.includes(`|${e.id}|`)) this.room.delete(key); e.zone = null; }
+      if (e.zone && !(e.zone.mark === this.race.course.marks[e.leg - 1] && Math.hypot(e.boat.x - e.zone.mark.x, e.boat.z - e.zone.mark.z) < this.zone)) { for (const key of this.room.keys()) if (key.includes(`|${e.id}|`)) this.room.delete(key); e.zone = null; }
       return;
     }
     if (e.zone?.mark === mark) return;
     e.zone = { mark };
     for (const o of this.race.entries) {
-      if (o === e || o.finished || this.#mark(o) !== mark || this.room.has(this.#key(e, o)) || Math.hypot(o.boat.x - e.boat.x, o.boat.z - e.boat.z) > 90) continue;
+      if (o === e || o.finished || this.#mark(o) !== mark || this.room.has(this.#key(e, o)) || Math.hypot(o.boat.x - e.boat.x, o.boat.z - e.boat.z) > 90 + this.zone - 36) continue;
       const s = mark.side === 'port' ? 1 : -1, beat = Math.abs(e.boat.twa) < 70;
       if (beat && side(e.boat) !== side(o.boat)) continue; // mure opposte in bolina: vale solo la regola 10
       let owner = e;
@@ -115,7 +116,7 @@ export class Umpire {
     // Aveva diritto ma ha accostato verso chi si stava tenendo discosto.
     const was = log.past[0], other = entry.log?.past[0];
     if (was && other && log.past.length === entry.log.past.length && Math.abs(angleDiff(right.boat.heading, was.heading)) > 18 && Math.abs(angleDiff(entry.boat.heading, other.heading)) < 12
-      && closestApproach(was, other, 8).range > LENGTH * 1.2) return { entry: right, rule: 'cambio di rotta improvviso' };
+      && closestApproach(was, other, 8).range > lengthOf(entry.boat) * 1.2) return { entry: right, rule: 'cambio di rotta improvviso' };
     return { entry, rule };
   }
 }

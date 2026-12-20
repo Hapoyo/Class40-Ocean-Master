@@ -1,6 +1,5 @@
 /** Carta a tutto schermo: ci si sposta, si ingrandisce e si posa il punto di rotta con precisione. */
 import { KN, angleDiff, bearing, clamp, distance, pad3 } from '../core/math.js';
-import { polarSpeed, vmgTargets } from '../sim/polars.js';
 import { $, put } from './dom.js';
 import { range } from './hud.js';
 
@@ -9,8 +8,8 @@ const GRAB = 30, LIFT = 56; // raggio di presa e quanto il punto sta sopra il di
 /** Minuti stimati per un punto, bordeggiando se è troppo al vento o troppo in poppa. */
 export function estimate(world, from, to) {
   const { tws, twd } = world.playerEnv, d = distance(from.x, from.z, to.x, to.z), brg = bearing(from.x, from.z, to.x, to.z);
-  const twa = angleDiff(twd, brg), a = Math.abs(twa), best = vmgTargets(tws);
-  const speed = a < best.up.twa ? best.up.vmg / Math.max(0.5, Math.cos((a * Math.PI) / 180)) : a > best.down.twa ? Math.abs(best.down.vmg) / Math.max(0.5, -Math.cos((a * Math.PI) / 180)) : polarSpeed(tws, a);
+  const twa = angleDiff(twd, brg), a = Math.abs(twa), { polar } = world.ship, best = polar.targets(tws);
+  const speed = a < best.up.twa ? best.up.vmg / Math.max(0.5, Math.cos((a * Math.PI) / 180)) : a > best.down.twa ? Math.abs(best.down.vmg) / Math.max(0.5, -Math.cos((a * Math.PI) / 180)) : polar.speed(tws, a);
   return { d, brg, twa, tack: a < best.up.twa, seconds: d / Math.max(0.3, speed * KN) };
 }
 const lasting = (s) => (s < 90 ? `${Math.round(s / 10) * 10} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')}`);

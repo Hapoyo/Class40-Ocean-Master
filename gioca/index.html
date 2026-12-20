@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Class40 Ocean Master</title>
-<meta name="claude:search" content="Simulatore di regata 3D su un Class40, in italiano. Si timona, si regolano randa, fiocco e gennaker, si prendono terzaroli e si travasa la zavorra in regate con avversari, partenza, boe e classifica. Funziona su telefono e computer. Barca bianca e arancio su mare blu.">
+<meta name="claude:search" content="Simulatore di regata 3D su un Class40 o un TP52, in italiano. Si timona, si regolano randa, fiocco e gennaker, si prendono terzaroli e si travasa la zavorra in regate con avversari, partenza, boe e classifica. Funziona su telefono e computer. Barca bianca e arancio su mare blu.">
 <meta name="theme-color" content="#0b1e2b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1e2b'/%3E%3Cpath d='M15 4v19H6z' fill='%23f2f3ee'/%3E%3Cpath d='M17 7l8 16h-8z' fill='%23f07a3a'/%3E%3Cpath d='M5 25h22l-3 4H8z' fill='%23f2f3ee'/%3E%3C/svg%3E">
-  <script type="module" crossorigin src="./assets/index-CbSlIjS6.js"></script>
+  <script type="module" crossorigin src="./assets/index-Cmy4rfvF.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-CZQflMWx.css">
 </head>
 <body data-view="boot">
@@ -17,7 +17,7 @@
 
 <main id="menu" class="menu" hidden>
   <form id="setup" class="card">
-    <header><h1>Class40 Ocean Master</h1><p>Scegli percorso e vento, poi molla gli ormeggi.</p></header>
+    <header><h1>Class40 Ocean Master</h1><p>Scegli barca, percorso e vento, poi molla gli ormeggi.</p></header>
     <fieldset id="modeBox"><legend>Regata</legend><div class="seg" id="mode"></div>
       <div id="online" hidden>
         <div id="doorway">
@@ -39,6 +39,7 @@
         <button type="button" class="btn" id="cancelJoin" hidden>Annulla</button>
       </div>
     </fieldset>
+    <fieldset id="boatBox"><legend>Barca</legend><div class="seg" id="boats"></div><p id="boatNote" class="note"></p></fieldset>
     <fieldset id="courseBox"><legend>Percorso</legend><div id="courses" class="choices"></div><p id="record" class="note"></p></fieldset>
     <fieldset id="windBox"><legend>Vento</legend>
       <div class="seg" id="source"><label><input type="radio" name="source" value="locale" checked><span>Scelto da me</span></label><label><input type="radio" name="source" value="reale"><span>Previsioni reali</span></label></div>
@@ -67,7 +68,7 @@
     <fieldset><legend>Luce</legend><div class="seg" id="daytimes"></div></fieldset>
     <fieldset><legend>Aiuti a bordo</legend>
       <label class="check"><input type="checkbox" id="setTrim"><span>Scotte automatiche<small>Vele sempre regolate, 2% di velocità in meno</small></span></label>
-      <label class="check"><input type="checkbox" id="setCrew"><span>Manovre automatiche<small>Terzaroli, vele di prua e zavorra fatti dall’equipaggio, 1% in meno</small></span></label>
+      <label class="check"><input type="checkbox" id="setCrew"><span>Manovre automatiche<small>Terzaroli, vele di prua e pesi a bordo fatti dall’equipaggio, 1% in meno</small></span></label>
     </fieldset>
     <div class="go"><button class="btn main" id="start">Salpa</button></div>
   </form>
@@ -95,12 +96,12 @@
   <p id="hint" role="status"></p>
 
   <section id="sails" class="panel">
-    <div class="sheet-head"><h2>Vele e zavorra</h2><button class="mini" id="closeSails">Chiudi</button></div>
+    <div class="sheet-head"><h2 id="sailsTitle">Vele</h2><button class="mini" id="closeSails">Chiudi</button></div>
     <div class="slider trim"><label for="main">Randa</label><div class="track"><input id="main" type="range" min="0" max="85" step="1"><i id="mainIdeal"></i></div><output id="mainOut"></output></div>
     <div class="slider trim"><label for="head" id="headLabel">Solent</label><div class="track"><input id="head" type="range" min="8" max="85" step="1"><i id="headIdeal"></i></div><output id="headOut"></output></div>
     <div class="row"><span>Terzaroli</span><div class="seg" id="reef"></div></div>
     <div class="row"><span>Prua</span><div class="seg" id="headsail"></div></div>
-    <div class="row"><span>Zavorra</span><div class="seg" id="ballast"></div></div>
+    <div class="row"><span id="ballastLabel">Zavorra</span><div class="seg" id="ballast"></div></div>
     <div class="slider" id="libero" hidden><label for="windNow">Vento</label><input id="windNow" type="range" min="6" max="38" step="1"><output id="windNowOut"></output></div>
     <div class="row aids"><label class="check"><input type="checkbox" id="trim"><span>Scotte auto</span></label><label class="check"><input type="checkbox" id="crew"><span>Manovre auto</span></label></div>
     <div id="wear" class="note"></div>
@@ -135,7 +136,7 @@
     <p>Il tempo di attesa prima del via lo scegli nel menu. La bandiera di classe apre la sequenza, poi sale la bandiera P, che scende all’ultimo minuto. In alto leggi quanto manca alla linea e in quanti secondi ci arrivi. Se al via sei già oltre la linea non devi rientrare: prendi 20 secondi di penalità, più 2 per ogni secondo di anticipo.</p>
     <p>Precedenze: le mure a sinistra danno strada alle mure a dritta, chi è sopravento a chi è sottovento, chi è dietro a chi è davanti. Chi vira o cambia rotta lascia agli altri il tempo di scostarsi. Alle boe l’interno ha diritto allo spazio se era ingaggiato a tre lunghezze. In un contatto chi ha torto prende 30 secondi.</p>
     <p>La tacca sui cursori di randa e fiocco segna la regolazione giusta per il vento apparente del momento. Se lasci troppo, la vela fileggia. Se cazzi troppo, la barca sbanda e rallenta.</p>
-    <p>Oltre i 25° di sbandamento il Class40 rallenta: riempi la zavorra sopravento o prendi una mano. Le chiazze scure sull’acqua sono raffiche in arrivo.</p>
+    <p>Oltre i 25° di sbandamento la barca rallenta: sposta il peso sopravento o prendi una mano. Sul Class40 il peso è la zavorra d’acqua, sul TP52 è l’equipaggio in falchetta. Le chiazze scure sull’acqua sono raffiche in arrivo.</p>
     <p>La targhetta con la luce dice sempre chi timona. Verde: governa il pilota. Arancio: governi tu. Toccala per scegliere il modo del pilota e correggere la rotta con −10, −1, +1 e +10. Se prendi la barra il pilota si fa da parte, e riprende appena la lasci.</p>
     <p>Prua tiene una rotta bussola, Vento tiene l’angolo al vento reale, Rotta sceglie da sola i bordi verso la prossima boa e costa l’1% di velocità.</p>
     <p>Tocca la carta piccola per aprirla. Trascina per spostarti, pizzica o usa la rotella per lo zoom, tocca per posare il punto e trascina il punto per metterlo dove vuoi. Da tastiera lo muovi con le frecce. Poi premi Naviga qui. Puoi aggiungere più tappe.</p>

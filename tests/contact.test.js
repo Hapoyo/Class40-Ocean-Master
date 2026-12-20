@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { Float, collideHulls, hullContact } from '../src/sim/bodies.js';
 import { Boat } from '../src/sim/boat.js';
 import { STEP, World } from '../src/sim/world.js';
-import { DeckWater, floorAt } from '../src/render/deckwater.js';
+import { DeckWater } from '../src/render/deckwater.js';
+import { LOOKS } from '../src/render/looks.js';
 import { estimate } from '../src/ui/chart.js';
 
 const world = (o = {}) => new World({ conditions: { tws: 12, twd: 0, gust: 15, shift: 3 }, courseId: 'bastone', rivals: 1, seed: 2, ...o });
@@ -69,7 +70,7 @@ test('l’avviso di raffica indovina quando il vento rinforza', () => {
 });
 
 test('l’acqua imbarcata scorre sottovento ed esce', () => {
-  const d = new DeckWater(null), sum = (f) => d.film.reduce((t, v, k) => t + (f(k % 20) ? v : 0), 0);
+  const d = new DeckWater(null, LOOKS.class40.deck), sum = (f) => d.film.reduce((t, v, k) => t + (f(k % 20) ? v : 0), 0);
   const root = { updateMatrixWorld() {}, matrixWorld: d.inverse.clone() }, sea = { heightAt: () => -2 }, boat = { heel: 20, pitch: 0, speed: 8 };
   d.wash(1);
   const start = sum(() => true);
@@ -79,6 +80,8 @@ test('l’acqua imbarcata scorre sottovento ed esce', () => {
   for (let i = 0; i < 60 * 25; i++) d.update(STEP, boat, root, sea, { x: 0, z: 0 }, false);
   assert.ok(sum(() => true) < start * 0.25, `${sum(() => true)} di ${start}`);
   assert.ok(Math.max(...d.wet) > 0.3);
+  const { floorAt } = LOOKS.class40.deck, tp = LOOKS.tp52.deck.floorAt;
+  assert.equal(tp(0, -4), 0.7); assert.equal(tp(2.4, 0), null); assert.ok(tp(0, 5) > 1.4);
   assert.equal(floorAt(0, -4), 0.6); assert.equal(floorAt(2.4, 0), null);
 });
 

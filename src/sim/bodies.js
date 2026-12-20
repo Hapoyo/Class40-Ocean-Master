@@ -3,24 +3,11 @@
  * Gli urti sono impulsi nel piano dell'acqua applicati nel punto di contatto, quindi una botta
  * a prua fa girare e una al centro sposta di lato.
  */
-import { KN, clamp, deg, headingVec, interp, rad } from '../core/math.js';
+import { class40 } from '../boats/class40.js';
+import { KN, clamp, deg, headingVec, rad } from '../core/math.js';
 
-/** Semilarghezza in coperta e quota del bordo, uguali a quelle del modello 3D (z positiva verso prua). */
-const HALF_BEAM = [[-6.095, 2.06], [-4.6, 2.17], [-2.5, 2.23], [-0.5, 2.235], [1.2, 2.17], [2.6, 2.0], [4.095, 1.56], [5.1, 1.0], [5.895, 0.222], [6.095, 0.05]];
-const SHEER = [[-6.095, 1.06], [-3, 1.12], [0, 1.21], [3, 1.33], [6.095, 1.45]];
-export const halfBeam = (z) => interp(HALF_BEAM, z);
-export const sheer = (z) => interp(SHEER, z);
-
-const STATIONS = [-6.095, -4, -2, 0, 2, 3.4, 4.6, 5.5, 6.095];
-/** Contorno dello scafo in assi barca [dritta, prua], in senso orario visto dall'alto. */
-const OUTLINE = [...[...STATIONS].reverse().map((z) => [halfBeam(z), z]), ...STATIONS.map((z) => [-halfBeam(z), z])];
-const REACH = 6.5;
-
-/** Contorno nel mondo: coppie [x, z]. */
-export function hullOutline(b) {
-  const [fx, fz] = headingVec(b.heading);
-  return OUTLINE.map(([s, f]) => [b.x + fx * f - fz * s, b.z + fz * f + fx * s]);
-}
+const shapeOf = (b) => (b.spec ?? class40).contour;
+export const hullOutline = (b) => shapeOf(b).place(b);
 
 /** Distanza con segno da un poligono convesso (negativa dentro) e normale uscente del lato più vicino. */
 function outside(poly, x, z) {
@@ -39,7 +26,7 @@ function outside(poly, x, z) {
 
 /** Contatto fra due scafi: punto, normale da a verso b e profondità; null se non si toccano. */
 export function hullContact(a, b) {
-  if (Math.hypot(a.x - b.x, a.z - b.z) > 2 * REACH) return null;
+  if (Math.hypot(a.x - b.x, a.z - b.z) > shapeOf(a).reach + shapeOf(b).reach) return null;
   const pa = hullOutline(a), pb = hullOutline(b);
   // Asse di minima compenetrazione fra i lati dei due contorni.
   let best = null;
@@ -62,13 +49,13 @@ const INERTIA = 0.085; // frazione di m·L² per l'imbardata, acqua trascinata c
 
 /** Vista di una barca come corpo rigido: velocità in m/s nel mondo, rotazione in rad/s oraria. */
 function hullBody(b) {
-  const m = 5200, [vx, vz] = headingVec(b.heading + b.leeway), v = b.speed * KN;
+  const { push: m, length } = shapeOf(b), [vx, vz] = headingVec(b.heading + b.leeway), v = b.speed * KN;
   return {
-    x: b.x, z: b.z, im: 1 / m, ii: 1 / (m * 12.19 ** 2 * INERTIA), vx: vx * v + b.pushX, vz: vz * v + b.pushZ, w: rad(b.yawRate),
+    x: b.x, z: b.z, im: 1 / m, ii: 1 / (m * length ** 2 * INERTIA), vx: vx * v + b.pushX, vz: vz * v + b.pushZ, w: rad(b.yawRate),
     apply(jx, jz, spin) {
       const [fx, fz] = headingVec(b.heading), along = (jx * fx + jz * fz) / m, sx = jx / m - fx * along, sz = jz / m - fz * along;
       b.speed = Math.max(0, b.speed + along / KN); b.pushX += sx; b.pushZ += sz;
-      b.yawRate = clamp(b.yawRate + deg(spin / (m * 12.19 ** 2 * INERTIA)), -35, 35);
+      b.yawRate = clamp(b.yawRate + deg(spin / (m * length ** 2 * INERTIA)), -35, 35);
       b.heelRate += clamp(-(sx * -fz + sz * fx) * 0.35, -0.6, 0.6); // la botta arriva sotto il baricentro: lo scafo rolla
     },
     move(dx, dz) { b.x += dx; b.z += dz; },
@@ -133,7 +120,7 @@ export class Float {
   }
   /** Urto con uno scafo. Ritorna { impulse, x, z } oppure null. */
   collide(boat) {
-    if (Math.hypot(boat.x - this.x, boat.z - this.z) > REACH + this.radius) return null;
+    if (Math.hypot(boat.x - this.x, boat.z - this.z) > shapeOf(boat).reach + this.radius) return null;
     const near = outside(hullOutline(boat), this.x, this.z);
     if (near.d > this.radius) return null;
     const hit = { x: this.x - near.nx * Math.min(this.radius, Math.max(near.d, 0)), z: this.z - near.nz * Math.min(this.radius, Math.max(near.d, 0)), nx: near.nx, nz: near.nz, depth: this.radius - near.d };

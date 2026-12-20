@@ -2,7 +2,6 @@
 import { KN, angleDiff, bearing, clamp, distance, headingVec, interp, wrap360 } from '../core/math.js';
 import { Navigator, steerTo } from '../sim/nav.js';
 import { Crew, autoTrim } from '../sim/sails.js';
-import { vmgTargets } from '../sim/polars.js';
 import { lookAhead } from './planner.js';
 import { alongLine, lineSide, roundingPoint } from './course.js';
 
@@ -87,9 +86,9 @@ export class Skipper {
   #preStart(dt, entry, race, env) {
     const { boat } = entry, { course } = race, { up: axis, half } = course.line;
     this.luff = false;
-    const best = vmgTargets(env.tws).up, climb = Math.max(0.6, best.vmg * KN * interp([[8, 0.9], [18, 0.86], [30, 0.72]], env.tws)), slope = Math.tan((best.twa * Math.PI) / 180);
+    const { spec } = boat, best = spec.polar.targets(env.tws).up, climb = Math.max(0.6, best.vmg * KN * interp([[8, 0.9], [18, 0.86], [30, 0.72]], env.tws)), slope = Math.tan((best.twa * Math.PI) / 180);
     const remaining = -race.clock + this.startDelay, below = -lineSide(course, boat.x, boat.z), across = alongLine(course, boat.x, boat.z);
-    const seat = (half - 12) * this.slot, depth = climb * LAUNCH + 8, gate = { across: seat + depth * slope, below: depth };
+    const seat = (half - spec.length) * this.slot, depth = climb * LAUNCH + 8, gate = { across: seat + depth * slope, below: depth };
     const range = Math.hypot(across - gate.across, below - gate.below), pace = Math.max(2.2, best.speed * KN * 0.8);
     if (this.phase === 'attesa' && remaining < LAUNCH + 60 + range / pace) { this.phase = 'ritorno'; this.nav.reset(); }
     if (this.phase === 'ritorno' && (range < 22 || remaining < LAUNCH || (below < gate.below && Math.abs(across - seat - below * slope) < 14) || (below - 6) / climb + 4 > remaining)) {
@@ -97,7 +96,7 @@ export class Skipper {
       this.phase = 'lancio';
     }
     if (this.phase === 'lancio') {
-      const reach = (across - below * slope) / (half - 12);
+      const reach = (across - below * slope) / (half - spec.length);
       if ((this.slot - reach) * half > 6) this.slot = clamp(reach + 4 / half, -0.85, 0.95); // sottovento al posto: stringere fermerebbe la barca
       else if ((reach - this.slot) * half > 25) this.slot = clamp(reach, -0.85, 0.95);
     }

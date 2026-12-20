@@ -1,5 +1,6 @@
 /** Mondo simulato a passo fisso: vento, mare, barche e regata. Nessuna dipendenza dal browser. */
 import { KN, headingVec, wrap360 } from '../core/math.js';
+import { BOATS } from '../boats/index.js';
 import { Race } from '../race/race.js';
 import { Skipper, planningTwa } from '../race/skipper.js';
 import { Pilot, smoothWind, steerTo } from './nav.js';
@@ -13,14 +14,15 @@ export const AID_COST = { trim: 0.02, crew: 0.01, route: 0.01 };
 
 export class World {
   /** conditions: { tws, twd, gust, shift, hs, tp, waveFrom, swell: { hs, tp, from }, currentSpeed, currentDir } */
-  constructor({ conditions, courseId, level, rivals, seed = 11, crew, me, countdown }) {
+  constructor({ conditions, courseId, level, rivals, seed = 11, crew, me, countdown, boat = 'class40' }) {
+    this.ship = BOATS[boat] ?? BOATS.class40; // tutte le barche in acqua sono della stessa classe
     this.conditions = { ...conditions };
     const c = this.conditions;
     this.wind = new WindField({ ...c, seed });
     this.current = { speed: c.currentSpeed ?? 0, dir: c.currentDir ?? 0 };
     this.sea = new Sea({ ...this.#seaState(), seed });
     this.base = seaFromWind(c.tws);
-    this.race = new Race({ courseId, twd: c.twd, tws: c.tws, level, rivals, seed, current: this.current, crew, me, countdown });
+    this.race = new Race({ courseId, twd: c.twd, tws: c.tws, level, rivals, seed, current: this.current, crew, me, countdown, ship: this.ship });
     this.pilot = new Pilot();
     this.assist = { trim: true, crew: false };
     this.helm = 0;

@@ -18,13 +18,13 @@ export function dress(material, water = null) {
   const wet = !!water, flying = material.name === 'accent';
   const grain = material.name === 'nonskid', thin = material.name === 'wire', cloth = material.name === 'suit' || material.name === 'matte', weave = material.name === 'carbon';
   if (thin) { material.transparent = true; material.depthWrite = false; }
-  const air = material.userData.air = { uAir: { value: new THREE.Vector3() } }; // angolo dell'apparente, forza, tempo
+  const air = material.userData.air = { uAir: { value: new THREE.Vector3() }, uVane: { value: new THREE.Vector3(18.9, 1.30, -5.83) } }; // angolo dell'apparente, forza, tempo
   return patch(material, `boat-${grain}-${thin}-${cloth}-${weave}-${wet}-${flying}-${material.name === 'hull'}`, (shader) => {
     shader.uniforms.uPixelSize = pixelSize;
     if (flying) Object.assign(shader.uniforms, air);
     if (wet) { Object.assign(shader.uniforms, water); wetten(shader, material.name === 'hull'); }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vLocal;\n${flying ? 'uniform vec3 uAir;' : ''}${thin ? 'uniform float uPixelSize; varying float vThin;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vLocal;\n${flying ? 'uniform vec3 uAir, uVane;' : ''}${thin ? 'uniform float uPixelSize; varying float vThin;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLocal = position;\n${flying ? FLYING : ''}${thin ? `
         // Un cavo lontano non scende mai sotto un pixel: si allarga e diventa trasparente, senza spezzarsi in trattini.
         float away = length((modelViewMatrix * vec4(position, 1.0)).xyz), need = away * uPixelSize * 0.62;
@@ -47,12 +47,12 @@ export function dress(material, water = null) {
 
 /** Segnavento in testa d'albero e bandierina dell'asta: si dispongono nel vento apparente e sventolano. */
 const FLYING = /* glsl */ `
-  if (position.y > 18.9) {
-    float c = cos(uAir.x), s = sin(uAir.x); vec2 q = vec2(position.x, position.z - 1.30);
-    transformed.xz = vec2(q.x * c + q.y * s, -q.x * s + q.y * c) + vec2(0.0, 1.30);
-  } else if (position.y > 2.4 && position.z < -5.82) {
-    float d = -5.83 - position.z, a = uAir.x + 3.14159, k = clamp(uAir.y * 0.09, 0.0, 1.0);
-    transformed.xz = vec2(position.x, -5.83) + vec2(sin(a), cos(a)) * d * mix(0.5, 1.0, k);
+  if (position.y > uVane.x) {
+    float c = cos(uAir.x), s = sin(uAir.x); vec2 q = vec2(position.x, position.z - uVane.y);
+    transformed.xz = vec2(q.x * c + q.y * s, -q.x * s + q.y * c) + vec2(0.0, uVane.y);
+  } else if (position.y > 2.4 && position.z < uVane.z + 0.01) {
+    float d = uVane.z - position.z, a = uAir.x + 3.14159, k = clamp(uAir.y * 0.09, 0.0, 1.0);
+    transformed.xz = vec2(position.x, uVane.z) + vec2(sin(a), cos(a)) * d * mix(0.5, 1.0, k);
     transformed.xz += vec2(cos(a), -sin(a)) * sin(d * 16.0 - uAir.z * (6.0 + uAir.y * 0.9)) * d * 0.28;
     transformed.y -= d * (1.0 - k) * 0.8;
   }`;
@@ -62,15 +62,15 @@ function wetten(shader, hull) {
   shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vUpward;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUpward = normal;');
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
-      varying vec3 vUpward; uniform sampler2D uDeck, uSides, uDeckDetail; uniform float uDeckTime; uniform vec2 uDeckRun;
+      varying vec3 vUpward; uniform sampler2D uDeck, uSides, uDeckDetail; uniform float uDeckTime; uniform vec2 uDeckRun, uDeckSize;
       float seaFilm = 0.0, seaWet = 0.0, seaFoam = 0.0; vec2 seaRipple = vec2(0.0);`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       {
-        vec4 w = texture2D(uDeck, vec2((vLocal.x + 2.3) / 4.6, (vLocal.z + 6.1) / 12.2));
+        vec4 w = texture2D(uDeck, vLocal.xz / (2.0 * uDeckSize) + 0.5);
         float up = smoothstep(0.15, 0.65, vUpward.y) * (1.0 - smoothstep(2.0, 2.3, vLocal.y));
         seaFilm = w.r * w.r * up; seaWet = w.g * mix(0.55, 1.0, up);
         ${hull ? `
-        float edge = texture2D(uSides, vec2((vLocal.z + 6.1) / 12.2, vLocal.x > 0.0 ? 0.25 : 0.75)).r * 2.5 - 0.5;
+        float edge = texture2D(uSides, vec2(vLocal.z / (2.0 * uDeckSize.y) + 0.5, vLocal.x > 0.0 ? 0.25 : 0.75)).r * 2.5 - 0.5;
         edge += (texture2D(uDeckDetail, vLocal.zy * vec2(0.9, 0.12)).b - 0.5) * 0.5;
         seaWet = max(seaWet, 1.0 - smoothstep(edge - 0.10, edge + 0.05, vLocal.y));` : ''}
         vec2 run = vLocal.xz - uDeckRun * uDeckTime * 2.6 + vec2(0.0, uDeckTime * 0.5);

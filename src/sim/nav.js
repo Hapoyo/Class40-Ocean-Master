@@ -1,6 +1,5 @@
 /** Navigazione: rotta migliore verso un punto, virate, strambate e pilota automatico. */
 import { KN, angleDiff, bearing, clamp, deg, distance, rad, wrap360 } from '../core/math.js';
-import { polarSpeed, vmgTargets } from './polars.js';
 
 /** Vento smorzato per le decisioni: filtra le pulsazioni di pochi secondi, non le raffiche vere. */
 export function smoothWind(state, air, dt, tau = 6) {
@@ -41,7 +40,7 @@ export class Navigator {
     const brg = bearing(boat.x, boat.z, target.x, target.z);
     const range = distance(boat.x, boat.z, target.x, target.z);
     const rel = angleDiff(twd, brg); // TWA che si avrebbe puntando dritti
-    const best = vmgTargets(tws);
+    const { polar } = boat.spec, best = polar.targets(tws);
     const lee = Math.min(5, Math.abs(boat.leeway));
     const upLimit = best.up.twa + lee, downLimit = best.down.twa;
 
@@ -62,7 +61,7 @@ export class Navigator {
       vmg = mode === 'up' ? best.up.vmg : best.down.vmg;
     } else {
       this.tack = Math.sign(rel) || 1;
-      const speed = polarSpeed(tws, rel);
+      const speed = polar.speed(tws, rel);
       heading = wrap360(brg + crab(brg, speed, boat.leeway, current));
       vmg = speed;
     }
@@ -83,8 +82,8 @@ export class Navigator {
 }
 
 /** Rotte di layline su cui si raggiunge l'obiettivo: rilevamenti DAL segno verso fuori. */
-export function laylines(twd, tws, mode) {
-  const best = vmgTargets(tws);
+export function laylines(twd, tws, mode, polar) {
+  const best = polar.targets(tws);
   const a = mode === 'up' ? best.up.twa : best.down.twa;
   return [wrap360(twd - a + 180), wrap360(twd + a + 180)];
 }
@@ -108,7 +107,7 @@ export class Pilot {
   }
   /** Passa sull'altro bordo allo stesso angolo: vira di bolina, stramba di poppa. */
   turn(boat) {
-    const twa = boat.steady?.twa ?? boat.twa, up = Math.abs(twa) < 90, best = vmgTargets(boat.steady?.tws ?? boat.tws);
+    const twa = boat.steady?.twa ?? boat.twa, up = Math.abs(twa) < 90, best = boat.spec.polar.targets(boat.steady?.tws ?? boat.tws);
     const angle = up ? Math.max(Math.abs(twa), best.up.twa) : Math.min(Math.abs(twa), best.down.twa);
     this.manoeuvre = { type: up ? 'tack' : 'gybe', twa: -Math.sign(twa || 1) * Math.round(angle), time: 0, asked: true };
     return this.manoeuvre.type;

@@ -4,6 +4,7 @@ import { clamp, lerp, smoothstep } from '../core/math.js';
 import { whitecapFraction } from '../sim/sea.js';
 import { GUST_TILE } from '../sim/wind.js';
 import { SKY_GLSL, WAVES_GLSL, waveUniforms } from './glsl.js';
+import { LOOKS } from './looks.js';
 import { origin } from './space.js';
 
 export const MAX_HULLS = 6;
@@ -58,6 +59,7 @@ uniform vec3 uFoam; // soglia di frangimento, morbidezza, strisce
 uniform vec3 uSkyLight;
 uniform float uTime, uWind, uGustSpread, uPuff, uPixel, uVariance, uHaze, uHasShadow, uHasMirror;
 uniform mat4 uBoats[${MAX_HULLS}]; // dal mondo agli assi di ogni barca
+uniform vec4 uLines[4];              // forma dello scafo: vedi LOOKS.lines
 uniform int uHulls;                // quante sono abbastanza vicine da contare
 uniform float uReach;              // distanza della più lontana fra queste
 varying vec3 vPos; varying vec2 vBase;
@@ -67,12 +69,12 @@ bool insideHull(vec3 p) {
   for (int i = 0; i < ${MAX_HULLS}; i++) {
     if (i >= uHulls) break;
     vec3 q = (uBoats[i] * vec4(p, 1.0)).xyz;
-    if (dot(q, q) > 42.0 || q.z < -6.07 || q.z > 5.9) continue;
-    float fore = max(q.z, 0.0) / 6.1, aft = max(-q.z, 0.0) / 6.1;
-    float beam = 2.235 * (1.0 - 0.075 * aft * aft) * sqrt(max(0.0, 1.0 - pow(fore, 2.7)));
-    float keel = -0.41 + 0.51 * aft * aft + 1.05 * pow(fore, 2.6);
-    float w = beam * pow(clamp((q.y - keel) / 0.48, 0.0, 1.0), 0.40) - 0.07;
-    if (abs(q.x) < w && q.y < 1.215 + 0.037 * q.z + 0.03) return true; // oltre la falchetta l'acqua sale in coperta
+    if (q.z < uLines[3].z || q.z > uLines[3].w || abs(q.x) > uLines[0].y) continue;
+    float fore = max(q.z, 0.0) / uLines[0].x, aft = max(-q.z, 0.0) / uLines[0].x;
+    float beam = uLines[0].y * (1.0 - uLines[0].z * aft * aft) * pow(max(0.0, 1.0 - pow(fore, uLines[0].w)), uLines[1].x);
+    float keel = uLines[1].y + uLines[1].z * aft * aft + uLines[1].w * pow(fore, uLines[2].x);
+    float w = beam * pow(clamp((q.y - keel) / uLines[2].y, 0.0, 1.0), uLines[2].z) - uLines[2].w;
+    if (abs(q.x) < w && q.y < uLines[3].x + uLines[3].y * q.z) return true; // oltre la falchetta l'acqua sale in coperta
   }
   return false;
 }
@@ -301,7 +303,7 @@ export class Ocean {
       uTime: { value: 0 }, uWind: { value: 10 }, uGustSpread: { value: 3 }, uPuff: { value: 0 }, uPixel: { value: 0.001 }, uVariance: { value: 0.01 }, uHaze: { value: 1e-4 },
       uCenter: { value: new THREE.Vector2() }, uGrowth: { value: GROWTH.media },
       uShadow: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uHasShadow: { value: 0 },
-      uHulls: { value: 0 }, uReach: { value: 0 },
+      uLines: { value: LOOKS.class40.lines.map((l) => new THREE.Vector4(...l)) }, uHulls: { value: 0 }, uReach: { value: 0 },
       uBoats: { value: Array.from({ length: MAX_HULLS }, () => FAR_AWAY.clone()) },
       uMirror: { value: null }, uMirrorMatrix: { value: new THREE.Matrix4() }, uHasMirror: { value: 0 },
     };
@@ -323,6 +325,8 @@ export class Ocean {
     this.material.needsUpdate = true;
   }
   /** `focus` è il punto più dettagliato della griglia, in coordinate di scena. */
+  /** Tutte le barche in acqua sono della stessa classe: una sola forma da scavare. */
+  setHull(look) { look.lines.forEach((l, i) => this.uniforms.uLines.value[i].set(...l)); }
   update(world, focus, windVec, camera, height, yachts) {
     const u = this.uniforms, { sea, wind } = world;
     u.uCenter.value.set(focus.x, focus.z);

@@ -5,19 +5,10 @@
  * positivo verso sinistra; scarroccio negativo verso sinistra. Si scarroccia sempre sottovento.
  */
 import { KN, angleDiff, approach, clamp, deg, headingVec, interp, lerp, rad, smoothstep, wrap360 } from '../core/math.js';
-import { MASS, Seakeeping, addedResistance, gz, resistance } from './hull.js';
-import { NO_GO, polarSpeed } from './polars.js';
-import { HEADSAILS, heelingMoment, sailPower } from './sails.js';
+import { class40 } from '../boats/class40.js';
+import { Seakeeping, addedResistance } from './hull.js';
 
 const G = 9.81, RHO = 1025;
-export const BALLAST_MAX = 750; // litri per lato
-const BALLAST_ARM = 1.75;       // m
-const ROLL_INERTIA = 40000;     // con alberatura e acqua trascinata, kg·m²
-const ROLL_DAMPING = 26000;     // solo carena e appendici: le vele smorzano da sole
-const SAIL_HEIGHT = 9;          // quota del centro velico, m
-const REEF_TIME = 9;            // s per mano di terzaroli
-const HEADSAIL_TIME = 8;        // s per cambiare vela di prua
-const BALLAST_TIME = 18;        // s per travasare un lato completo
 const NO_WAY = 42;              // dentro questo angolo la barca ferma abbatte da sola
 
 export class Boat {
@@ -32,10 +23,11 @@ export class Boat {
       tws: 0, twd: 0, twa: 0, aws: 0, awa: 0, sog: 0, cog: 0, vt: 0, polar: 0, power: 0,
       mainEff: 0, headEff: 0, idealMain: 0, idealHead: 0, distanceSailed: 0,
       steady: null, // strumenti smorzati
+      spec: class40, // scheda della barca: polare, scafo, vele
     }, init);
     this.cog = this.heading;
     this.events = [];
-    this.sea = new Seakeeping(!init.light);
+    this.sea = new Seakeeping(this.spec.hull, !init.light);
   }
   // Valori smorzati come sugli strumenti di bordo: li usano strumenti, tailer e pilota.
   get awaSteady() { return this.steady?.awa ?? this.awa; }
@@ -44,10 +36,10 @@ export class Boat {
   emit(type, data = {}) { this.events.push({ type, ...data }); }
   drainEvents() { return this.events.splice(0); }
 
-  setReef(n) { this.reefTarget = clamp(Math.round(n), 0, 3); }
+  setReef(n) { this.reefTarget = clamp(Math.round(n), 0, this.spec.sails.reefs); }
   /** Ritorna false se la vela richiesta non è disponibile. */
   setHeadsail(name) {
-    if (!HEADSAILS[name] || this.lost[name]) return false;
+    if (!this.spec.sails.heads[name] || this.lost[name]) return false;
     this.headsailTarget = name;
     return true;
   }
@@ -56,24 +48,25 @@ export class Boat {
   get manoeuvring() { return this.reefTimer > 0 || this.headTimer > 0; }
 
   #updateSailPlan(dt) {
+    const { handling, sails: { heads }, trimWeight } = this.spec;
     if (this.reefTimer > 0) {
       this.reefTimer -= dt;
       if (this.reefTimer <= 0) { this.reef += Math.sign(this.reefTarget - this.reef); this.emit('reef', { reef: this.reef }); }
-    } else if (this.reef !== this.reefTarget) this.reefTimer = REEF_TIME;
+    } else if (this.reef !== this.reefTarget) this.reefTimer = handling.reefTime;
 
     if (this.headTimer > 0) {
-      const before = this.headTimer, h = HEADSAIL_TIME / 2;
+      const before = this.headTimer, h = handling.headsailTime / 2;
       this.headTimer -= dt;
       // A metà manovra la vecchia vela è ammainata e si issa la nuova.
       if (before > h && this.headTimer <= h) {
         this.headsail = this.headsailTarget;
-        this.headSheet = clamp(this.headSheet, HEADSAILS[this.headsail].min, HEADSAILS[this.headsail].max);
+        this.headSheet = clamp(this.headSheet, heads[this.headsail].min, heads[this.headsail].max);
         this.emit('headsail', { headsail: this.headsail });
       }
       this.headAvailable = clamp(Math.abs(this.headTimer - h) / h, 0, 1);
       if (this.headTimer <= 0) { this.headTimer = 0; this.headAvailable = 1; }
-    } else if (this.headsail !== this.headsailTarget) this.headTimer = HEADSAIL_TIME;
-    this.ballast = approach(this.ballast, this.ballastTarget, dt / BALLAST_TIME);
+    } else if (this.headsail !== this.headsailTarget) this.headTimer = handling.headsailTime;
+    this.ballast = approach(this.ballast, this.ballastTarget, dt / trimWeight.time);
   }
 
   /** env: { tws, twd, currentSpeed, currentDir, sea, base }: `base` è il mare tipico di quel vento. */
@@ -96,8 +89,8 @@ export class Boat {
 
     const [bx, bz] = headingVec(this.heading + this.leeway), [fx, fz] = headingVec(this.heading);
     // Rollio e beccheggio spostano le vele nell'aria: il vento apparente pulsa e il rollio si smorza.
-    const rollWind = (this.heelRate * SAIL_HEIGHT * Math.cos(rad(this.heel))) / KN;
-    const pitchWind = sea ? (this.sea.pitchRate * SAIL_HEIGHT) / KN : 0;
+    const rollWind = (this.heelRate * this.spec.handling.sailHeight * Math.cos(rad(this.heel))) / KN;
+    const pitchWind = sea ? (this.sea.pitchRate * this.spec.handling.sailHeight) / KN : 0;
     const ax = rx - bx * this.speed - fz * rollWind + fx * pitchWind, az = rz - bz * this.speed + fx * rollWind + fz * pitchWind;
     this.aws = Math.hypot(ax, az);
     this.awa = this.aws > 0.05 ? angleDiff(deg(Math.atan2(-ax, az)), this.heading) : this.twa;
@@ -105,14 +98,14 @@ export class Boat {
 
     const plan = { reef: this.reef, headsail: this.headsail, mainSheet: this.mainSheet, headSheet: this.headSheet,
       headAvailable: this.headAvailable, awa: this.awa };
-    const mass = MASS + Math.abs(this.ballast) * BALLAST_MAX;
+    const { hull, trimWeight } = this.spec, mass = hull.mass + (trimWeight.adds ? Math.abs(this.ballast) * trimWeight.max : 0);
     const hm = this.#roll(dt, plan, mass, Math.sign(this.awa) || side);
     const heelAbs = Math.abs(this.heel);
     this.#surge(dt, { plan, mass, twsWater, rx, rz, heelAbs, sea, base });
     this.#yaw(dt, side, heelAbs, sea);
 
     // Scarroccio sottovento, inversamente proporzionale al quadrato della velocità.
-    const leewayTarget = -side * clamp((2.3 * Math.abs(hm)) / 1000 / Math.max(this.speed, 2.6) ** 2, 0, 12) * smoothstep(0.2, 1.5, this.speed);
+    const leewayTarget = -side * clamp(((this.spec.handling.leeway ?? 2.3) * Math.abs(hm)) / 1000 / Math.max(this.speed, 2.6) ** 2, 0, 12) * smoothstep(0.2, 1.5, this.speed);
     this.leeway += (leewayTarget - this.leeway) * Math.min(1, dt * 1.5);
 
     const [vx, vz] = headingVec(this.heading + this.leeway);
@@ -130,11 +123,11 @@ export class Boat {
 
   /** Equilibrio dinamico fra momento delle vele, forma di carena e zavorra, rispetto alla superficie inclinata dell'onda. */
   #roll(dt, plan, mass, side) {
-    const phi = rad(this.heel);
-    const hm = heelingMoment({ ...plan, aws: this.aws }) * Math.cos(phi) ** 2 * side * (1 - this.damage * 0.4);
-    const water = this.ballast * BALLAST_MAX * G * BALLAST_ARM * Math.cos(phi);
-    const rm = mass * G * gz(this.heel - deg(this.sea.across) * 0.75);
-    this.heelRate += ((hm - water - rm - this.heelRate * ROLL_DAMPING) / ROLL_INERTIA) * dt;
+    const phi = rad(this.heel), { hull, sails, trimWeight } = this.spec;
+    const hm = sails.heeling({ ...plan, aws: this.aws }) * Math.cos(phi) ** 2 * side * (1 - this.damage * 0.4);
+    const water = this.ballast * trimWeight.max * G * trimWeight.arm * Math.cos(phi);
+    const rm = mass * G * hull.righting(this.heel - deg(this.sea.across) * 0.75);
+    this.heelRate += ((hm - water - rm - this.heelRate * hull.rollDamping) / hull.rollInertia) * dt;
     this.heel = clamp(this.heel + deg(this.heelRate) * dt, -85, 85);
     return hm;
   }
@@ -144,8 +137,9 @@ export class Boat {
    * velocità certificata dalla polare. Da lì tutto il resto è bilancio di forze.
    */
   #surge(dt, { plan, mass, twsWater, rx, rz, heelAbs, sea, base }) {
-    this.polar = polarSpeed(twsWater, this.twa);
-    const power = sailPower({ ...plan, tws: twsWater });
+    const { polar, hull, sails } = this.spec;
+    this.polar = polar.speed(twsWater, this.twa);
+    const power = sails.power({ ...plan, tws: twsWater });
     Object.assign(this, { power: power.factor, mainEff: power.mainEff, headEff: power.headEff, idealMain: power.ideal.main, idealHead: power.ideal.head });
     const twa = Math.abs(this.twa), target = this.polar * this.skill;
     // Alle andature portanti la spinta segue il quadrato dell'apparente: cala se la barca corre più della polare.
@@ -153,13 +147,13 @@ export class Boat {
     const awsTarget = Math.hypot(rx - fx * target, rz - fz * target);
     const follow = clamp((this.aws / Math.max(1, awsTarget)) ** 2, 0.2, 3.2);
     const heelFactor = interp([[0, 1], [22, 1], [28, 0.9], [35, 0.68], [45, 0.36], [60, 0.12]], heelAbs);
-    let drive = resistance(target, mass) * power.factor * heelFactor * lerp(1, follow, smoothstep(65, 125, twa))
+    let drive = hull.resistance(target, mass) * power.factor * heelFactor * lerp(1, follow, smoothstep(65, 125, twa))
       * (this.reefTimer > 0 ? 0.82 : 1) * (1 - this.damage * 0.5);
     this.vt = target * power.factor * heelFactor;
     // Prua al vento: vele che sbattono e alberatura frenano.
-    drive -= 0.5 * 1.225 * (this.aws * KN) ** 2 * 6 * (1 - smoothstep(NO_GO - 3, 38, twa)) * Math.min(1, this.speed);
+    drive -= 0.5 * 1.225 * (this.aws * KN) ** 2 * 6 * (1 - smoothstep(polar.noGo - 3, 38, twa)) * Math.min(1, this.speed);
 
-    let drag = resistance(this.speed - this.sea.orbital, mass);
+    let drag = hull.resistance(this.speed - this.sea.orbital, mass);
     drag += 0.5 * RHO * 0.9 * (this.speed * KN) ** 2 * 0.07 * this.rudder ** 2;
     if (sea && base) {
       const head = (from) => Math.max(0, Math.cos(rad(angleDiff(this.heading, from))));
@@ -177,7 +171,7 @@ export class Boat {
   #yaw(dt, side, heelAbs, sea) {
     this.rudder = approach(this.rudder, clamp(this.rudderCmd, -1, 1), dt * 2.6);
     const grip = interp([[0, 1], [27, 1], [38, 0.6], [50, 0.2]], heelAbs);
-    let target = this.rudder * Math.min(13, 1.2 + this.speed * 1.45) * grip;
+    let target = this.rudder * Math.min(this.spec.handling.turnMax, 1.2 + this.speed * this.spec.handling.turn) * grip;
     target += side * Math.max(0, heelAbs - 18) * 0.17 * clamp(this.speed / 8, 0, 1.4); // orziera
     if (sea) target -= clamp(deg(this.sea.twist) * 0.16, -4, 4);                        // l'onda al giardinetto fa straorzare
     if (Math.abs(this.twa) < NO_WAY && this.speed < 1.6) target -= side * 2.6;          // abbatte quando è ferma nel vento
@@ -212,7 +206,7 @@ export class Boat {
   }
 
   #wear(dt, heelAbs) {
-    const head = HEADSAILS[this.headsail];
+    const head = this.spec.sails.heads[this.headsail];
     if (head.flying && this.headAvailable > 0.5) {
       const overload = Math.max(0, this.aws - head.burst) / 8 + (Math.abs(this.awa) < 45 && this.headsail === 'gennaker' ? Math.max(0, this.aws - 14) / 14 : 0);
       this.kiteStress = clamp(this.kiteStress + (overload > 0 ? overload * 0.06 : -0.02) * dt, 0, 1);
@@ -220,7 +214,7 @@ export class Boat {
         this.emit('sailLost', { headsail: this.headsail });
         this.lost[this.headsail] = true; this.kiteStress = 0;
         this.headsail = this.headsailTarget = 'solent';
-        this.headTimer = HEADSAIL_TIME / 2;
+        this.headTimer = this.spec.handling.headsailTime / 2;
       }
     } else this.kiteStress = 0;
     if (heelAbs > 42) {

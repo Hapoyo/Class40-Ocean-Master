@@ -5,18 +5,8 @@
  */
 import * as THREE from 'three';
 import { clamp, lerp, rad, rng, smoothInterp } from '../core/math.js';
-import { HEADSAILS } from '../sim/sails.js';
 import { canvas } from './materials.js';
 import { Rope } from './ropes.js';
-
-const MAIN = { tack: [0, 2.55, 0.42], luff: 16.0, chord: [[0, 5.45], [0.25, 5.2], [0.5, 4.5], [0.75, 3.45], [0.92, 2.55], [1, 1.9]], twist: 13, depth: 0.105 };
-export const REEF_CUT = [0, 0.17, 0.34, 0.52];
-const HEAD = {
-  solent: { tack: [0, 1.66, 5.5], head: [0, 17.1, 0.78], chord: [[0, 5.0], [0.3, 3.75], [0.7, 1.75], [1, 0.3]], twist: 12, depth: 0.12, bow: 0 },
-  trinchetta: { tack: [0, 1.62, 4.75], head: [0, 13.6, 0.8], chord: [[0, 3.75], [0.5, 2.05], [1, 0.2]], twist: 10, depth: 0.1, bow: 0 },
-  code0: { tack: [0, 1.75, 7.9], head: [0, 18.0, 0.9], chord: [[0, 7.9], [0.3, 6.5], [0.65, 3.7], [0.9, 1.3], [1, 0.25]], twist: 13, depth: 0.135, bow: 0.12 },
-  gennaker: { tack: [0, 1.75, 7.9], head: [0, 18.2, 0.9], chord: [[0, 8.4], [0.25, 9.0], [0.55, 7.9], [0.8, 4.9], [0.94, 2.2], [1, 0.4]], twist: 20, depth: 0.235, bow: 1.1 },
-};
 
 /** Stecche della randa, come frazione dell'altezza. */
 const BATTENS = [0.10, 0.27, 0.44, 0.61, 0.77, 0.90];
@@ -33,7 +23,7 @@ function commonTexture(options) {
  * Disegno della vela: ferzi, fibre che seguono i carichi, rinforzi, stecche, strisce per leggere la forma.
  * `relief` produce la mappa in scala di grigi del rilievo invece del colore.
  */
-function sailTexture({ color, text, accent, reefs, battens, radial, mirror, relief, width = 1024 }) {
+function sailTexture({ color, text, ink, accent, reefs, battens, radial, mirror, relief, width = 1024 }) {
   const sheet = document.createElement('canvas');
   const W = 512, H = 1024, k = width / 512;
   sheet.width = width; sheet.height = width * 2;
@@ -103,7 +93,7 @@ function sailTexture({ color, text, accent, reefs, battens, radial, mirror, reli
     if (!relief) { line([[W - 2, 0], [W - 2, H]], 4, 'rgba(60,70,76,.35)'); line([[2, 0], [2, H]], 5, 'rgba(60,70,76,.45)'); line([[0, H - 2], [W, H - 2]], 4, 'rgba(60,70,76,.3)'); }
   }
   if (reefs) {
-    for (const r of REEF_CUT.slice(1)) {
+    for (const r of reefs.slice(1)) {
       line(sag(r, 0), relief ? 6 : 5, relief ? 'rgba(255,255,255,.2)' : 'rgba(96,104,108,.28)');
       for (const x0 of [10, W - 10]) { g.beginPath(); g.arc(x0, y(r), 7, 0, 7); g.fillStyle = relief ? '#c0c0c0' : '#3a4248'; g.fill(); if (!relief) { g.beginPath(); g.arc(x0, y(r), 3.6, 0, 7); g.fillStyle = '#c8cdd0'; g.fill(); } }
       for (let i = 1; i < 6; i++) { g.beginPath(); g.arc((W * i) / 6, y(r), 2.4, 0, 7); g.fillStyle = relief ? '#b0b0b0' : 'rgba(40,48,54,.8)'; g.fill(); }
@@ -121,7 +111,7 @@ function sailTexture({ color, text, accent, reefs, battens, radial, mirror, reli
     g.save();
     g.translate(256, 462);
     if (mirror) g.scale(-1, 1);
-    g.fillStyle = 'rgba(16,24,32,.94)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '700 108px "Barlow Condensed", Arial, sans-serif';
     const [nation, number] = text.split(' ');
     g.fillText(nation, 0, -52); g.fillText(number, 0, 56);
@@ -197,28 +187,29 @@ class Cloth {
 }
 
 /** Alle andature larghe la randa si appoggia alle crocette sottovento invece di attraversarle. */
-function restOnSpreaders(out, z) {
-  const stop = 0.50 - 0.42 * out + Math.max(0, out - 1.2) * 1.6, over = z - stop;
+const restOn = ({ from, sweep, tip }) => (out, z) => {
+  const stop = from - sweep * out + Math.max(0, out - tip) * 1.6, over = z - stop;
   return out < 0 || over < -0.15 ? z : stop - 0.15 * Math.exp(-Math.max(0, over + 0.15) / 0.15);
-}
+};
 
 export class SailSet {
-  constructor(parent, boom, { color = '#e8743b', number = 'ITA 40', detail = true } = {}) {
-    this.boom = boom;
+  constructor(parent, boom, look, { color = '#e8743b', number = 'ITA 40', detail = true } = {}) {
+    this.boom = boom; this.look = look; this.plan = look.spec.sails; this.rest = restOn(look.spreaders);
+    const { cloth } = look;
     this.group = new THREE.Group(); parent.add(this.group);
     const q = detail ? 1 : 0.45;
     const size = (r, c) => [Math.round(r * q), Math.round(c * q)];
     const width = detail ? 1024 : 512;
-    const set = ({ color: c, accent, text, ...plain }) => {
-      const face = (mirror) => (text || accent ? sailTexture : commonTexture)({ color: c, accent, text, ...plain, width, mirror });
+    const set = ({ color: c, accent, text, ink, ...plain }) => {
+      const face = (mirror) => (text || accent ? sailTexture : commonTexture)({ color: c, accent, text, ink, ...plain, width, mirror });
       return [face(false), face(true), commonTexture({ ...plain, color: '#808080', width: 512, relief: true })];
     };
     const second = `#${new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.82).getHexString()}`;
-    this.main = new Cloth(this.group, ...size(30, 18), set({ color: '#dedfd9', text: number, accent: color, reefs: true, battens: true }));
-    this.head = new Cloth(this.group, ...size(28, 16), set({ color: '#dadcd7' }));
+    this.main = new Cloth(this.group, ...size(30, 18), set({ color: cloth.main, text: number, ink: cloth.ink, accent: color, reefs: this.plan.cut, battens: true }), 0.58, cloth.through);
+    this.head = new Cloth(this.group, ...size(28, 16), set({ color: cloth.head }), 0.58, cloth.through);
     this.kite = new Cloth(this.group, ...size(28, 24), set({ color, accent: second, radial: true }), 0.66, 0.62);
     this.furled = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.085, 1, 8), new THREE.MeshStandardMaterial({ color: 0xd8dad6, roughness: 0.8 }));
-    const a = new THREE.Vector3(...HEAD.solent.tack), b = new THREE.Vector3(...HEAD.solent.head);
+    const a = new THREE.Vector3(...look.heads.solent.tack), b = new THREE.Vector3(...look.heads.solent.head);
     this.furled.position.addVectors(a, b).multiplyScalar(0.5);
     this.furled.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     this.furled.scale.y = a.distanceTo(b); this.furled.castShadow = true;
@@ -255,8 +246,8 @@ export class SailSet {
     const limitMain = Math.min(boat.mainSheet, Math.max(2, Math.abs(boat.awa) - 2));
     const limitHead = Math.min(boat.headSheet, Math.max(5, Math.abs(boat.awa) - 2));
 
-    const cut = REEF_CUT[boat.reef], next = REEF_CUT[boat.reefTarget > boat.reef ? boat.reef + 1 : Math.max(0, boat.reef - 1)];
-    const progress = boat.reefTimer > 0 ? 1 - boat.reefTimer / 9 : 0;
+    const { main: MAIN, heads } = this.look, cuts = this.plan.cut, cut = cuts[boat.reef], next = cuts[boat.reefTarget > boat.reef ? boat.reef + 1 : Math.max(0, boat.reef - 1)];
+    const progress = boat.reefTimer > 0 ? 1 - boat.reefTimer / this.look.spec.handling.reefTime : 0;
     const v0 = lerp(cut, next, boat.reef === boat.reefTarget ? 0 : progress);
     // Le crocette acquartierate fermano la randa poco oltre i 66 gradi.
     const stop = rad(Math.min(limitMain, 66)), angle = this.#boomSwing(boat, stop, dt);
@@ -264,15 +255,15 @@ export class SailSet {
     this.main.write((s) => {
       const v = lerp(v0, 1, s);
       return { x: 0, y: MAIN.tack[1] + (v - v0) * MAIN.luff, z: MAIN.tack[2], chord: smoothInterp(MAIN.chord, v), angle: angle + twist * s * this.mainLee, depth: MAIN.depth * (0.8 + 0.5 * s) * (1 + this.gust * 0.12), rise: 0 };
-    }, { lee: this.mainLee, luffing: this.luffMain, time, v0, limit: restOnSpreaders, flutter: this.gust });
+    }, { lee: this.mainLee, luffing: this.luffMain, time, v0, limit: this.rest, flutter: this.gust });
     this.boom.rotation.y = -angle;
 
-    const kite = !!HEADSAILS[boat.headsail].flying, spinnaker = boat.headsail === 'gennaker';
+    const kite = !!this.plan.heads[boat.headsail].flying, spinnaker = boat.headsail === 'gennaker';
     const cloth = kite ? this.kite : this.head;
-    const def = HEAD[boat.headsail], hoist = boat.headAvailable;
+    const def = heads[boat.headsail], hoist = boat.headAvailable;
     this.kite.group.visible = this.kiteLine.mesh.visible = kite && hoist > 0.03;
     this.head.group.visible = this.headLine.mesh.visible = !kite && hoist > 0.03;
-    this.furled.visible = boat.headsail !== 'solent' || hoist < 0.6;
+    this.furled.visible = !!this.look.furls && (boat.headsail !== 'solent' || hoist < 0.6);
     const ha = rad(limitHead), ht = rad(def.twist);
     if (hoist > 0.03) {
       cloth.write((s) => {
@@ -321,17 +312,17 @@ export class SailSet {
     const puff = blow * (1 + 0.45 * Math.sin(time * 7.3) + 0.3 * Math.sin(time * 12.1 + 1));
     const force = this.force;
     force[0] = Math.sin(heel) * 9.8 + Math.sin(air) * puff; force[1] = -Math.cos(heel) * 9.8 + Math.sin(time * 9) * blow * 0.3; force[2] = -Math.cos(air) * puff;
-    const reach = 4.7;
-    a.set(Math.sin(angle) * reach, 2.3, 0.44 - Math.cos(angle) * reach);
-    b.set(clamp(a.x, -1.25, 1.25), 0.8, -4.95);
+    const { boom, car, jib, kite: guy, lazy } = this.look.lines3;
+    a.set(Math.sin(angle) * boom[0], boom[1], boom[2] - Math.cos(angle) * boom[0]);
+    b.set(clamp(a.x, -car[0], car[0]), car[1], car[2]);
     const loose = clamp((rad(Math.min(boat.mainSheet, 66)) - Math.abs(this.swing)) * 0.5, 0, 0.35);
     this.mainLine.set(a, b, loose + this.luffMain * 0.05, force, dt);
     cloth.point(0, cloth.cols, a);
-    b.set(lee * (kite ? 1.95 : 1.5), 1.2, kite ? -4.3 : Math.min(0.4, a.z - 0.6));
+    if (kite) b.set(lee * guy[0], guy[1], guy[2]); else b.set(lee * jib[0], jib[1], Math.min(jib[2], a.z - jib[3]));
     (kite ? this.kiteLine : this.headLine).set(a, b, this.luffHead * 0.12 + Math.max(0, 1 - Math.abs(lee)) * 0.25, force, dt);
     if (this.lazyLine) {
       this.lazyLine.mesh.visible = !kite && boat.headAvailable > 0.5;
-      if (this.lazyLine.mesh.visible) { b.set(-lee * 1.36, 1.36, 0.5); this.lazyLine.set(a, b, 0.10, force, dt); }
+      if (this.lazyLine.mesh.visible) { b.set(-lee * lazy[0], lazy[1], lazy[2]); this.lazyLine.set(a, b, 0.10, force, dt); }
     }
   }
   /** Filetti segnavento: orizzontali se il flusso è attaccato, agitati sul lato che stalla. */

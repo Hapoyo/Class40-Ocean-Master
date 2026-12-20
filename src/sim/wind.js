@@ -116,8 +116,8 @@ export function windShadow(x, z, other) {
   const [dx, dz] = headingVec(other.heading + other.awa + 180); // verso dell'aria che lascia le vele
   const rx = x - other.x, rz = z - other.z, along = rx * dx + rz * dz;
   if (along < 4 || along > 190) return 1;
-  const across = -rx * dz + rz * dx, width = 5 + along * 0.11;
+  const across = -rx * dz + rz * dx, k = (other.spec?.length ?? 12.19) / 12.19, width = 5 * k + along * 0.11;
   const size = 0.55 + 0.45 * Math.min(1, Math.abs(other.awa) / 90);
-  return 1 - 0.42 * size * Math.exp(-along / 75) * Math.exp(-((across / width) ** 2));
+  return 1 - 0.42 * size * Math.exp(-along / (75 * k)) * Math.exp(-((across / width) ** 2));
 }
 

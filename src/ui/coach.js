@@ -1,8 +1,5 @@
 /** Consigli in tempo reale, in ordine di urgenza. Ritorna null se va tutto bene. */
 import { angleDiff } from '../core/math.js';
-import { HEADSAILS, recommendedPlan } from '../sim/sails.js';
-
-const SAIL = { solent: ['Il solent', 'cazzato'], trinchetta: ['La trinchetta', 'cazzata'], code0: ['Il code 0', 'cazzato'], gennaker: ['Il gennaker', 'cazzato'] };
 
 /** Prima del via: lato favorito della linea e anticipo o ritardo. */
 function startTip(world, entry) {
@@ -22,10 +19,10 @@ function startTip(world, entry) {
 
 export function advice(world) {
   const { race, player: b, assist } = world, entry = race.player;
-  const heel = Math.abs(b.heelSteady), twa = Math.abs(b.steady?.twa ?? b.twa);
+  const { sails, trimWeight } = b.spec, { heads } = sails, heel = Math.abs(b.heelSteady), twa = Math.abs(b.steady?.twa ?? b.twa);
   if (b.irons && b.speed < 2) return 'Sei fermo nel vento: poggia per riprendere velocità';
   if (heel > 36) return assist.trim ? 'Sbandamento eccessivo: riduci tela o poggia' : 'Sbandamento eccessivo: lasca la randa';
-  if (b.kiteStress > 0.45) return `${SAIL[b.headsail][0]} sta per rompersi: ammaina`;
+  if (b.kiteStress > 0.45) return `${heads[b.headsail].call[0]} sta per rompersi: ammaina`;
   if (twa > 172 && b.tws > 12) return 'Rischio di strambata: orza un poco';
   if (world.shade && (race.free || race.clock > 5)) return `Sei nella coperta di ${world.shade.name}: cerca aria pulita`;
   if (!race.free && race.clock < 0 && race.clock > -130) { const tip = startTip(world, entry); if (tip) return tip; }
@@ -33,17 +30,17 @@ export function advice(world) {
   if (!assist.trim) {
     const main = b.mainSheet - b.idealMain, head = b.headSheet - b.idealHead;
     if (main > 10) return 'La randa fileggia: cazza';
-    if (head > 10) return `${SAIL[b.headsail][0]} fileggia: cazza`;
+    if (head > 10) return `${heads[b.headsail].call[0]} fileggia: cazza`;
     if (main < -18) return 'La randa è troppo cazzata: lasca';
-    if (head < -18) return `${SAIL[b.headsail][0]} è troppo ${SAIL[b.headsail][1]}: lasca`;
+    if (head < -18) return `${heads[b.headsail].call[0]} è troppo ${heads[b.headsail].call[1]}: lasca`;
   }
   if (!assist.crew && race.clock > 5) {
-    const plan = recommendedPlan(world.twsSmooth, b.twa, { reef: b.reefTarget, headsail: b.headsailTarget });
+    const plan = sails.recommend(world.twsSmooth, b.twa, { reef: b.reefTarget, headsail: b.headsailTarget });
     if (plan.reef > b.reefTarget && heel > 25) return 'Troppa tela: prendi una mano di terzaroli';
     if (plan.reef < b.reefTarget) return 'Puoi togliere una mano di terzaroli';
-    if (HEADSAILS[plan.headsail].flying && b.headsailTarget !== plan.headsail && !b.lost[plan.headsail]) return `Angolo buono per il ${HEADSAILS[plan.headsail].name.toLowerCase()}`;
-    if (!HEADSAILS[plan.headsail].flying && HEADSAILS[b.headsailTarget].flying) return `Troppo stretto o troppo vento per il ${HEADSAILS[b.headsailTarget].name.toLowerCase()}`;
-    if (heel > 20 && plan.ballast && b.ballastTarget !== plan.ballast) return 'Riempi la zavorra sopravento';
+    if (heads[plan.headsail].flying && b.headsailTarget !== plan.headsail && !b.lost[plan.headsail]) return `Angolo buono per il ${heads[plan.headsail].name.toLowerCase()}`;
+    if (!heads[plan.headsail].flying && heads[b.headsailTarget].flying) return `Troppo stretto o troppo vento per il ${heads[b.headsailTarget].name.toLowerCase()}`;
+    if (heel > 20 && plan.ballast && b.ballastTarget !== plan.ballast) return trimWeight.kind === 'acqua' ? 'Riempi la zavorra sopravento' : 'Manda l’equipaggio in falchetta sopravento';
   }
   const opposite = Math.abs(angleDiff(b.cog, b.heading)) > 160;
   return opposite ? 'La corrente ti porta indietro' : null;

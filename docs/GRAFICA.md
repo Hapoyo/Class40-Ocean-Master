@@ -12,7 +12,9 @@
 | `src/render/deckwater.js` | Acqua che scorre in coperta |
 | `src/render/ropes.js` | Scotte con peso e vento |
 | `src/render/effects.js` | Spruzzi e veli di raffica |
-| `tools/build_class40_glb.py`, `tools/crew.py` | Generano barca ed equipaggio |
+| `src/render/looks.js` | Aspetto di ogni barca: forma delle vele, posti a bordo, coperta, luci, scotte |
+| `tools/build_class40_glb.py`, `tools/build_tp52_glb.py` | Generano le barche |
+| `tools/boatkit.py`, `tools/crew.py` | Attrezzi comuni ed equipaggio |
 
 ## Scala della luce
 
@@ -29,14 +31,17 @@ Tutte le luci usano la stessa unità. `gain` in `DAYTIMES` è l'esposizione, cio
 
 Se il dispositivo non tiene il ritmo, il gioco riduce prima la risoluzione e poi la qualità (vedi Consumo).
 
-## Rigenerare il modello
+## Rigenerare i modelli
 
 ```
 pip install -r tools/requirements.txt
 python tools/build_class40_glb.py
+python tools/build_tp52_glb.py
 ```
 
 Nel GLB il colore dei vertici contiene la tinta (RGB) e la luce diffusa che arriva in quel punto (A).
+
+Schiuma, spruzzi, acqua in coperta, taglio dello scafo nel mare, ombre e telecamere si adattano alla barca in acqua.
 
 ## Consumo
 

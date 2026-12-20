@@ -4,7 +4,7 @@
 
 Rotte bussola in gradi, vento e onde indicati per provenienza, corrente per direzione verso cui va. TWA e AWA sono positivi con vento da dritta. Nel mondo x è est e z è sud. Il vento è quello a 10 m, come nelle polari ORC.
 
-## Dati della barca
+## Dati del Class40
 
 Mach 40.3 "Velocity", USA 145, certificato internazionale ORC US7589 (rif. 04560002S83).
 
@@ -22,6 +22,26 @@ Le colonne da 6 a 20 nodi sono quelle del certificato. I 4 e i 24 nodi usano i r
 
 Sono stime mie: la curva di stabilità oltre i 10°, la resistenza d'onda, le inerzie, le superfici terzarolate e la trinchetta.
 
+## Dati del TP52
+
+"Crioula 52", certificato internazionale ORC 2022 (rif. 044200027HJ). Limiti di classe: TP52 Rule 2026.
+
+| Dato | Valore | Fonte |
+|---|---|---|
+| Lunghezza, baglio, pescaggio | 15,85, 4,42, 3,494 m | certificato |
+| Dislocamento | 6.829 kg | certificato |
+| Lunghezza IMS | 15,536 m | certificato |
+| Superficie bagnata | 40,36 m² | certificato |
+| Randa, fiocco, gennaker | 98, 66, 270 m² | massimi di classe |
+| Bulbo | 3.800 kg | regola di classe |
+| Equipaggio | fino a 1.130 kg | regola di classe |
+
+Il certificato dà i tempi in secondi per miglio da 6 a 20 nodi di vento: nel gioco sono convertiti in nodi. Sotto e sopra la tabella è estrapolata.
+
+Sono stime mie: momento raddrizzante (circa 730 kg·m per grado senza equipaggio) e curva di stabilità, inerzie, J4 da 41 m², code 0 da 118 m², randa terzarolata a 82 e 67 m². In regata i TP52 usano di rado i terzaroli; qui servono col vento forte.
+
+La zavorra è l'equipaggio: 900 kg spostati a 2 m dall'asse. È già nel peso della barca, quindi non la appesantisce.
+
 ## Avanzamento
 
 La resistenza somma attrito (formula ITTC 1957) e resistenza d'onda per numero di Froude. La spinta a velatura perfetta è quella che pareggia la resistenza alla velocità certificata. Poi si applicano:
@@ -34,7 +54,7 @@ La resistenza somma attrito (formula ITTC 1957) e resistenza d'onda per numero d
 
 ## Sbandamento
 
-Momento delle vele contro raddrizzamento e zavorra (750 l per lato). Il raddrizzamento è riferito alla superficie inclinata dell'onda. Con il rinforzo le vele si smagriscono. Il vento apparente è calcolato al centro velico, che si muove con rollio e beccheggio.
+Momento delle vele contro raddrizzamento e peso mobile (750 l d'acqua sul Class40, l'equipaggio sul TP52). Il raddrizzamento è riferito alla superficie inclinata dell'onda. Con il rinforzo le vele si smagriscono. Il vento apparente è calcolato al centro velico, che si muove con rollio e beccheggio.
 
 ## Moto sulle onde
 
@@ -59,7 +79,7 @@ Le boe pesano 520 kg e la barca comitato 7 t. Sono legate all'ancora da una moll
 
 ## Acqua in coperta
 
-`src/render/deckwater.js` usa una griglia di 23 × 19 cm con la quota vera di coperta, tuga e pozzetto. L'acqua passa da una cella all'altra in base al dislivello, che cambia con sbandamento e beccheggio. È un effetto visivo: non pesa sulla stabilità.
+`src/render/deckwater.js` usa una griglia di 20 × 64 celle con la quota vera di coperta, tuga e pozzetto. L'acqua passa da una cella all'altra in base al dislivello, che cambia con sbandamento e beccheggio. È un effetto visivo: non pesa sulla stabilità.
 
 ## Aiuti
 
@@ -69,6 +89,8 @@ Scotte automatiche costano il 2% di velocità, manovre automatiche l'1%, pilota 
 
 - https://data.orc.org/public/WPub.dll/CC/04560002S83
 - https://data.orc.org/public/WPub.dll/CC/04560003VJ6
+- https://data.orc.org/public/WPub.dll/CC/044200027HJ
+- TP52 Rule 2026, TP52 Class Association
 - https://media.sailing.org/sailing/wp-content/uploads/2025/03/27093829/CLASS40-CLASS-RULES-2026-V1.pdf
 - https://airsea.ucsd.edu/wp-content/uploads/sites/10/2019/10/Jonswap-Hasselmann1973.pdf
 - https://open-meteo.com/en/docs/marine-weather-api

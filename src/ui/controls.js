@@ -1,14 +1,14 @@
 /** Comandi durante la navigazione: tastiera, timone a schermo e pannello vele. */
 import { clamp, pad3 } from '../core/math.js';
 import { PILOT_MODES } from '../sim/nav.js';
-import { HEADSAILS } from '../sim/sails.js';
+import { HEADS } from '../sim/sails.js';
 import { $, put, segmented } from './dom.js';
 
 const PILOT_NAMES = { off: 'A mano', heading: 'Prua', wind: 'Vento', route: 'Rotta' };
 export const KEYS = [
   ['A D / ← →', 'Timone'], ['W S', 'Cazza e lasca la randa'], ['E Q', 'Cazza e lasca la vela di prua'], ['T', 'Vira o stramba'], ['P', 'Cambia modo del pilota'], [', .', 'Pilota: 1° a sinistra o a dritta (10° con Maiusc)'],
-  ['R', 'Prendi una mano'], ['Maiusc R', 'Molla una mano'], ['G', 'Issa o ammaina la vela volante adatta'], ['Z', 'Zavorra sopravento o vuota'],
-  ['C', 'Cambia vista'], ['X', 'Velocità del tempo'], ['M', 'Audio'], ['F', 'Schermo intero'], ['V', 'Carta'], ['B', 'Vele e zavorra'], ['Spazio', 'Pausa'],
+  ['R', 'Prendi una mano'], ['Maiusc R', 'Molla una mano'], ['G', 'Issa o ammaina la vela volante adatta'], ['Z', 'Peso sopravento o al centro: zavorra o equipaggio'],
+  ['C', 'Cambia vista'], ['X', 'Velocità del tempo'], ['M', 'Audio'], ['F', 'Schermo intero'], ['V', 'Carta'], ['B', 'Pannello delle vele'], ['Spazio', 'Pausa'],
 ];
 
 export class Controls {
@@ -50,7 +50,7 @@ export class Controls {
       const actions = {
         Space: () => game.pause(), KeyT: () => this.turn(), KeyP: () => this.setPilot(PILOT_MODES[(PILOT_MODES.indexOf(game.world.pilot.mode) + 1) % PILOT_MODES.length]), Comma: () => this.nudge(e.shiftKey ? -10 : -1), Period: () => this.nudge(e.shiftKey ? 10 : 1), KeyC: () => game.nextView(), KeyX: () => game.nextWarp(),
         KeyM: () => game.toggleSound(), KeyF: () => game.fullscreen(), Escape: () => (game.chart.open ? game.chart.hide() : game.pause()), KeyV: () => (game.chart.open ? game.chart.hide() : game.chart.show()), KeyB: () => this.toggleSails(),
-        KeyR: () => this.setReef(boat.reefTarget + (e.shiftKey ? -1 : 1)), KeyG: () => this.setHeadsail(HEADSAILS[boat.headsailTarget].flying ? 'solent' : Math.abs(boat.twa) < 108 || boat.lost.gennaker ? 'code0' : 'gennaker'),
+        KeyR: () => this.setReef(boat.reefTarget + (e.shiftKey ? -1 : 1)), KeyG: () => this.setHeadsail(boat.spec.sails.heads[boat.headsailTarget].flying ? 'solent' : Math.abs(boat.twa) < 108 || boat.lost.gennaker ? 'code0' : 'gennaker'),
         KeyZ: () => this.setBallast(boat.ballastTarget ? 0 : Math.sign(boat.twa) || 1),
       };
       const action = actions[e.code];
@@ -81,16 +81,22 @@ export class Controls {
     $('main').addEventListener('input', (e) => { manual(); this.boat.mainSheet = +e.target.value; });
     $('head').addEventListener('input', (e) => { manual(); this.boat.headSheet = +e.target.value; });
     for (const id of ['main', 'head', 'windNow']) blurAfterPointer($(id));
-    this.reefSeg = segmented('reef', { 0: 'Piena', 1: '1ª', 2: '2ª', 3: '3ª' }, (v) => this.setReef(+v));
-    this.headSeg = segmented('headsail', Object.entries(HEADSAILS).map(([k, v]) => [k, v.short]), (v) => this.setHeadsail(v));
-    this.ballastSeg = segmented('ballast', [[-1, 'Sinistra'], [0, 'Vuota'], [1, 'Dritta']], (v) => this.setBallast(+v));
     $('trim').onchange = (e) => this.setAssist('trim', e.target.checked);
     $('crew').onchange = (e) => this.setAssist('crew', e.target.checked);
   }
+  /** Vele e peso mobile cambiano da una barca all'altra: i pulsanti si rifanno a ogni uscita. */
+  fit({ sails, trimWeight }) {
+    this.heads = sails.heads; this.reefs = Array.from({ length: sails.reefs + 1 }, (_, i) => i);
+    this.reefSeg = segmented('reef', Object.fromEntries(this.reefs.map((i) => [i, i ? `${i}ª` : 'Piena'])), (v) => this.setReef(+v));
+    this.headSeg = segmented('headsail', HEADS.map((k) => [k, sails.heads[k].short]), (v) => this.setHeadsail(v));
+    const water = trimWeight.kind === 'acqua';
+    this.ballastSeg = segmented('ballast', [[-1, 'Sinistra'], [0, water ? 'Vuota' : 'Al centro'], [1, 'Dritta']], (v) => this.setBallast(+v));
+    put($('ballastLabel'), water ? 'Zavorra' : 'Equipaggio'); put($('sailsTitle'), water ? 'Vele e zavorra' : 'Vele ed equipaggio');
+  }
   #crewOff() { if (this.game.world.assist.crew) { this.setAssist('crew', false); this.game.say('Manovre in manuale'); } }
   setAssist(key, on) { this.game.world.assist[key] = on; $(key).checked = on; this.game.settings[key] = on; this.game.save(); }
-  setReef(n) { if (n < 0 || n > 3) return; this.#crewOff(); this.boat.setReef(n); }
-  setHeadsail(name) { this.#crewOff(); if (!this.boat.setHeadsail(name)) this.game.say(`${HEADSAILS[name].name} rotto: non si può più issare`, true); }
+  setReef(n) { if (n < 0 || n > this.boat.spec.sails.reefs) return; this.#crewOff(); this.boat.setReef(n); }
+  setHeadsail(name) { this.#crewOff(); if (!this.boat.setHeadsail(name)) this.game.say(`${this.heads[name].name} rotto: non si può più issare`, true); }
   setBallast(side) { this.#crewOff(); this.boat.setBallast(side); }
 
   turn() {
@@ -139,7 +145,7 @@ export class Controls {
     if (main || head) {
       if (this.game.world.assist.trim) this.setAssist('trim', false);
       b.mainSheet = clamp(b.mainSheet + main * rate, 0, 85);
-      const h = HEADSAILS[b.headsail];
+      const h = this.heads[b.headsail];
       b.headSheet = clamp(b.headSheet + head * rate, h.min, h.max);
     }
   }
@@ -153,16 +159,16 @@ export class Controls {
       $(`${id}Ideal`).style.setProperty('--p', `${clamp(((ideal - el.min) / (el.max - el.min)) * 100, 0, 100).toFixed(1)}%`);
     };
     slider('main', b.mainSheet, b.idealMain);
-    $('head').min = HEADSAILS[b.headsail].min; slider('head', b.headSheet, b.idealHead);
-    put($('headLabel'), HEADSAILS[b.headsail].name);
+    $('head').min = this.heads[b.headsail].min; slider('head', b.headSheet, b.idealHead);
+    put($('headLabel'), this.heads[b.headsail].name);
     this.reefSeg(b.reefTarget); this.headSeg(b.headsailTarget); this.ballastSeg(Math.sign(b.ballastTarget));
-    for (const v of Object.keys(HEADSAILS)) this.headSeg.input(v).disabled = !!b.lost[v];
+    for (const v of HEADS) this.headSeg.input(v).disabled = !!b.lost[v];
     const busy = (seg, value, on) => seg.input(value).parentElement.classList.toggle('busy', on);
-    for (const v of [0, 1, 2, 3]) busy(this.reefSeg, v, v === b.reefTarget && b.reef !== b.reefTarget);
-    for (const v of Object.keys(HEADSAILS)) busy(this.headSeg, v, v === b.headsailTarget && (b.headsail !== v || b.headTimer > 0));
+    for (const v of this.reefs) busy(this.reefSeg, v, v === b.reefTarget && b.reef !== b.reefTarget);
+    for (const v of HEADS) busy(this.headSeg, v, v === b.headsailTarget && (b.headsail !== v || b.headTimer > 0));
     for (const v of [-1, 0, 1]) busy(this.ballastSeg, v, v === b.ballastTarget && Math.abs(b.ballast - b.ballastTarget) > 0.02);
-    const litres = Math.round(Math.abs(b.ballast) * 750 / 10) * 10;
-    put($('wear'), [litres ? `Zavorra ${litres} l a ${b.ballast < 0 ? 'sinistra' : 'dritta'}` : '', b.damage > 0.01 ? `Attrezzatura danneggiata ${Math.round(b.damage * 100)}%` : '', ...Object.keys(b.lost).map((k) => `${HEADSAILS[k].name} rotto`)].filter(Boolean).join(' · '));
+    const { trimWeight } = b.spec, litres = trimWeight.kind === 'acqua' ? Math.round(Math.abs(b.ballast) * trimWeight.max / 10) * 10 : 0;
+    put($('wear'), [litres ? `Zavorra ${litres} l a ${b.ballast < 0 ? 'sinistra' : 'dritta'}` : '', b.damage > 0.01 ? `Attrezzatura danneggiata ${Math.round(b.damage * 100)}%` : '', ...Object.keys(b.lost).map((k) => `${this.heads[k].name} rotto`)].filter(Boolean).join(' · '));
     pad.style.setProperty('--x', `${(b.rudder * (pad.clientWidth / 2 - 27)).toFixed(1)}px`);
     pad.setAttribute('aria-valuenow', Math.round(b.rudder * 100));
     put($('turn'), Math.abs(b.twa) < 90 ? 'Vira' : 'Stramba');

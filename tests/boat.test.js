@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { angleDiff } from '../src/core/math.js';
 import { Boat } from '../src/sim/boat.js';
-import { DISPLACEMENT, RM_1DEG, gz, resistance } from '../src/sim/hull.js';
-import { ORC, polarSpeed, vmgTargets } from '../src/sim/polars.js';
+import { class40 } from '../src/boats/class40.js';
+import { tp52 } from '../src/boats/tp52.js';
 import { Sea, seaFromWind } from '../src/sim/sea.js';
-import { autoTrim, idealSheets, recommendedPlan, trimEfficiency } from '../src/sim/sails.js';
+import { autoTrim, trimEfficiency } from '../src/sim/sails.js';
+
+const { polar, hull, sails } = class40, ORC = polar.orc;
+const polarSpeed = (tws, twa) => polar.speed(tws, twa), vmgTargets = (tws) => polar.targets(tws);
+const { displacement: DISPLACEMENT, rmOneDegree: RM_1DEG } = hull, gz = (h) => hull.righting(h), resistance = (v, m) => hull.resistance(v, m);
+const idealSheets = (a, h) => sails.ideal(a, h), recommendedPlan = (...a) => sails.recommend(...a);
 
 const DT = 1 / 60;
 /** Naviga ad angolo costante al vento da nord. twa > 0: vento da dritta. */

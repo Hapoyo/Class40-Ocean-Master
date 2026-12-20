@@ -12,6 +12,7 @@ export class CameraRig {
     this.yaw = 0; this.pitch = 0; this.zoom = 1;
     this.heading = null; this.focus = new THREE.Vector3(); this.side = 1; this.snap = true;
     this.lift = 8.2; // quota inquadrata; più bassa sugli schermi bassi per non coprire lo scafo
+    this.size = 1; this.helm = [1.15, 3.15, -8.1]; // grandezza della barca e posto dietro al timoniere
     this.shake = 0; this.time = 0; this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.pointers = new Map();
     element.addEventListener('pointerdown', (e) => { this.pointers.set(e.pointerId, [e.clientX, e.clientY]); element.setPointerCapture?.(e.pointerId); });
@@ -53,7 +54,7 @@ export class CameraRig {
     if (this.mode === 'timone') {
       // Posizione solidale alla barca, dietro al timoniere e sopravento.
       const h = rad(boat.heading), roll = rad(boat.heel) * 0.5, s = this.side;
-      const local = new THREE.Vector3(-s * 1.15, 3.15, -8.1 * this.zoom).applyAxisAngle(new THREE.Vector3(0, 0, 1), -roll);
+      const local = new THREE.Vector3(-s * this.helm[0], this.helm[1], this.helm[2] * this.zoom).applyAxisAngle(new THREE.Vector3(0, 0, 1), -roll);
       local.applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI - h);
       cam.position.set(x + local.x, pose.heave * 0.7 + local.y, z + local.z);
       const look = h + rad(this.yaw), p = rad(clamp(4 - this.pitch * 0.8, -40, 60));
@@ -62,7 +63,7 @@ export class CameraRig {
       cam.lookAt(cam.position.x + Math.sin(look) * Math.cos(p), cam.position.y + Math.sin(p), cam.position.z - Math.cos(look) * Math.cos(p));
     } else {
       const top = this.mode === 'alto';
-      const radius = (top ? 120 : 33) * this.zoom * portrait;
+      const radius = (top ? 120 : 33 * this.size) * this.zoom * portrait;
       const yaw = rad(this.heading + (top ? 0 : 24 * this.side) + this.yaw);
       const pitch = rad(clamp((top ? 52 : 8) + this.pitch, 2, 88));
       this.focus.set(x, (top ? 0 : this.lift) + pose.heave * 0.35, z);

@@ -4,11 +4,10 @@
  * Chi deve dare strada si muove presto e passa di poppa; chi ha diritto tiene la rotta e si scosta solo se l'altro non lo fa.
  */
 import { KN, angleDiff, bearing, clamp, headingVec, wrap360 } from '../core/math.js';
-import { polarSpeed } from '../sim/polars.js';
 import { lineSide } from './course.js';
 
 const HORIZON = 15;                 // secondi guardati avanti, un punto al secondo
-const HALF = 3.8, BEAM = 2.3;       // scafo come capsula: semilunghezza dell'asse e semilarghezza
+let HALF = 3.8, BEAM = 2.3;         // scafo come capsula: semilunghezza dell'asse e semilarghezza, della classe in regata
 const SEE = 130;                    // m entro cui un'altra barca conta
 const FAN = [7, -7, 14, -14, 22, -22, 32, -32, 45, -45, 62, -62, 85, -85, 110, -110, 140, -140];
 const TRUST = 4;                    // s sotto i quali chi ha diritto smette di contare sull'altro
@@ -23,7 +22,7 @@ function roll(boat, heading, luff, tws, twd, out = new Float32Array((HORIZON + 1
     // Senza un'intenzione nota si prosegue la curva in corso ancora per un paio di secondi.
     if (free) rate = t < 2 ? rate : 0;
     else { const most = 1.2 + 1.15 * v, err = angleDiff(heading, h); rate = clamp(err * 0.6, -most, most); }
-    const goal = luff || boat.irons ? 0 : polarSpeed(tws, twa) * boat.skill;
+    const goal = luff || boat.irons ? 0 : boat.spec.polar.speed(tws, twa) * boat.skill;
     v = Math.max(0, v + (goal > v ? 0.011 : 0.0085) * (goal * goal - v * v));
     const [cx, cz] = headingVec(h + rate / 2 + drift), run = (v + (boat.sog - boat.speed) * 0.5) * KN;
     x += cx * run; z += cz * run; h = wrap360(h + rate);
@@ -36,7 +35,7 @@ const toSegment = (px, pz, cx, cz, fx, fz) => { const k = clamp((px - cx) * fx +
 function gap(a, b, i) {
   const ax = a[i], az = a[i + 1], afx = a[i + 2], afz = a[i + 3], bx = b[i], bz = b[i + 1], bfx = b[i + 2], bfz = b[i + 3], dx = bx - ax, dz = bz - az;
   const centre = Math.hypot(dx, dz);
-  if (centre > 30) return centre - 12;
+  if (centre > 2 * (HALF + BEAM) + 18) return centre - 2 * (HALF + BEAM);
   // Assi che si incrociano: scafi sovrapposti.
   const cross = afx * bfz - afz * bfx;
   if (Math.abs(cross) > 1e-3) { const s = (dx * bfz - dz * bfx) / cross, u = (dx * afz - dz * afx) / cross; if (Math.abs(s) <= HALF && Math.abs(u) <= HALF) return 0; }
@@ -70,7 +69,8 @@ function stuck({ boat }, near) {
  * `hold`: rotta scelta l'ultima volta, per non cambiare idea a ogni istante.
  */
 export function lookAhead(entry, race, env, want, { luff = false, last = null } = {}) {
-  const { boat } = entry, near = [], early = -race.clock;
+  const { boat } = entry, near = [], early = -race.clock, { ship, nose } = race;
+  BEAM = ship.contour.widest + 0.07; HALF = nose - BEAM;
   for (const o of race.entries) {
     if (o === entry || Math.abs(o.boat.x - boat.x) > SEE || Math.abs(o.boat.z - boat.z) > SEE) continue;
     const yields = race.umpire.duty(entry, o).entry === entry || o.finished, human = !!o.human;
@@ -112,7 +112,7 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null } 
       if (d < water) cost += (d < 0.5 ? 200 : 40 * (1 - d / water) ** 2) * (1 - i / 110);
     }
     // Oltre la linea prima del via si paga: meglio frenare.
-    for (let t = 1, i = 5; t <= HORIZON && t < early - 0.3; t++, i += 5) if (lineSide(race.course, path[i] + path[i + 2] * 6.1, path[i + 1] + path[i + 3] * 6.1) > -1.5) cost += 30;
+    for (let t = 1, i = 5; t <= HORIZON && t < early - 0.3; t++, i += 5) if (lineSide(race.course, path[i] + path[i + 2] * nose, path[i + 1] + path[i + 3] * nose) > -1.5) cost += 30;
     return cost;
   };
 

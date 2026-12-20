@@ -4,9 +4,8 @@
  * Tutto ciò che arriva da fuori viene controllato prima dell'uso.
  */
 import { KN, angleDiff, clamp, headingVec, wrap360 } from '../core/math.js';
-import { HEADSAILS } from '../sim/sails.js';
+import { HEADS as SAILS } from '../sim/sails.js';
 
-const SAILS = Object.keys(HEADSAILS);
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
 const STARTED = 1, OCS = 2, FINISHED = 4, IRONS = 8, LOST_CODE = 16, LOST_KITE = 32;
 const LIMITS = [[0, 1e6], [-2e5, 2e5], [-2e5, 2e5], [0, 360], [0, 32], [-85, 85], [-40, 40], [-15, 15], [-1, 1], [0, 85], [0, 85], [0, 3], [0, 3], [0, SAILS.length - 1], [0, SAILS.length - 1], [-1, 1], [-1, 1], [0, 0.6], [0, 63], [0, 12], [0, 9999], [-1, 1e6], [-1, 1e6]];
