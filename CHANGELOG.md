@@ -1,5 +1,17 @@
 # Modifiche
 
+## 6.3.1
+
+### Avversari in poppa
+
+- In strambata il gennaker resta a riva. Prima, passando per la poppa piena, il computer lo ammainava, issava il fiocco e aspettava oltre venti secondi per rimetterlo.
+- Girata la boa di bolina si issa subito la vela per la rotta nuova, senza passare dal code 0.
+- Un'orzata breve, una raffica o una precedenza da dare non fanno più cambiare vela: si cambia solo se l'andatura resta quella. Con troppo vento o di bolina il gennaker scende ancora subito.
+- Niente gennaker nei lati di bolina. Verso la boa di poppa si ammaina più tardi.
+- La randa si lasca più in fretta.
+- In strambata il gennaker si sgonfia, la bugna gira davanti allo strallo e la vela si riapre dall'altra parte.
+- Vale anche per le manovre automatiche di chi gioca e per i consigli a schermo.
+
 ## 6.3.0
 
 ### TP52

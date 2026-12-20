@@ -265,16 +265,23 @@ export class SailSet {
     this.head.group.visible = this.headLine.mesh.visible = !kite && hoist > 0.03;
     this.furled.visible = !!this.look.furls && (boat.headsail !== 'solent' || hoist < 0.6);
     const ha = rad(limitHead), ht = rad(def.twist);
+    // Strambata della vela portante: si sgonfia, la bugna gira davanti allo strallo e la vela si riapre dall'altra parte.
+    this.kiteLee ??= target;
+    if (!kite || hoist < 0.5) this.kiteLee = target;
+    else if (this.kiteLee !== target && (this.round || Math.abs(boat.awa) > 90)) { this.round = true; this.kiteLee = clamp(target, this.kiteLee - dt * 0.8, this.kiteLee + dt * 0.8); }
+    if (this.kiteLee === target) this.round = false;
+    const round = kite && this.round, open = round ? Math.abs(this.kiteLee) : 1, side = round ? (this.kiteLee < 0 ? -1 : 1) : lee;
+    const fill = round ? open * open * (3 - 2 * open) : 1;
     if (hoist > 0.03) {
       cloth.write((s) => {
         const v = s * hoist, b = def.bow * Math.sin(Math.PI * Math.min(1, v * 1.05));
         return {
-          x: lerp(def.tack[0], def.head[0], v) - lee * b * 0.55, y: lerp(def.tack[1], def.head[1], v), z: lerp(def.tack[2], def.head[2], v) + b * 0.75,
-          chord: smoothInterp(def.chord, s) * (0.35 + 0.65 * hoist), angle: (ha + (ht + this.gust * 0.08) * s) * lee, depth: def.depth * (spinnaker ? 1 - s * 0.25 : 1) * (1 + this.gust * (spinnaker ? 0.16 : 0.10)), rise: spinnaker ? 0.5 * (1 - s) : 0.12 * (1 - s),
+          x: lerp(def.tack[0], def.head[0], v) - side * fill * b * 0.55, y: lerp(def.tack[1], def.head[1], v), z: lerp(def.tack[2], def.head[2], v) + b * (0.35 + 0.4 * fill),
+          chord: smoothInterp(def.chord, s) * (0.35 + 0.65 * hoist) * (0.5 + 0.5 * fill), angle: lerp(Math.PI, ha + (ht + this.gust * 0.08) * s, fill) * side, depth: def.depth * (spinnaker ? 1 - s * 0.25 : 1) * (1 + this.gust * (spinnaker ? 0.16 : 0.10)), rise: spinnaker ? 0.5 * (1 - s) : 0.12 * (1 - s),
         };
-      }, { lee, luffing: this.luffHead, time, flutter: this.gust * (spinnaker ? 1.8 : 1) });
+      }, { lee: side * fill, luffing: Math.max(this.luffHead, (1 - fill) * 0.7), time, flutter: this.gust * (spinnaker ? 1.8 : 1) });
     }
-    this.#lines(boat, cloth, kite, lee, angle, time, dt);
+    this.#lines(boat, cloth, kite, round ? this.kiteLee : lee, angle, time, dt);
     this.#flyTelltales(boat, time, lee, kite || hoist < 0.9);
   }
   /**

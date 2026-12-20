@@ -64,7 +64,8 @@ export class SailPlan {
   #bestHeadsail(tws, twa, current) {
     const a = Math.abs(twa), { kite, zero, heavyJib } = this, keep = (name, v) => (current === name ? v : 0);
     const kiteFrom = interp(kite.from, tws) - keep('gennaker', 9);
-    if (a > kiteFrom && a < 172 && tws < kite.max + keep('gennaker', 2.5)) return 'gennaker';
+    // Nessun limite verso i 180°: in strambata la vela portante resta a riva.
+    if (a > kiteFrom && tws < kite.max + keep('gennaker', 2.5)) return 'gennaker';
     const zeroFrom = interp(zero.from, tws) - keep('code0', 6);
     if (a > zeroFrom && a < 150 && tws < zero.max + keep('code0', 2)) return 'code0';
     return tws > (a < 118 ? heavyJib[0] : heavyJib[1]) - keep('trinchetta', 2.5) ? 'trinchetta' : 'solent';
@@ -83,23 +84,35 @@ export class SailPlan {
 export function autoTrim(boat, dt) {
   const { sails } = boat.spec, ideal = sails.ideal(boat.awaSteady, boat.headsail);
   const ease = clamp((Math.abs(boat.heelSteady) - sails.ease) * 1.5, 0, 22);
-  boat.mainSheet = approach(boat.mainSheet, clamp(ideal.main + ease, 0, 85), 14 * dt);
+  const main = clamp(ideal.main + ease, 0, 85);
+  boat.mainSheet = approach(boat.mainSheet, main, (main > boat.mainSheet ? 30 : 14) * dt); // a lasciar correre si fa prima che a cazzare
   boat.headSheet = approach(boat.headSheet, ideal.head, 14 * dt);
 }
 
-/** Equipaggio: decide i cambi di velatura senza rincorrere ogni raffica, ma ammaina subito se serve. */
+/**
+ * Equipaggio: decide i cambi di velatura. Un cambio costa secondi, quindi si fa solo se l'andatura è quella da un po':
+ * una strambata, un'orzata per dare acqua o una raffica non bastano. Il gennaker scende subito solo se non si può più tenere.
+ */
 export class Crew {
-  constructor() { this.hold = 0; }
+  constructor() { this.hold = 0; this.wish = null; this.since = 0; this.settle = 0; this.side = 0; }
   update(dt, boat, tws, twa, { allowFlying = true, ballast = null } = {}) {
-    this.hold -= dt;
-    const { sails } = boat.spec, plan = sails.recommend(tws, twa, { reef: boat.reefTarget, headsail: boat.headsailTarget });
-    if (sails.heads[plan.headsail].flying && (!allowFlying || boat.lost[plan.headsail])) plan.headsail = 'solent';
+    this.hold -= dt; this.settle -= dt;
+    const { sails } = boat.spec, { heads } = sails, plan = sails.recommend(tws, twa, { reef: boat.reefTarget, headsail: boat.headsailTarget });
+    if (heads[plan.headsail].flying && (!allowFlying || boat.lost[plan.headsail])) plan.headsail = 'solent';
     boat.setBallast(ballast ?? plan.ballast);
-    const striking = sails.heads[boat.headsailTarget].flying && !sails.heads[plan.headsail].flying;
-    if (this.hold > 0 && !striking) return;
-    if (plan.reef === boat.reefTarget && plan.headsail === boat.headsailTarget) return;
-    boat.setReef(plan.reef);
-    boat.setHeadsail(plan.headsail);
-    this.hold = 22;
+    // Strambata: dal momento in cui si va in poppa piena fino a qualche secondo dopo nessuno tocca drizze e terzaroli.
+    const side = Math.sign(boat.twa) || 1, off = Math.abs(boat.twa);
+    if (off > 162 || (off > 90 && side !== this.side)) this.settle = 5;
+    this.side = side;
+    if (plan.headsail !== this.wish) { this.wish = plan.headsail; this.since = 0; } else this.since += dt;
+
+    const now = boat.headsailTarget, flying = heads[now].flying, next = heads[plan.headsail].flying;
+    if (plan.headsail !== now) {
+      const unsafe = flying && !next && (!allowFlying || tws > sails.kite.max + 2.5 || Math.abs(twa) < 62);
+      // Ammainare una vela portante: tre secondi di conferma. Issarla: due, senza aspettare il turno. Il resto con calma.
+      const ready = now === 'gennaker' || (flying && !next) ? this.since > 3 : next && !flying ? this.since > 2 && this.hold < 14 : this.since > 4 && this.hold <= 0;
+      if (unsafe || (ready && this.settle <= 0)) { boat.setHeadsail(plan.headsail); this.hold = 22; }
+    }
+    if (plan.reef !== boat.reefTarget && this.settle <= 0 && (this.hold <= 0 || (plan.reef > boat.reefTarget && this.hold < 16))) { boat.setReef(plan.reef); this.hold = Math.max(this.hold, 22); }
   }
 }

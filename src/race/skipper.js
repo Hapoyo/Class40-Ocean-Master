@@ -7,12 +7,17 @@ import { alongLine, lineSide, roundingPoint } from './course.js';
 
 /**
  * Andatura da considerare per la velatura. Vicino a una boa conta anche il lato successivo:
- * le vele volanti si ammainano prima di orzare, non dopo.
+ * le vele volanti si ammainano prima di orzare, non dopo. Mentre si poggia conta la rotta a cui si sta andando:
+ * girata la boa di bolina si issa subito il gennaker, senza passare dal code 0.
  */
 export function planningTwa(entry, race, twd) {
-  const { boat } = entry, twa = boat.steady?.twa ?? boat.twa;
+  const { boat } = entry, steady = boat.steady?.twa ?? boat.twa;
+  const aim = entry.started && Number.isFinite(entry.intent) ? Math.abs(angleDiff(twd, entry.intent)) : 0;
+  const twa = Math.abs(steady) > 72 && aim > Math.abs(steady) + 8 ? (Math.sign(steady) || 1) * aim : steady;
   const mark = entry.started && !entry.finished ? race.course.marks[entry.leg] : null;
-  if (!mark || distance(boat.x, boat.z, mark.x, mark.z) > Math.max(110, boat.speed * KN * 22)) return twa;
+  // In un lato di bolina si poggia solo per dare acqua o per ripresentarsi alla boa: non è il momento del gennaker.
+  if (mark && Math.abs(angleDiff(twd, bearing(mark.prev.x, mark.prev.z, mark.x, mark.z))) < 50) return (Math.sign(twa) || 1) * Math.min(Math.abs(twa), 60);
+  if (!mark || distance(boat.x, boat.z, mark.x, mark.z) > Math.max(70, boat.speed * KN * (boat.spec.handling.headsailTime + 9))) return twa;
   const next = race.course.marks[entry.leg + 1] ?? { x: 0, z: 0 };
   const after = Math.max(40, Math.abs(angleDiff(twd, bearing(mark.x, mark.z, next.x, next.z))));
   return Math.abs(twa) > after ? Math.sign(twa || 1) * after : twa;
