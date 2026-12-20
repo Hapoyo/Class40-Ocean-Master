@@ -1,6 +1,5 @@
 /** Strumenti, stato della regata, segnale della boa e messaggi. */
 import { NM, angleDiff, bearing, distance, formatTime, pad3, rad } from '../core/math.js';
-import { SIGNALS } from '../race/race.js';
 import { $, comma, put } from './dom.js';
 
 export const range = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${comma(m / NM, m < 18520 ? 2 : 1)} mg`);
@@ -61,7 +60,7 @@ export class Hud {
     const before = !race.free && race.clock < 0;
     put($('clock'), race.free ? formatTime(race.clock) : before ? formatTime(Math.ceil(-race.clock)) : formatTime(e.finished ? e.time : race.clock));
     document.querySelector('.clock').classList.toggle('soon', before && race.clock > -11);
-    put($('phase'), race.free ? 'in mare' : before ? (race.clock < -SIGNALS[1].at ? 'avviso' : race.clock < -SIGNALS[2].at ? 'preparatorio' : 'ultimo minuto') : e.finished ? 'arrivato' : e.ocs ? 'partenza anticipata' : !e.started ? 'taglia la linea' : race.course.name);
+    put($('phase'), race.free ? 'in mare' : before ? (race.signals.findLast((s) => race.clock >= -s.at - 0.01)?.name ?? 'attesa') : e.finished ? 'arrivato' : !e.started ? 'taglia la linea' : race.course.name);
     if (before && !world.waypoint) {
       const { gap, time } = race.toLine(e);
       put($('goalName'), gap < 0 ? 'Oltre la linea' : 'Linea'); put($('goalInfo'), gap < 0 ? range(-gap) : `${range(gap)}${time !== null && time < 600 ? `, ${Math.round(time)} s` : ''}`);

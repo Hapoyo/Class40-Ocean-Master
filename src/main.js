@@ -5,10 +5,13 @@ import { CAMERAS } from './render/camera.js';
 import { DAYTIMES } from './render/sky.js';
 import { QUALITY, Stage, detectQuality } from './render/stage.js';
 import { loadSettings, recordTime, saveSettings } from './services/storage.js';
+import { spell } from './race/race.js';
 import { World } from './sim/world.js';
 import { HEADSAILS } from './sim/sails.js';
 import { advice } from './ui/coach.js';
 import { Controls, KEYS } from './ui/controls.js';
+import { HARBOURS } from './net/transport.js';
+import { every } from './net/ticker.js';
 import { Chart } from './ui/chart.js';
 import { $, put, segmented } from './ui/dom.js';
 import { Hud } from './ui/hud.js';
@@ -17,6 +20,7 @@ import { Menu } from './ui/menu.js';
 import { Plotter } from './ui/plotter.js';
 import { Sound } from './ui/audio.js';
 
+const roomLabel = (code) => HARBOURS[code] ?? code;
 const WARPS = [1, 2, 4, 8];
 
 class Game {
@@ -65,10 +69,11 @@ class Game {
     this.menu = new Menu(this.settings, (options) => this.sail(options));
     this.menu.onLook = () => this.stage.setSky(this.settings.daytime, 0.25);
     this.lobby = this.menu.lobby = new Lobby(this.settings, {
-      onRace: (race, session) => this.sailTogether(race, session), onLobby: () => { this.session = null; $('results').close(); $('paused').close(); this.openMenu(); },
+      onRace: (race, session) => this.sailTogether(race, session), onLobby: () => { this.session = null; this.shared = false; $('results').close(); $('paused').close(); this.openMenu(); },
       onEnd: (text) => this.#alone(text || 'Sala chiusa.'), onNotice: (text, alert) => { if (this.state !== 'menu') this.say(text, alert, 4); }, onChange: () => this.menu.refresh(),
+      onOpen: () => { this.settings.mode = 'online'; this.menu.mode('online'); this.menu.refresh(); },
+      onLead: (cfg) => { if (cfg) this.menu.adopt(cfg); if (this.state !== 'menu') this.#dress(); },
     });
-    if (this.lobby.invited) { this.settings.mode = 'online'; this.menu.mode('online'); }
     this.menu.refresh();
     this.controls = new Controls(this);
     this.stage.onQuality = (q) => { this.qualitySeg(q); this.say(`Grafica ridotta a ${QUALITY[q].name.toLowerCase()} per restare fluidi`); };
@@ -91,13 +96,13 @@ class Game {
     $('paused').addEventListener('cancel', (e) => { e.preventDefault(); this.resume(); });
     $('paused').addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.target.closest('button, input, summary')) { e.preventDefault(); this.resume(); } });
     $('resultMenu').onclick = () => { $('results').close(); this.#leaveRoom(); this.openMenu(); };
-    $('resultAgain').onclick = () => { $('results').close(); if (this.online) this.session.backToLobby(); else this.sail(this.options); };
+    $('resultAgain').onclick = () => { $('results').close(); if (this.online) { if (this.session.hosting) this.session.backToLobby(); } else this.sail(this.options); };
     $('resultStay').onclick = () => $('results').close();
     this.#showSound();
     addEventListener('resize', () => this.stage.resize());
     addEventListener('visibilitychange', () => { if (document.hidden) { this.controls.release(); if (this.active && !this.online) this.pause(); } });
     // Con la pagina in secondo piano la regata online continua: la barca resta collegata.
-    setInterval(() => { if (document.hidden && this.online) { this.world.helm = 0; this.session.step(); this.#events(); } }, 500);
+    every(250, () => { if (document.hidden && this.online) { this.world.helm = 0; this.session.step(); this.#events(); } });
     // Uscendo dal gioco la sala resta aperta: al ritorno, o dopo una ricarica, ci si ritrova dentro.
     addEventListener('pagehide', () => this.lobby.sleep());
     for (const name of ['visibilitychange', 'pageshow', 'online', 'focus']) addEventListener(name, () => { if (document.hidden) return; this.lobby.wake(); if (this.active) this.#stayAwake(); });
@@ -131,19 +136,19 @@ class Game {
   sail(options) {
     this.options = options;
     const s = this.settings, rivals = s.level === 'nessuno' ? 0 : s.rivals;
-    const { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'medio' : s.level, rivals, seed: 1 + Math.floor(Math.random() * 1e6) };
+    const { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'medio' : s.level, rivals, countdown: s.countdown, seed: 1 + Math.floor(Math.random() * 1e6) };
     if (this.lobby.hosting) { this.lobby.session.start(spec); return; } // la regata torna da sailTogether, uguale per tutti
-    this.session = null;
+    this.session = null; this.shared = false;
     this.#launch(spec, evolve);
   }
   /** Regata fra amici: il programma arriva dalla sala. */
   sailTogether(race, session) {
-    this.session = session;
-    this.#launch({ ...race, me: session.pid });
+    this.session = session; this.shared = true;
+    this.#launch(race);
     const back = session.bind(this.world);
     if (back) this.say('Sei rientrato in regata', false, 4);
   }
-  /** La sala si è chiusa: in mare si continua contro il computer. */
+  /** Uscito dalla sala: in mare si continua contro il computer, sempre a tempo reale perché la regata era di tutti. */
   #alone(text) {
     if (!this.session) return;
     this.session = null;
@@ -151,13 +156,13 @@ class Game {
     this.world.race.referee = true;
     if (this.state !== 'menu') { this.#dress(); this.say(`${text} Continui contro il computer`, true, 6); }
   }
-  #leaveRoom() { if (!this.session) return; this.session = null; this.lobby.leave(); }
+  #leaveRoom() { this.shared = false; if (!this.session) return; this.session = null; this.lobby.leave(); }
   /** Comandi che online cambiano significato. */
   #dress() {
     const { online } = this, host = online?.hosting;
-    $('warp').hidden = $('restart').hidden = !!online; $('resultAgain').hidden = !!online && !host;
+    $('warp').hidden = $('restart').hidden = !!online || !!this.shared; $('resultAgain').hidden = (!!online && !host) || (!online && !!this.shared);
     put($('resultAgain'), host ? 'Torna in sala con tutti' : 'Altra regata'); put($('toMenu'), online ? 'Esci dalla regata' : 'Torna al menu'); put($('resultMenu'), online ? 'Esci dalla sala' : 'Torna al menu');
-    put($('pausedTitle'), online ? 'Regata in corso' : 'Pausa'); $('pausedNote').hidden = !online; put($('pausedNote'), online ? (host ? `Sala ${online.code}. La regata non si ferma. Se esci si chiude per tutti.` : `Sala ${online.code}. La regata non si ferma mentre leggi.`) : '');
+    put($('pausedTitle'), online ? 'Regata in corso' : 'Pausa'); $('pausedNote').hidden = !online; put($('pausedNote'), online ? (host ? `Sala ${roomLabel(online.code)}. La regata non si ferma. Se esci la guida passa a un altro.` : `Sala ${roomLabel(online.code)}. La regata non si ferma mentre leggi.`) : '');
     put($('resume'), online ? 'Torna a bordo' : 'Riprendi');
     $('libero').hidden = !(this.world.race.free && !this.evolve && !online);
   }
@@ -182,7 +187,7 @@ class Game {
     document.activeElement?.blur?.();
     const touch = matchMedia('(pointer: coarse)').matches;
     if (!s.seenHelp) { this.say(touch ? 'Il pilota è inserito. Per timonare tu, trascina la barra in basso' : 'Il pilota è inserito. Per timonare tu, usa A e D', false, 8); s.seenHelp = true; this.save(); }
-    else if (!this.world.race.free && !this.online) this.say(`Cinque minuti al via. ${touch ? '×1 in alto' : 'Il tasto X'} accelera l’attesa`, false, 6);
+    else if (!this.world.race.free && !this.shared) this.say(`${spell(this.world.race.countdown).replace(/^./, (c) => c.toUpperCase())} al via. ${touch ? '×1 in alto' : 'Il tasto X'} accelera l’attesa`, false, 6);
   }
 
   pause() { if (!this.active || $('paused').open) return; if (!this.online) this.state = 'pause'; this.controls.release(); $('paused').showModal(); }
@@ -190,7 +195,7 @@ class Game {
   /** In navigazione lo schermo non si spegne; altrove decide il telefono. */
   async #stayAwake() { try { this.awake ??= await navigator.wakeLock?.request('screen'); this.awake?.addEventListener('release', () => { this.awake = null; }); } catch { /* non disponibile */ } }
   nextView() { this.say(CAMERAS[this.stage.rig.mode] && this.stage.rig.next(), false, 1.2); }
-  nextWarp() { if (this.online) return; this.warp = WARPS[(WARPS.indexOf(this.warp) + 1) % WARPS.length]; }
+  nextWarp() { if (this.online || this.shared) return; this.warp = WARPS[(WARPS.indexOf(this.warp) + 1) % WARPS.length]; }
   toggleSound() { this.settings.sound = !this.settings.sound; this.sound.set(this.settings.sound); this.save(); this.#showSound(); }
   #showSound() { $('sound').checked = this.settings.sound; }
   fullscreen() { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => {}); }
@@ -238,10 +243,9 @@ class Game {
         if (e.impulse > 260 && world.time - this.hitAt > 0.35) { this.hitAt = world.time; this.stage.impact(e.x, e.z, force, boats); if (boats.includes(0)) { this.sound.thud(force, !!e.float && !e.float.heavy); this.#buzz(60 + force * 120); } }
         continue;
       }
-      if (e.type === 'signal') { this.sound.horn(0.5); if (e.signal.at < 300) this.say(e.signal.text, false, 4); }
+      if (e.type === 'signal') { this.sound.horn(0.5); if (e.signal.at < world.race.countdown) this.say(e.signal.text, false, 4); }
       if (e.type === 'gun') { this.sound.horn(); if (!world.race.player.ocs) this.say('Partiti!'); }
-      if (e.type === 'ocs' && mine) this.say('Partenza anticipata: torna sotto la linea', true, 5);
-      if (e.type === 'ocsClear' && mine) this.say('Sei di nuovo in regola: parti');
+      if (e.type === 'ocs' && mine) this.say(`Partenza anticipata di ${e.early} s: ${e.seconds} secondi di penalità`, true, 6);
       if (e.type === 'mark' && mine) { this.sound.beep(660, 0.2); this.say(`${e.mark.name} girata`); }
       if (e.type === 'touch' && mine) this.say(`${e.mark.name} toccata: ${e.seconds} secondi di penalità`, true);
       if (e.type === 'contact' && (mine || e.other.player)) {

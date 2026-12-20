@@ -1,12 +1,16 @@
 /**
  * Due modi per far incontrare i giocatori, con le stesse chiamate:
- * - PeerSala: collegamento diretto fra browser (WebRTC). Un servizio pubblico serve solo a trovarsi.
+ * - Ponte: la sala è un canale su due servizi pubblici di messaggi (MQTT via WebSocket). Nessun collegamento diretto
+ *   fra i dispositivi, quindi funziona dietro qualunque router, da PC e da telefono. Se un servizio cade resta l'altro.
  * - StanzaClaude: dentro un artifact di Claude, dove la rete esterna è chiusa.
- * Ognuno pubblica il proprio stato con `publish(patch)`: i campi si sommano, `null` cancella.
- * In arrivo: onState(id, stato intero), onLeave(id), onDown(), onUp(), onError(testo, motivo), onWait(errore) mentre si
- * aspetta chi ospita, onTaken() se la sala pubblica ora la guida un altro.
+ * Ognuno pubblica il proprio stato con `publish(patch)`: i campi si sommano, `null` cancella. Tutti sentono tutti:
+ * chi fa da comitato lo decide la sessione, non il collegamento.
+ * In arrivo: onState(id, stato intero), onLeave(id), onDown(), onUp(), onTaken() se la stessa persona è entrata altrove.
  */
-const PREFIX = 'class40om2-'; // cambia quando cambia il linguaggio fra i giocatori
+import { Mqtt } from './mqtt.js';
+import { every } from './ticker.js';
+
+const PREFIX = 'class40om3'; // cambia quando cambia il linguaggio fra i giocatori
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // senza lettere e cifre che si confondono
 export const CODE_LENGTH = 5;
 /** Sale pubbliche fisse: ci sono sempre, vuote o piene. */
@@ -14,217 +18,185 @@ export const HARBOURS = { ventotene: 'Ventotene', ponza: 'Ponza', capri: 'Capri'
 export const newCode = (random = Math.random) => Array.from({ length: CODE_LENGTH }, () => ALPHABET[Math.floor(random() * ALPHABET.length)]).join('');
 export const cleanCode = (text) => String(text ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
 
+const BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
 const merge = (state, patch) => {
   for (const [k, v] of Object.entries(patch)) { if (k === '__proto__') continue; if (v === null) delete state[k]; else state[k] = v; }
   return state;
 };
 const plain = (v) => v && typeof v === 'object' && !Array.isArray(v);
-const ERRORS = {
-  'peer-unavailable': 'Nessuna sala con questo codice. Controlla di averlo scritto giusto.',
-  'browser-incompatible': 'Questo browser non permette il gioco online.',
-  full: 'La sala è piena.',
-  network: 'Non riesco a raggiungere il servizio per trovarsi. Controlla la connessione.',
-};
-
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
-const failure = (type, text) => Object.assign(new Error(text ?? ERRORS[type] ?? 'Il collegamento con la sala non riesce. Su reti aziendali o scolastiche può essere bloccato.'), { type });
+const ERRORS = {
+  network: 'Non riesco a raggiungere il servizio di gioco online. Controlla la connessione: su reti aziendali o scolastiche può essere bloccato.',
+  secure: 'Le sale private funzionano solo dalla pagina web del gioco.',
+};
+export const failure = (type, text) => Object.assign(new Error(text ?? ERRORS[type] ?? 'Il collegamento con la sala non riesce.'), { type });
 
 class Base {
-  constructor() { this.onState = this.onLeave = this.onDown = this.onUp = this.onError = this.onWait = this.onTaken = () => {}; this.mine = {}; }
-  /** Riassunto della sala per chi guarda l'elenco. */
-  announce(info) { this.info = info; }
-  drop() {}
+  constructor() { this.onState = this.onLeave = this.onDown = this.onUp = this.onTaken = () => {}; this.mine = {}; }
   wake() {}
 }
 
-const TEND = 2000;         // ogni quanto si controlla che tutto sia vivo
-const GUEST_SILENCE = 8000; // senza notizie da chi ospita si richiama
-const HOST_SILENCE = 20000; // senza notizie da un ospite lo si considera lontano
-const PATIENCE = 10 * 60000; // quanto si insiste prima di arrendersi
+const HEART = 2500;   // ogni quanto si ripete lo stato intero: ripara i messaggi persi e dice "ci sono"
+const SILENCE = 9000; // senza notizie da tanto una persona risulta lontana
+const FAST = new Set(['s', 'b', 't', 'echo', 'ping']); // campi che cambiano di continuo: per questi basta un servizio solo
+const text = new TextEncoder(), words = new TextDecoder();
 
-export class PeerSala extends Base {
-  /** `server`: { host, port, path, secure, key } di un PeerServer proprio; altrimenti quello pubblico. */
-  constructor({ server = null, Peer = null, limit = 11 } = {}) { super(); Object.assign(this, { server, Peer, limit, links: new Map(), states: new Map() }); }
-
-  /**
-   * Si registra al servizio per trovarsi. Con lo stesso `token` si può riprendere il proprio posto dopo una ricarica:
-   * in quel caso il servizio non manda conferma, quindi basta che la linea resti aperta.
-   */
-  async #register(id, token) {
-    this.Peer ??= (await import('peerjs')).Peer;
-    const options = { debug: 0, ...(this.server ?? {}), ...(token && { token }) };
-    return new Promise((resolve, reject) => {
-      const peer = id ? new this.Peer(id, options) : new this.Peer(options);
-      let quiet = 0;
-      const stop = () => { clearTimeout(limit); clearInterval(watch); peer.off('error', fail); peer.off('open', done); };
-      const done = () => { stop(); if (this.closed) { peer.destroy(); reject(failure('closed')); } else resolve(peer); };
-      const fail = (e) => { stop(); peer.destroy(); reject(failure(e.type in ERRORS || e.type === 'unavailable-id' ? e.type : 'network')); };
-      const limit = setTimeout(() => fail({ type: 'network' }), 12000);
-      const watch = setInterval(() => { if (token && this.#wired(peer) && ++quiet >= 8) done(); }, 250);
-      peer.on('open', done); peer.on('error', fail);
+export class Ponte extends Base {
+  settle = 1600; // ms entro cui chi è già in sala ha risposto
+  constructor({ pid = `g${Math.random().toString(36).slice(2, 12)}`, urls = BROKERS, Socket } = {}) {
+    super(); this.pid = pid; this.boot = Date.now(); this.n = 0; this.peers = new Map(); this.down = true; this.chain = Promise.resolve();
+    this.lines = urls.map((url, i) => {
+      const line = new Mqtt(url, Socket && { Socket });
+      line.bit = 1 << i;
+      line.onUp = () => { this.#hello(line); this.#status(); };
+      line.onDown = () => this.#status();
+      line.onMessage = (topic, bytes) => this.#receive(topic, bytes);
+      return line;
     });
   }
-  #wired(peer) { return peer.socket?._socket?.readyState === 1; }
-
-  /* ---- chi ospita ---- */
-  /** Apre la sala. Senza `code` ne inventa uno; con lo stesso codice e token riapre quella di prima. */
-  async host(code = null, token = null) {
-    this.token = token ?? newCode() + newCode() + newCode();
-    for (let i = 0; ; i++) {
-      const name = code ?? newCode();
-      try { this.peer = await this.#register(PREFIX + name, this.token); this.code = name; break; } catch (e) { if (e.type !== 'unavailable-id' || code || i > 4) throw e; }
-    }
-    this.id = PREFIX + this.code; this.hosting = true; this.beat = Date.now();
-    this.#attach();
-    this.flusher = setInterval(() => this.#flush(), 60); this.timer = setInterval(() => this.#tend(), TEND);
-    return this.code;
-  }
-  #attach() {
-    const { peer } = this;
-    peer.on('connection', (link) => this.#welcome(link));
-    peer.on('error', (e) => { if (e.type === 'unavailable-id' && !this.closed) this.onTaken(); });
-  }
-  /** Tiene in piedi l'iscrizione al servizio: se cade o la pagina è stata sospesa si registra di nuovo con lo stesso codice. */
-  async #revive(force) {
-    const { peer } = this, now = Date.now();
-    if (this.reviving || (!force && now - (this.revived ?? 0) < 3000)) return;
-    if (!force && !peer.destroyed && !peer.disconnected && this.#wired(peer)) return;
-    if (!force && !peer.destroyed && !peer.disconnected && now - (this.revived ?? 0) < 9000) return; // si sta già collegando
-    this.revived = now; this.reviving = true;
-    try {
-      if (peer.destroyed) { this.peer = await this.#register(this.id, this.token); this.#attach(); } else { if (!peer.disconnected) peer.disconnect(); peer.reconnect(); }
-    } catch (e) { if (e.type === 'unavailable-id' && !this.closed) this.onTaken(); } finally { this.reviving = false; }
-  }
-  #welcome(link) {
-    if (link.metadata?.probe) { link.on('open', () => { link.send({ info: this.info ?? null }); setTimeout(() => link.close(), 1500); }); return; }
-    link.on('open', () => {
-      if (this.links.size >= this.limit - 1 && !this.links.has(link.peer)) { link.send({ full: 1 }); setTimeout(() => link.close(), 500); return; }
-      const old = this.links.get(link.peer);
-      this.links.set(link.peer, link); this.states.set(link.peer, {}); link.heard = Date.now(); old?.close();
-      link.send({ all: { [this.id]: this.mine, ...Object.fromEntries([...this.states].filter(([k]) => k !== link.peer)) } });
-    });
-    link.on('data', (m) => {
-      if (this.links.get(link.peer) !== link) return;
-      link.heard = Date.now();
-      if (!plain(m?.p) || JSON.stringify(m.p).length > 8000) return;
-      const state = merge(this.states.get(link.peer), m.p);
-      this.#queue(link.peer, m.p); this.onState(link.peer, state);
-    });
-    link.on('close', () => this.#gone(link)); link.on('error', () => this.#gone(link));
-    link.on('iceStateChanged', (s) => { if (s === 'failed' || s === 'closed') { link.close(); this.#gone(link); } });
-  }
-  #gone(link) {
-    if (this.links.get(link.peer) !== link) return;
-    this.links.delete(link.peer); this.states.delete(link.peer); (this.left ??= []).push(link.peer); this.onLeave(link.peer);
-  }
-  drop(id) { const link = this.links.get(id); if (link) setTimeout(() => { link.close(); this.#gone(link); }, 400); }
-  #queue(from, patch) { const q = this.waiting ??= {}; q[from] = { ...(q[from] ?? {}), ...patch }; }
-  /** Chi ospita ritrasmette a tutti, in un solo messaggio ogni 60 ms. */
-  #flush() {
-    const { waiting, left } = this; this.waiting = null; this.left = null;
-    if (!waiting && !left) return;
-    for (const [id, link] of this.links) {
-      const s = waiting && Object.fromEntries(Object.entries(waiting).filter(([from]) => from !== id));
-      const clogged = (link.dataChannel?.bufferedAmount ?? 0) > 120000;
-      if (!clogged || left) link.send({ ...(s && Object.keys(s).length && { s }), ...(left && { left }) });
-    }
-  }
-
-  /* ---- chi entra ---- */
-  /** `patient`: se nessuno risponde si aspetta, perché spesso chi ospita è uscito un attimo per mandare il codice. */
-  async join(code, { patient = false } = {}) {
-    this.code = code; this.hostId = PREFIX + code;
-    for (const start = Date.now(); ;) {
-      try { await this.#connect(); break; } catch (e) {
-        if (this.closed) throw failure('closed', '');
-        if (!patient || e.type === 'full' || e.type === 'browser-incompatible' || Date.now() - start > PATIENCE) { this.close(); throw e; }
-        this.onWait(e); await wait(2500);
-        if (this.closed) throw failure('closed', '');
-      }
-    }
-    this.beat = Date.now(); this.timer = setInterval(() => this.#tend(), TEND);
-  }
+  get links() { return this.lines.reduce((m, l) => m | (l.up ? l.bit : 0), 0); }
   async #connect() {
-    if (!this.peer || this.peer.destroyed || this.peer.disconnected) { this.peer?.destroy(); this.peer = await this.#register(null); this.id = this.peer.id; }
-    try { await this.#dial(); } catch (e) { if (e.type !== 'peer-unavailable') { this.peer?.destroy(); this.peer = null; } throw e; }
-  }
-  #dial() {
-    return new Promise((resolve, reject) => {
-      const { peer } = this, link = peer.connect(this.hostId, { reliable: true, serialization: 'json' });
-      if (!link) { reject(failure('network')); return; }
-      let open = false;
-      const fail = (e) => { if (open) return; clearTimeout(timer); peer.off('error', fail); link.close(); reject(failure(e?.type)); };
-      const timer = setTimeout(fail, 9000, { type: 'timeout' });
-      peer.on('error', fail);
-      link.on('data', (m) => {
-        if (m?.full) { fail({ type: 'full' }); return; }
-        if (!open) { open = true; clearTimeout(timer); peer.off('error', fail); peer.on('error', () => {}); this.link = link; this.#send(this.mine); resolve(); }
-        if (this.link !== link) return;
-        this.heard = Date.now();
-        const all = m?.all ?? m?.s;
-        if (plain(m?.all)) for (const id of [...this.states.keys()]) if (!(id in m.all)) { this.states.delete(id); this.onLeave(id); }
-        if (plain(all)) for (const [id, patch] of Object.entries(all)) if (plain(patch)) { if (m.all) this.states.set(id, {}); const s = merge(this.states.get(id) ?? this.states.set(id, {}).get(id), patch); this.onState(id, s); }
-        if (Array.isArray(m?.left)) for (const id of m.left) if (this.states.delete(id)) this.onLeave(id);
-      });
-      const lost = () => { if (this.link === link) this.#lost(); };
-      link.on('close', lost); link.on('iceStateChanged', (s) => { if (s === 'failed' || s === 'closed') lost(); });
-    });
-  }
-  async #lost() {
-    const { link } = this; this.link = null; link?.close();
-    if (this.closed || this.retrying) return;
-    this.retrying = true; this.onDown();
-    for (const start = Date.now(); !this.closed && Date.now() - start < PATIENCE;) {
-      await wait(1500);
-      if (this.closed) return;
-      try { await this.#connect(); this.retrying = false; this.beat = Date.now(); this.onUp(); return; } catch (e) { if (e.type === 'full') break; }
+    for (const l of this.lines) l.connect();
+    this.stop = every(1000, () => this.#tend());
+    for (const t0 = Date.now(); !this.links; await wait(60)) {
+      if (this.closed) throw failure('closed', '');
+      if (Date.now() - t0 > 14000) { this.close(); throw failure('network'); }
     }
-    this.retrying = false;
-    if (!this.closed) this.onError('Collegamento perso.', 'lost');
   }
-  #send(p) { if (this.link?.open && (this.link.dataChannel?.bufferedAmount ?? 0) < 120000) this.link.send({ p }); }
-
-  /* ---- per tutti ---- */
+  /** Entra nel canale della sala. Il codice privato non viaggia mai: dà il nome al canale e la chiave che lo cifra. */
+  async open(code) {
+    this.code = code;
+    if (code in HARBOURS) this.topic = `${PREFIX}/${code}`;
+    else {
+      const { subtle } = globalThis.crypto ?? {};
+      if (!subtle) throw failure('secure');
+      const hash = async (salt) => new Uint8Array(await subtle.digest('SHA-256', text.encode(`${salt}:${code}`)));
+      this.topic = `${PREFIX}/p/${[...(await hash('canale')).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+      this.key = await subtle.importKey('raw', await hash('chiave'), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    }
+    this.port = `${PREFIX}/porti`;
+    for (const l of this.lines) { l.subscribe(this.topic); if (code in HARBOURS) l.subscribe(this.port); }
+    await this.#connect();
+  }
+  #hello(line) { if (!this.topic) { this.#port({ k: 'q' }); this.#me(); return; } this.#send('q', null, [line]); }
+  #status() {
+    const on = !!this.links;
+    if (on && this.topic) this.#whole(); // gli altri devono sapere subito da dove passo
+    if (on && this.down) { for (const p of this.peers.values()) p.at = Date.now(); clearTimeout(this.falling); this.down = false; if (this.told) { this.told = false; this.onUp(); } }
+    if (!on && !this.down) { this.down = true; clearTimeout(this.falling); this.falling = setTimeout(() => { if (!this.closed && this.down) { this.told = true; this.onDown(); } }, 2500); }
+  }
   #tend() {
-    if (this.closed) return;
-    const now = Date.now(), slept = now - this.beat > 6000; this.beat = now; // pagina sospesa dal telefono
-    if (this.hosting) {
-      for (const link of [...this.links.values()]) {
-        if (slept) link.heard = now; else if (now - link.heard > HOST_SILENCE) { link.close(); this.#gone(link); continue; }
-        if (link.open) link.send({ k: 1 });
-      }
-      this.#revive(slept);
-    } else if (this.link) {
-      if (slept) this.heard = now - GUEST_SILENCE + 3500; else if (now - this.heard > GUEST_SILENCE) { this.#lost(); return; }
-      if (this.link.open) this.link.send({ k: 1 });
-    }
+    const now = Date.now(), slept = now - (this.tended ?? now) > 4000; this.tended = now;
+    for (const l of this.lines) l.tend();
+    if (slept) for (const p of this.peers.values()) p.at = now; // pagina sospesa: si dà tempo a tutti di farsi sentire
+    if (this.topic && now - (this.sent ?? 0) >= HEART - 200) this.#whole();
+    for (const [id, p] of this.peers) if (now - p.at > SILENCE && !this.down) { this.peers.delete(id); this.onLeave(id); }
+    if (this.info && now - (this.announced ?? 0) >= 4000) this.#advertise();
+    if (this.menu && now - (this.greeted ?? 0) >= 4000) this.#me();
+    this.look?.();
   }
-  wake() { if (this.timer) this.#tend(); }
-  publish(patch) { merge(this.mine, patch); if (this.hosting) this.#queue(this.id, patch); else this.#send(patch); }
-  close() { this.closed = true; clearInterval(this.timer); clearInterval(this.flusher); if (this.hosting) this.#flush(); const { peer } = this; setTimeout(() => peer?.destroy(), this.hosting ? 200 : 0); this.links.clear(); this.states.clear(); }
+  /** Servizio che basta per i messaggi frequenti: il primo che hanno tutti. Se non c'è, si usano tutti. */
+  #route() {
+    let common = this.links;
+    for (const p of this.peers.values()) common &= p.links;
+    return common ? [this.lines.find((l) => common & l.bit)] : this.lines;
+  }
+  #whole() { this.sent = Date.now(); this.#send('f', this.mine); }
+  publish(patch) {
+    merge(this.mine, patch);
+    if (this.topic && !this.closed) this.#send('p', patch, Object.keys(patch).every((k) => FAST.has(k)) ? this.#route() : this.lines);
+  }
+  #send(kind, data, lines = this.lines) {
+    const bytes = text.encode(JSON.stringify([this.pid, this.boot, ++this.n, kind, this.links, data])), { topic, key } = this;
+    if (!key) { for (const l of lines) l.publish(topic, bytes); return; }
+    // Cifratura in fila: i messaggi partono nell'ordine in cui sono nati.
+    this.chain = this.chain.then(async () => {
+      const iv = crypto.getRandomValues(new Uint8Array(12)), sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes)), out = new Uint8Array(12 + sealed.length);
+      out.set(iv); out.set(sealed, 12); for (const l of lines) l.publish(topic, out);
+    }).catch(() => {});
+  }
+  #receive(topic, bytes) {
+    if (this.closed) return;
+    if (topic === this.port) { this.#news(bytes); return; }
+    if (topic !== this.topic) return;
+    if (!this.key) { this.#message(bytes); return; }
+    this.arrivals = (this.arrivals ?? Promise.resolve()).then(async () => this.#message(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, this.key, bytes.slice(12))))).catch(() => {});
+  }
+  #message(bytes) {
+    let m; try { m = JSON.parse(words.decode(bytes)); } catch { return; }
+    if (this.closed || !Array.isArray(m)) return;
+    const [id, boot, n, kind, links, data] = m;
+    if (typeof id !== 'string' || id.length > 24 || !Number.isFinite(boot + n)) return;
+    if (id === this.pid) { if (boot > this.boot) { this.onTaken(); } return; } // sono io, entrato più tardi da un'altra parte
+    let p = this.peers.get(id);
+    if (p && (boot < p.boot || (boot === p.boot && n <= p.n))) return; // doppione dell'altro servizio, o pagina vecchia
+    if (kind === 'q') { if (Date.now() - (this.replied ?? 0) > 250) { this.replied = Date.now(); this.#whole(); } if (!p) return; }
+    if (!p || boot !== p.boot) {
+      if (kind !== 'f' || !plain(data)) { if (kind === 'p' && Date.now() - (this.asked ?? 0) > 700) { this.asked = Date.now(); this.#send('q', null); } return; }
+      this.peers.set(id, p = { boot });
+    }
+    Object.assign(p, { n, at: Date.now(), links: +links || 0 });
+    if (!plain(data)) return;
+    p.state = kind === 'f' ? data : merge({ ...p.state }, data);
+    this.onState(id, p.state);
+  }
 
-  /** Elenco delle sale pubbliche: chiede a ognuna chi c'è. `tell(code, info)` con null se è vuota. */
-  async browse(codes, tell) {
-    this.peer = await this.#register(null);
-    const asked = new Map();
-    const answer = (code, info) => { const q = asked.get(code); if (!q) return; clearTimeout(q.timer); asked.delete(code); setTimeout(() => q.link?.close(), 50); if (!this.closed) tell(code, info); };
-    this.peer.on('error', (e) => { const code = codes.find((c) => String(e.message).includes(PREFIX + c)); if (code) answer(code, null); });
-    const ask = () => {
-      if (this.closed || globalThis.document?.hidden) return;
-      if (this.peer.disconnected && !this.peer.destroyed) { this.peer.reconnect(); return; }
-      for (const code of codes) {
-        if (asked.has(code)) continue;
-        const link = this.peer.connect(PREFIX + code, { reliable: true, serialization: 'json', metadata: { probe: 1 } });
-        asked.set(code, { link, timer: setTimeout(() => answer(code, null), 9000) });
-        link?.on('data', (m) => answer(code, plain(m?.info) ? m.info : null));
-      }
+  /* ---- porto: chi c'è e dove ---- */
+  #port(m) { const bytes = text.encode(JSON.stringify({ ...m, id: this.pid })); for (const l of this.lines) l.publish(this.port, bytes); }
+  #advertise() { this.announced = Date.now(); this.#port({ k: 's', code: this.code, ...this.info }); }
+  #me() { this.greeted = Date.now(); if (this.menu) this.#port({ k: 'm', name: this.menu }); }
+  /** Riassunto della sala per chi guarda l'elenco; null se non c'è più nulla da dire. */
+  announce(info) {
+    const was = JSON.stringify(this.info ?? null); this.info = info;
+    if (JSON.stringify(info) === was) return;
+    if (info) this.#advertise(); else if (this.port) this.#port({ k: 's', code: this.code, n: 0 });
+  }
+  #news(bytes) {
+    let m; try { m = JSON.parse(words.decode(bytes)); } catch { return; }
+    if (!plain(m) || m.id === this.pid) return;
+    if (m.k === 'q') { if (this.info) this.#advertise(); if (this.menu) this.#me(); } else this.hear?.(m);
+  }
+  /**
+   * Sta al porto: `tell({ rooms, people })` a ogni novità. `rooms`: codice → riassunto, oppure null se è vuota;
+   * manca finché non si sa. `name` è come ci si presenta a chi guarda l'elenco, se si vuole.
+   */
+  async browse(codes, tell, name = '') {
+    this.port = `${PREFIX}/porti`; this.menu = name;
+    const rooms = new Map(), people = new Map(); let since = 0, last = '';
+    this.hear = (m) => {
+      const now = Date.now();
+      if (m.k === 's' && codes.includes(m.code)) rooms.set(m.code, { ...m, at: now });
+      if (m.k === 'm') { if (typeof m.name !== 'string' || !m.name) people.delete(m.id); else if (people.size < 60) people.set(m.id, { name: m.name, at: now }); }
+      this.look();
     };
-    ask(); this.timer = setInterval(ask, 12000); this.refresh = ask;
+    this.look = () => {
+      if (this.down || !since) { if (last !== 'giù' && this.down && since) { last = 'giù'; tell(null); } return; }
+      const now = Date.now(), known = now - since > 1500;
+      for (const [id, p] of people) if (now - p.at > 10000) people.delete(id);
+      const out = { rooms: Object.fromEntries(codes.map((c) => { const r = rooms.get(c); return [c, r && r.n && now - r.at < 11000 ? r : known ? null : undefined]; })), people: [...people.values()].map((p) => p.name) };
+      const key = JSON.stringify(out, (k, v) => (k === 'at' ? undefined : v === undefined ? 0 : v));
+      if (key !== last) { last = key; tell(out); }
+    };
+    for (const l of this.lines) l.subscribe(this.port);
+    await this.#connect(); since = Date.now(); setTimeout(() => this.look?.(), 1600);
+  }
+  greet(name) { if (name === this.menu) return; if (!name) this.#port({ k: 'm', name: '' }); this.menu = name; this.#me(); }
+  wake() { for (const l of this.lines) l.wake(); if (this.links && this.topic) { this.#whole(); this.#send('q', null); } }
+  close() {
+    if (this.closed) return;
+    if (this.info) this.announce(null);
+    if (this.menu) this.#port({ k: 'm', name: '' });
+    this.closed = true; this.look = this.hear = null; clearTimeout(this.falling); this.stop?.();
+    const { lines } = this; this.chain.finally(() => { for (const l of lines) l.close(); });
   }
 }
 
-/** Stanza di un artifact di Claude: si incontra chi ha aperto la stessa pagina con il proprio account. */
+/**
+ * Stanza di un artifact pubblicato su Claude: la presenza di ognuno è il suo stato, e la piattaforma la fa girare fra chi è
+ * collegato con un account Claude.
+ */
 export class StanzaClaude extends Base {
+  settle = 2600;
   constructor(claude = globalThis.claude) { super(); this.claude = claude; }
   async #hall() {
     if (this.hall) return this.hall;
@@ -232,51 +204,36 @@ export class StanzaClaude extends Base {
     if (!room) throw failure('closed-room', 'Qui il gioco online non è disponibile. Tu e i tuoi amici dovete aprire il gioco con un account Claude, oppure usare la pagina web.');
     return this.hall = room;
   }
-  async #enter(code) {
-    this.room = await (await this.#hall()).join(PREFIX + code.toLowerCase());
+  async open(code) {
+    this.room = await (await this.#hall()).join(`${PREFIX}-${code.toLowerCase()}`);
     this.code = code;
-    this.stop = this.room.onPeers((change) => this.#peers(change), () => { if (!this.closed) { this.onDown(); this.onError('Collegamento perso.', 'lost'); } });
+    this.stop = this.room.onPeers((change) => this.#peers(change), () => { if (!this.closed) this.onDown(); });
     this.stopLine = this.room.onConnection((on) => { if (on === this.on) return; const first = this.on === undefined; this.on = on; if (!first) (on ? this.onUp : this.onDown)(); });
-    await wait(2500); // gli altri rispondono entro un paio di secondi
+    this.publish(this.mine);
   }
   #peers({ joined, updated, left }) {
-    for (const p of [...joined, ...updated]) {
-      if (p.sameTab) { this.id = p.peer; continue; }
-      if (p.kind === 'agent') continue;
-      // Due che aprono insieme la stessa sala pubblica: la tiene uno solo, scelto allo stesso modo da entrambi.
-      if (this.hosting && p.presence?.host && p.peer < this.id) { this.onTaken(); return; }
-      this.onState(p.peer, p.presence);
-    }
+    for (const p of [...joined, ...updated]) if (!p.sameTab && p.kind !== 'agent') this.onState(p.peer, p.presence);
     for (const p of left) this.onLeave(p.peer);
   }
-  #led() { return this.room.peers().some((p) => !p.sameTab && p.presence?.host && !p.presence.bye); }
-  async host(code = null) {
-    await this.#enter(code ?? newCode());
-    if (code && this.#led()) { this.close(); throw failure('unavailable-id'); }
-    this.hosting = true; return this.code;
-  }
-  async join(code, { patient = false } = {}) {
-    await this.#enter(code);
-    for (const start = Date.now(); !this.#led();) {
-      if (this.closed) throw failure('closed', '');
-      if (!patient || Date.now() - start > PATIENCE) { this.close(); throw failure('peer-unavailable'); }
-      this.onWait(failure('peer-unavailable')); await wait(1000);
-    }
-  }
-  announce(info) { const text = JSON.stringify(info); if (text === this.told) return; this.told = text; this.hall?.presence({ sala: info ? { code: this.code, ...info } : null }).catch(() => {}); }
-  publish(patch) { this.room?.presence(patch).catch(() => {}); }
-  close() { this.closed = true; clearInterval(this.timer); this.stop?.(); this.stopLine?.(); if (this.told) this.announce(null); this.room?.leave().catch(() => {}); }
-  async browse(codes, tell) {
-    const hall = await this.#hall();
-    this.refresh = () => { const open = hall.peers().map((p) => p.presence?.sala).filter(plain); for (const code of codes) tell(code, open.find((s) => s.code === code) ?? null); };
+  announce(info) { const said = JSON.stringify(info ?? null); if (said === this.told) return; this.told = said; this.hall?.presence({ sala: info ? { code: this.code, ...info } : null }).catch(() => {}); }
+  publish(patch) { merge(this.mine, patch); this.room?.presence(patch).catch(() => {}); }
+  close() { if (this.closed) return; if (this.told) this.announce(null); if (this.menu) this.hall?.presence({ chi: null }).catch(() => {}); this.closed = true; this.stop?.(); this.stopLine?.(); this.room?.leave().catch(() => {}); }
+  async browse(codes, tell, name = '') {
+    const hall = await this.#hall(); let known = false;
+    this.refresh = () => {
+      const others = hall.peers().filter((p) => !p.sameTab), open = others.map((p) => p.presence?.sala).filter(plain);
+      tell({ rooms: Object.fromEntries(codes.map((code) => [code, open.find((s) => s.code === code) ?? (known ? null : undefined)])), people: others.map((p) => p.presence?.chi).filter((n) => typeof n === 'string') });
+    };
+    this.greet(name);
     this.stop = hall.onPeers(() => { if (!this.closed) this.refresh(); });
-    setTimeout(() => { if (!this.closed) this.refresh(); }, 2000);
+    setTimeout(() => { known = true; if (!this.closed) this.refresh(); }, 2000);
   }
+  greet(name) { if (name === this.menu) return; this.menu = name; this.hall?.presence({ chi: name || null }).catch(() => {}); }
 }
 
-/** Dentro un artifact si usa la sua stanza, altrove il collegamento diretto. */
-export function chooseTransport() {
+/** Dentro un artifact si usa la sua stanza, altrove il ponte. */
+export function chooseTransport(pid) {
   if (globalThis.claude?.use) return new StanzaClaude();
-  const host = import.meta.env?.VITE_PEER_HOST;
-  return new PeerSala({ server: host ? { host, port: +(import.meta.env.VITE_PEER_PORT ?? 443), path: import.meta.env.VITE_PEER_PATH ?? '/', secure: import.meta.env.VITE_PEER_SECURE !== 'false' } : null });
+  const own = import.meta.env?.VITE_BROKERS;
+  return new Ponte({ pid, ...(own && { urls: own.split(',') }) });
 }

@@ -12,7 +12,7 @@ function startTip(world, entry) {
     return Math.abs(turn) > 3 ? `Vento girato di ${Math.round(Math.abs(turn))}°: conviene partire ${turn > 0 ? 'vicino al comitato' : 'vicino alla boa'}` : null;
   }
   const { gap, time } = race.toLine(entry);
-  if (gap < 0) return 'Sei oltre la linea: rientra prima del via';
+  if (gap < 0) return 'Sei oltre la linea: rientra prima del via o prendi penalità';
   if (world.starting && world.helm === 0) return null; // ci pensa il pilota
   if (time === null) return left < 35 ? 'Punta la linea: il via è vicino' : null;
   const early = Math.round(left - time);
@@ -23,7 +23,6 @@ function startTip(world, entry) {
 export function advice(world) {
   const { race, player: b, assist } = world, entry = race.player;
   const heel = Math.abs(b.heelSteady), twa = Math.abs(b.steady?.twa ?? b.twa);
-  if (entry.ocs) return 'Partenza anticipata: torna sotto la linea e riattraversala';
   if (b.irons && b.speed < 2) return 'Sei fermo nel vento: poggia per riprendere velocità';
   if (heel > 36) return assist.trim ? 'Sbandamento eccessivo: riduci tela o poggia' : 'Sbandamento eccessivo: lasca la randa';
   if (b.kiteStress > 0.45) return `${SAIL[b.headsail][0]} sta per rompersi: ammaina`;

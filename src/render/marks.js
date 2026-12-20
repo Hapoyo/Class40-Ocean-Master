@@ -77,7 +77,7 @@ export class CourseView {
       this.committee = add(committeeBoat(), boatBody);
       const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 3, 6), new THREE.MeshStandardMaterial({ color: 0xc8ced0, roughness: 0.4 }));
       yard.rotation.z = Math.PI / 2; yard.position.set(0, 5.7, -1); this.committee.add(yard);
-      this.signals = [[CLASS_FLAG, 1.35, 300, 0], [P_FLAG, -1.35, 240, 60]].map(([draw, x, up, down]) => { const flag = signalFlag(draw); flag.position.set(x, 2.2, -1); flag.visible = false; this.committee.add(flag); return { flag, up, down }; });
+      this.signals = [[CLASS_FLAG, 1.35, race.signals[0].at, 0], [P_FLAG, -1.35, race.signals[1].at, race.signals[2].at]].map(([draw, x, up, down]) => { const flag = signalFlag(draw); flag.position.set(x, 2.2, -1); flag.visible = false; this.committee.add(flag); return { flag, up, down }; });
       const { pin, committee } = course.line;
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(61 * 3), 3));
       this.line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.85 }));

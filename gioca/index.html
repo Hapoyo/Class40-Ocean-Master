@@ -7,8 +7,8 @@
 <meta name="claude:search" content="Simulatore di regata 3D su un Class40, in italiano. Si timona, si regolano randa, fiocco e gennaker, si prendono terzaroli e si travasa la zavorra in regate con avversari, partenza, boe e classifica. Funziona su telefono e computer. Barca bianca e arancio su mare blu.">
 <meta name="theme-color" content="#0b1e2b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1e2b'/%3E%3Cpath d='M15 4v19H6z' fill='%23f2f3ee'/%3E%3Cpath d='M17 7l8 16h-8z' fill='%23f07a3a'/%3E%3Cpath d='M5 25h22l-3 4H8z' fill='%23f2f3ee'/%3E%3C/svg%3E">
-  <script type="module" crossorigin src="./assets/index-BA0i-5Cd.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CAteZ5JC.css">
+  <script type="module" crossorigin src="./assets/index-CbSlIjS6.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CZQflMWx.css">
 </head>
 <body data-view="boot">
 <div id="scene" aria-hidden="true"></div>
@@ -22,14 +22,16 @@
       <div id="online" hidden>
         <div id="doorway">
           <label class="field">Il tuo nome<input id="myName" maxlength="14" autocomplete="nickname" placeholder="Come ti vedono gli altri"></label>
-          <div class="rooms"><strong>Sale pubbliche</strong><ul id="harbours"></ul></div>
+          <button type="button" class="btn" id="back" hidden></button>
+          <div class="rooms"><strong>Sale pubbliche</strong><ul id="harbours"></ul><p id="people" class="note" role="status"></p></div>
           <div class="rooms"><strong>Sala privata</strong>
             <div class="doors"><button type="button" class="btn" id="openRoom">Apri una sala</button><span>oppure</span><label class="field">Codice ricevuto<input id="roomCode" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label><button type="button" class="btn" id="joinRoom">Entra</button></div>
           </div>
-          <p class="note">I browser si collegano fra loro: chi è in sala può vedere il tuo indirizzo di rete. Nelle sale pubbliche può entrare chiunque abbia il gioco.</p>
+          <p class="note">Il nome lo vede chiunque sia online. Nelle sale pubbliche può entrare chiunque abbia il gioco, in quelle private solo chi ha il codice.</p>
         </div>
         <div id="room" hidden>
           <div class="code"><small id="codeLabel">Codice della sala</small><strong id="codeOut"></strong><button type="button" class="btn" id="invite">Invita</button></div>
+          <p id="crewCount" class="note" role="status"></p>
           <ul id="crewList"></ul><p id="raceCard" class="note"></p>
           <button type="button" class="btn" id="leaveRoom">Esci dalla sala</button>
         </div>
@@ -59,6 +61,7 @@
         <p class="note">Dati <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0), uso non commerciale. Previsioni per il gioco, non per navigare.</p>
       </div>
     </fieldset>
+    <fieldset id="timerBox"><legend>Attesa prima del via</legend><div class="seg" id="countdown"></div></fieldset>
     <fieldset id="levelBox"><legend>Avversari</legend><div class="seg" id="levels"></div>
       <div class="slider" id="rivalsRow"><label for="setRivals">Barche</label><input id="setRivals" type="range" min="1" max="10" step="1"><output id="setRivalsOut"></output></div></fieldset>
     <fieldset><legend>Luce</legend><div class="seg" id="daytimes"></div></fieldset>
@@ -99,7 +102,7 @@
     <div class="row"><span>Prua</span><div class="seg" id="headsail"></div></div>
     <div class="row"><span>Zavorra</span><div class="seg" id="ballast"></div></div>
     <div class="slider" id="libero" hidden><label for="windNow">Vento</label><input id="windNow" type="range" min="6" max="38" step="1"><output id="windNowOut"></output></div>
-    <div class="row aids"><label class="check"><input type="checkbox" id="trim"><span>Scotte auto</span></label><label class="check"><input type="checkbox" id="crew"><span>Manovre auto</span></label><label class="check"><input type="checkbox" id="flow"><span>Flusso vento</span></label></div>
+    <div class="row aids"><label class="check"><input type="checkbox" id="trim"><span>Scotte auto</span></label><label class="check"><input type="checkbox" id="crew"><span>Manovre auto</span></label></div>
     <div id="wear" class="note"></div>
   </section>
 
@@ -129,7 +132,8 @@
   <label class="check"><input type="checkbox" id="sound"><span>Suoni</span></label>
   <details id="help"><summary>Comandi e come si regola la barca</summary>
     <ul class="keys" id="keys"></ul>
-    <p>La partenza dura cinque minuti: bandiera di classe a cinque, bandiera P a quattro, la P scende a un minuto, poi il via. In alto leggi quanto manca alla linea e in quanti secondi ci arrivi. Se la tagli prima del via devi rientrare.</p>
+    <p>Il tempo di attesa prima del via lo scegli nel menu. La bandiera di classe apre la sequenza, poi sale la bandiera P, che scende all’ultimo minuto. In alto leggi quanto manca alla linea e in quanti secondi ci arrivi. Se al via sei già oltre la linea non devi rientrare: prendi 20 secondi di penalità, più 2 per ogni secondo di anticipo.</p>
+    <p>Precedenze: le mure a sinistra danno strada alle mure a dritta, chi è sopravento a chi è sottovento, chi è dietro a chi è davanti. Chi vira o cambia rotta lascia agli altri il tempo di scostarsi. Alle boe l’interno ha diritto allo spazio se era ingaggiato a tre lunghezze. In un contatto chi ha torto prende 30 secondi.</p>
     <p>La tacca sui cursori di randa e fiocco segna la regolazione giusta per il vento apparente del momento. Se lasci troppo, la vela fileggia. Se cazzi troppo, la barca sbanda e rallenta.</p>
     <p>Oltre i 25° di sbandamento il Class40 rallenta: riempi la zavorra sopravento o prendi una mano. Le chiazze scure sull’acqua sono raffiche in arrivo.</p>
     <p>La targhetta con la luce dice sempre chi timona. Verde: governa il pilota. Arancio: governi tu. Toccala per scegliere il modo del pilota e correggere la rotta con −10, −1, +1 e +10. Se prendi la barra il pilota si fa da parte, e riprende appena la lasci.</p>

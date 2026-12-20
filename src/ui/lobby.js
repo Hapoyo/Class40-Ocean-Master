@@ -1,159 +1,171 @@
 /**
  * Sale d'attesa delle regate fra amici, dentro il menu.
- * Pubbliche: quattro porti fissi, sempre in elenco. Chi entra per primo fa da comitato; se sparisce la guida passa a un altro.
- * Private: si entra solo col codice. La sala resta di chi l'ha aperta anche se esce dal gioco e poi torna.
+ * Pubbliche: quattro porti fissi, sempre in elenco, con i nomi di chi c'è. Private: si entra solo col codice.
+ * Se chi guida se ne va, la guida passa al primo dell'elenco e nessuno esce. Chi ricarica la pagina, la chiude o perde la linea
+ * ritrova da solo la sala e la barca; chi è uscito apposta trova il pulsante per rientrare.
  */
 import { COURSES } from '../race/course.js';
-import { FLEET, livery } from '../race/race.js';
+import { FLEET, livery, spell } from '../race/race.js';
 import { Session, cleanName } from '../net/session.js';
-import { CODE_LENGTH, HARBOURS, chooseTransport, cleanCode } from '../net/transport.js';
+import { every } from '../net/ticker.js';
+import { CODE_LENGTH, HARBOURS, chooseTransport, cleanCode, newCode } from '../net/transport.js';
 import { saveSettings } from '../services/storage.js';
 import { $, put } from './dom.js';
 
-const RECORD = 'class40-sala';
-const KEEP_HOURS = 6;     // per quanto si ricorda la sala dopo l'ultima volta
-const ALIVE = 6000;       // un'altra scheda che ha scritto da meno è ancora aperta
+const RECORD = 'class40-sala:', PID = 'class40-pid';
+const KEEP = 6 * 3.6e6;  // per quanto si ricorda la sala dopo l'ultima volta
 const read = (box, key) => { try { return JSON.parse(box()?.getItem(key) ?? 'null'); } catch { return null; } };
 const write = (box, key, value) => { try { if (value) box().setItem(key, JSON.stringify(value)); else box().removeItem(key); } catch { /* memoria chiusa: si gioca lo stesso */ } };
 const long = () => localStorage, short = () => sessionStorage;
-const random = (p) => p + Math.random().toString(36).slice(2, 12);
+const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`);
+const roomName = (code) => HARBOURS[code] ?? code;
+
+/**
+ * Chi sono: la stessa persona a ogni ritorno con questo browser, ma due schede aperte insieme sono due persone.
+ * Un lucchetto del browser dice se l'identità è già in uso; si apre da solo quando la scheda si chiude.
+ */
+async function identify() {
+  const hold = (id) => new Promise((done) => {
+    if (!navigator.locks) { done(Date.now() - (read(long, RECORD + id)?.beat ?? 0) > 6000); return; }
+    navigator.locks.request(`class40-${id}`, { ifAvailable: true }, (lock) => { done(!!lock); return lock ? new Promise(() => {}) : undefined; }).catch(() => done(true));
+  });
+  const mine = read(short, PID), usual = read(long, PID);
+  for (const id of [mine, mine, usual]) { // due volte la propria: dopo una ricarica il lucchetto può aprirsi con un attimo di ritardo
+    if (typeof id !== 'string') continue;
+    if (await hold(id)) { write(short, PID, id); return id; }
+    await new Promise((r) => { setTimeout(r, 250); });
+  }
+  const id = `g${Math.random().toString(36).slice(2, 12)}`;
+  await hold(id); write(short, PID, id); if (!usual) write(long, PID, id);
+  return id;
+}
 
 export class Lobby {
-  constructor(settings, { onRace, onLobby, onEnd, onNotice, onChange, transport = chooseTransport }) {
-    Object.assign(this, { settings, onRace, onLobby, onEnd, onNotice, onChange, transport, session: null, opening: null, infos: {} });
-    $('myName').value = settings.name; $('myName').oninput = () => { settings.name = $('myName').value; };
+  constructor(settings, { onRace, onLobby, onEnd, onNotice, onChange, onLead, onOpen, transport = chooseTransport }) {
+    Object.assign(this, { settings, onRace, onLobby, onEnd, onNotice, onChange, onLead, onOpen, transport, session: null, opening: null });
+    $('myName').value = settings.name; $('myName').oninput = () => { settings.name = $('myName').value; this.watcher?.greet(cleanName(settings.name, '')); };
     $('openRoom').onclick = () => this.open();
     $('joinRoom').onclick = () => this.enter($('roomCode').value);
     $('roomCode').oninput = () => { $('roomCode').value = $('roomCode').value.toUpperCase(); };
     for (const id of ['myName', 'roomCode']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (id === 'roomCode') this.enter($('roomCode').value); else e.target.blur(); } });
     $('leaveRoom').onclick = () => this.leave(); $('cancelJoin').onclick = () => this.leave();
-    $('invite').onclick = () => this.invite();
+    $('invite').onclick = () => this.invite(); $('back').onclick = () => this.#return(this.last);
     $('harbours').replaceChildren(...Object.entries(HARBOURS).map(([code, name]) => {
       const li = document.createElement('li'), text = document.createElement('span'), note = document.createElement('small'), button = document.createElement('button');
       text.textContent = name; note.id = `port-${code}`; note.textContent = 'Guardo chi c’è…'; button.type = 'button'; button.className = 'btn'; button.textContent = 'Entra'; button.setAttribute('aria-label', `Entra nella sala ${name}`);
       button.onclick = () => this.harbour(code); li.append(text, note, button); return li;
     }));
-    this.tab = read(short, 'class40-tab') ?? random('t'); write(short, 'class40-tab', this.tab);
-    this.pid = read(short, 'class40-pid') ?? random('g');
-    // Invito aperto da un link, oppure pagina ricaricata dal telefono mentre si era in sala.
-    const invited = cleanCode(/sala=([A-Za-z0-9]+)/.exec(location.hash)?.[1]), record = read(long, RECORD);
-    const mine = record && (record.tab === this.tab || Date.now() - record.beat > ALIVE) && Date.now() - record.at < KEEP_HOURS * 3.6e6;
-    if (mine && (!invited || invited === record.code)) { this.record = record; this.pid = record.pid; } else if (invited) $('roomCode').value = invited;
-    write(short, 'class40-pid', this.pid);
-    this.invited = !!this.record || !!invited;
-    setInterval(() => this.#tend(), 1000);
+    // Col battito del worker la sala resta viva anche con la scheda in secondo piano.
+    every(1000, () => this.#tend());
   }
   /** Da chiamare quando il gioco è pronto: si rientra da soli dove si era rimasti. */
-  resume() {
-    const { record } = this; this.record = null;
-    if (record) this.#enter(record.code, { role: record.role, token: record.token, saved: record.saved, again: true });
-    else if ($('roomCode').value && cleanName(this.settings.name, '')) this.enter($('roomCode').value);
+  async resume() {
+    const invited = cleanCode(/sala=([A-Za-z0-9]+)/.exec(location.hash)?.[1]);
+    this.pid = await identify();
+    try { for (const key of Object.keys(localStorage)) if (key === 'class40-sala' || (key.startsWith(RECORD) && Date.now() - (read(long, key)?.at ?? 0) > KEEP)) localStorage.removeItem(key); } catch { /* memoria chiusa */ }
+    this.last = read(long, RECORD + this.pid);
+    const { last } = this;
+    if (invited && invited !== last?.code) { $('roomCode').value = invited; this.onOpen(); if (cleanName(this.settings.name, '')) this.enter(invited); else { this.status('Scrivi il tuo nome e premi Entra.'); $('myName').focus(); } } else if (last && (!last.left || invited)) { this.onOpen(); this.#return(last, true); }
+    this.refresh();
   }
   get active() { return !!this.session; }
   get hosting() { return !!this.session?.hosting; }
   status(text) { put($('netStatus'), text); }
 
   #make(open) {
-    const s = new Session(this.transport(), { pid: this.pid, name: this.settings.name, open });
+    const s = new Session(this.transport(this.pid), { pid: this.pid, name: this.settings.name, open });
     s.onChange = () => { if (this.session === s) this.refresh(); };
-    s.onRace = (race) => this.onRace(race, s);
+    s.onRace = (race) => { this.session = s; this.opening = null; this.onRace(race, s); this.refresh(); };
     s.onLobby = () => { this.refresh(); this.onLobby(); };
     s.onNotice = (text, alert) => { if (this.session === s) { this.status(text); this.onNotice(text, alert); } };
-    s.onWait = (error) => { if (this.opening === s) this.status(error.type === 'peer-unavailable' || error.type === 'timeout' ? `Nella sala ${s.code} per ora non risponde nessuno. Entro appena chi ospita riapre il gioco. Intanto controlla il codice.` : error.message); };
+    s.onWait = () => { if (this.opening === s) this.status(`Nella sala ${s.code} per ora non c’è nessuno. Entro appena arriva qualcuno. Intanto controlla il codice.`); };
+    s.onLead = (cfg) => { if (this.session === s || this.opening === s) { this.session = s; this.onLead(cfg); } };
     s.onEnd = (text, why) => this.#ended(s, text, why);
     return s;
   }
-  /** Una sala pubblica non muore con chi la guidava: chi resta ci rientra, il primo dell'elenco prende la guida. */
   #ended(s, text, why) {
-    if (this.session !== s) return;
-    const rank = Math.max(0, s.crew.filter((c) => !c.away).slice(1).findIndex((c) => c.id === this.pid)), racing = s.phase === 'race';
-    this.session = null; this.onEnd(text, why);
-    if (s.open && !racing && why !== 'out') { this.status('Chi guidava è uscito: riapro la sala…'); this.refresh(); setTimeout(() => { if (!this.session && !this.opening) this.#enter(s.code, { again: true, lead: why !== 'taken' && !rank }); }, why === 'taken' ? 300 : 1200 + rank * 4000); return; }
-    this.#forget(); this.status(why === 'taken' ? 'La sala è aperta in un’altra scheda.' : text); this.refresh();
+    if (this.session !== s && this.opening !== s) return;
+    this.session = this.opening = null;
+    if (why === 'out' || why === 'taken') this.#forget(); else this.#step();
+    this.onEnd(text, why); this.status(why === 'taken' ? 'Sei entrato da un’altra scheda o da un altro dispositivo.' : text); this.refresh();
   }
-  /** Entra o apre. `role` host riapre la propria sala; nelle pubbliche si entra e, se è vuota, la si guida. */
-  async #enter(code, { role = null, token = null, saved = null, again = false, lead = false } = {}) {
-    if (this.opening || this.session) return;
+  async #enter(code, { lead, owner = null, saved = null, again = false } = {}) {
+    if (this.opening || this.session || !this.pid) return;
     const name = cleanName(this.settings.name, '');
     if (!name) { this.status('Scrivi prima il tuo nome.'); $('myName').focus(); return; }
     this.settings.name = name; $('myName').value = name; saveSettings(this.settings);
-    const open = code in HARBOURS;
-    this.status(role === 'host' && !code ? 'Apro la sala…' : again ? 'Rientro nella sala…' : 'Entro nella sala…');
-    const attempt = async (work) => {
-      const s = this.opening = this.#make(open); s.saved = saved; this.refresh();
-      try { await work(s); } catch (error) { s.close(); if (this.opening === s) this.opening = null; throw error; }
-      if (this.opening !== s) { s.close(); throw Object.assign(new Error(''), { type: 'closed' }); }
-      this.opening = null; this.session = s;
-      return s;
-    };
+    this.status(again ? 'Rientro nella sala…' : lead && !(code in HARBOURS) ? 'Apro la sala…' : 'Entro nella sala…');
+    const s = this.opening = this.#make(code in HARBOURS); this.refresh();
     try {
-      if (role === 'host') await this.#claim(attempt, code, token, saved);
-      else if (!open) await attempt((s) => s.join(code, { patient: true }));
-      else for (let i = 0; ; i++) {
-        if (i || !lead) try { await attempt((s) => s.join(code)); break; } catch (e) { if (!['peer-unavailable', 'timeout'].includes(e.type) || i > 4) throw e; }
-        try { await attempt((s) => s.host(code, random('k'))); break; } catch (e) { if (e.type !== 'unavailable-id') throw e; }
-      }
-      this.status(''); this.#remember();
-    } catch (error) { if (error.type !== 'closed') { this.status(error.message); this.#forget(); } }
+      await s.enter(code, { lead, owner, saved });
+      if (this.opening !== s && this.session !== s) { s.close(); return; }
+      this.opening = null; this.session = s; this.status(''); this.#remember();
+    } catch (error) {
+      if (this.opening === s || this.session === s) { this.opening = this.session = null; this.status(error.type === 'closed' ? '' : error.message); }
+      s.close();
+    }
     this.refresh();
   }
-  /** La propria sala privata: il codice può risultare occupato per un minuto, finché il servizio non dimentica la vecchia pagina. */
-  async #claim(attempt, code, token, saved) {
-    for (let i = 0; ; i++) {
-      try { await attempt((s) => s.host(code, token, saved)); return; } catch (e) {
-        if (e.type === 'unavailable-id' && code in HARBOURS) { await attempt((s) => s.join(code, { patient: true })); return; }
-        if (!['unavailable-id', 'network'].includes(e.type) || !code || i > 25) throw e;
-        const pause = this.opening = { close() {} }; this.status('Riapro la tua sala…'); this.refresh();
-        await new Promise((r) => { setTimeout(r, 3500); });
-        if (this.opening !== pause) throw Object.assign(new Error(''), { type: 'closed' });
-      }
-    }
-  }
-  open() { return this.#enter(null, { role: 'host' }); }
-  harbour(code) { return this.#enter(code); }
+  open() { return this.#enter(newCode(), { lead: true }); }
+  harbour(code) { const { last } = this; return this.#enter(code, { lead: true, saved: last?.code === code ? last.saved : null }); }
   enter(text) {
     const code = cleanCode(text);
     if (code.length !== CODE_LENGTH) { this.status(`Il codice ha ${CODE_LENGTH} caratteri.`); $('roomCode').focus(); return undefined; }
-    return this.#enter(code);
+    return this.#enter(code, { lead: this.last?.code === code && this.last.role === 'host', owner: this.last?.code === code ? this.last.owner : null });
   }
+  #return(last, again = true) { return last && this.#enter(last.code, { lead: last.code in HARBOURS || last.role === 'host', owner: last.owner, saved: last.saved, again }); }
   leave() {
-    const s = this.session ?? this.opening;
+    const s = this.session ?? this.opening, inside = !!this.session;
+    if (inside) this.#remember();
     this.session = this.opening = null;
-    s?.close(); this.#forget(); this.status(''); this.refresh();
+    s?.close(); if (inside) this.#step(); this.status(''); this.refresh();
   }
 
   /* ---- memoria della sala ---- */
   #remember() {
     const s = this.session;
     if (!s?.code) return;
-    const other = read(long, RECORD);
-    if (other && other.tab !== this.tab && other.code === s.code && other.pid === this.pid && Date.now() - other.beat < ALIVE) { s.onEnd = () => {}; this.session = null; s.transport.close(); s.ended = true; this.status('La sala è aperta in un’altra scheda.'); this.refresh(); this.onEnd('', 'taken'); return; }
-    write(long, RECORD, { code: s.code, role: s.hosting ? 'host' : 'guest', token: s.token, pid: this.pid, tab: this.tab, at: Date.now(), beat: Date.now(), saved: s.save() });
+    this.last = { code: s.code, role: s.hosting ? 'host' : 'guest', owner: s.owner, at: Date.now(), beat: Date.now(), saved: s.save() };
+    write(long, RECORD + this.pid, this.last);
   }
-  #forget() {
-    const record = read(long, RECORD);
-    if (record?.tab === this.tab) write(long, RECORD, null);
+  /** Uscito apposta: non si rientra da soli, ma il pulsante per tornare resta. */
+  #step() { if (this.last) { this.last = { ...this.last, left: 1 }; write(long, RECORD + this.pid, this.last); } this.#clean(); }
+  #forget() { this.last = null; write(long, RECORD + this.pid, null); this.#clean(); }
+  #clean() {
     if (/sala=/.test(location.hash)) { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* non importa */ } }
     $('roomCode').value = '';
   }
   #tend() {
     const { session } = this;
-    if (session) { session.tend(); if (this.session === session && ((this.turn = (this.turn ?? 0) + 1) % 2 || document.hidden)) this.#remember(); }
-    const watching = !session && !this.opening && this.settings.mode === 'online' && !$('menu').hidden && !document.hidden;
+    if (session) { session.tend(); if (this.session === session && ((this.turn = (this.turn ?? 0) + 1) % 3 === 0 || document.hidden)) this.#remember(); }
+    const watching = !session && !this.opening && this.pid && this.settings.mode === 'online' && !$('menu').hidden && !document.hidden;
     if (watching && !this.watcher) this.#watch(); else if (!watching && this.watcher) { this.watcher.close(); this.watcher = null; }
   }
   /** Il telefono ha sospeso la pagina e ora ci si torna, oppure sta per sospenderla. */
-  wake() { this.session?.transport.wake(); this.session?.tend(); this.watcher?.refresh?.(); }
-  sleep() { if (this.session) { this.#remember(); const r = read(long, RECORD); if (r?.tab === this.tab) write(long, RECORD, { ...r, beat: 0 }); } }
+  wake() { this.session?.transport.wake(); this.session?.tend(); this.watcher?.wake(); }
+  sleep() { if (this.session) this.#remember(); }
 
-  /* ---- elenco delle sale pubbliche ---- */
+  /* ---- chi è online ---- */
   #watch() {
-    const t = this.watcher = this.transport();
-    t.browse(Object.keys(HARBOURS), (code, info) => {
-      const n = Math.min(FLEET, Math.max(0, Math.round(+info?.n || 0)));
-      put($(`port-${code}`), !n ? 'Vuota: entra e guida tu' : `${n} ${n === 1 ? 'giocatore' : 'giocatori'}, ${info.race ? 'in regata' : 'in attesa'}${COURSES[info.course] ? `, ${COURSES[info.course].name.toLowerCase()}` : ''}${Number.isFinite(info.tws) ? `, ${Math.round(info.tws)} nodi` : ''}`);
-      $(`port-${code}`).classList.toggle('busy', !!n);
-    }).catch((error) => { for (const code of Object.keys(HARBOURS)) put($(`port-${code}`), 'Non riesco a vedere chi c’è'); if (!this.session) this.status(error.message); });
+    const t = this.watcher = this.transport(this.pid), codes = Object.keys(HARBOURS);
+    const unknown = (text) => { for (const code of codes) put($(`port-${code}`), text); put($('people'), ''); };
+    t.browse(codes, (news) => {
+      if (this.watcher !== t) return;
+      if (!news) { unknown('Linea caduta, riprovo…'); return; }
+      const online = news.people.map((n) => cleanName(n, '')).filter(Boolean).map((n) => `${n} (nel menu)`);
+      for (const code of codes) {
+        const info = news.rooms[code], note = $(`port-${code}`), n = Math.min(FLEET, Math.max(0, Math.round(+info?.n || 0)));
+        const names = (Array.isArray(info?.names) ? info.names.slice(0, FLEET) : []).map((x) => cleanName(x));
+        online.push(...names.map((x) => `${x} (${HARBOURS[code]})`));
+        put(note, info === undefined ? 'Guardo chi c’è…' : !n ? 'Vuota: entra e guida tu' : `${names.length ? list(names) : `${n} ${n === 1 ? 'giocatore' : 'giocatori'}`}, ${info.race ? 'in regata' : 'in attesa'}${COURSES[info.course] ? `. ${COURSES[info.course].name}` : ''}${Number.isFinite(info.tws) ? `, ${Math.round(info.tws)} nodi` : ''}`);
+        note.classList.toggle('busy', !!n);
+      }
+      put($('people'), online.length ? `Online adesso: ${list(online.slice(0, 14))}${online.length > 14 ? ` e altri ${online.length - 14}` : ''}.` : 'Online adesso ci sei solo tu.');
+    }, cleanName(this.settings.name, '')).catch((error) => {
+      if (error.type === 'closed') return;
+      unknown('Non riesco a vedere chi c’è'); if (!this.session) this.status(error.message);
+      if (this.watcher === t) setTimeout(() => { if (this.watcher === t) this.watcher = null; }, 15000); // si riprova più tardi
+    });
   }
 
   async invite() {
@@ -171,17 +183,19 @@ export class Lobby {
   refresh() {
     const s = this.session, guest = s && !s.hosting;
     $('doorway').hidden = !!s || !!this.opening; $('room').hidden = !s; $('cancelJoin').hidden = !this.opening;
+    $('back').hidden = !this.last || !!s || !!this.opening; if (this.last) put($('back'), `${this.last.saved?.race ? 'Rientra in regata' : 'Rientra in sala'}: ${roomName(this.last.code)}`);
     this.onChange?.();
     if (!s) return;
-    put($('codeLabel'), s.open ? 'Sala pubblica' : 'Codice della sala'); put($('codeOut'), HARBOURS[s.code] ?? s.code ?? ''); $('codeOut').classList.toggle('name', s.open);
+    put($('codeLabel'), s.open ? 'Sala pubblica' : 'Codice della sala'); put($('codeOut'), roomName(s.code) ?? ''); $('codeOut').classList.toggle('name', s.open);
+    put($('crewCount'), s.down ? 'Linea caduta, riprovo…' : s.present === 1 ? 'In sala ci sei solo tu' : `In sala siete in ${s.present}`);
     $('crewList').replaceChildren(...s.crew.map((c, i) => {
       const li = document.createElement('li'), dot = document.createElement('i'), name = document.createElement('span'), role = document.createElement('small');
-      dot.style.background = `#${livery(i).color.toString(16).padStart(6, '0')}`; name.textContent = c.name; role.textContent = [i === 0 && 'comitato', c.id === s.pid && 'tu', (c.away || (i === 0 && s.down)) && 'lontano dal gioco'].filter(Boolean).join(', ');
+      dot.style.background = `#${livery(i).color.toString(16).padStart(6, '0')}`; li.classList.toggle('away', !!c.away); name.textContent = c.name; role.textContent = [i === 0 && 'comitato', c.id === s.pid && 'tu', c.away && 'lontano dal gioco'].filter(Boolean).join(', ');
       li.append(dot, name, role);
       if (s.hosting && i) { const out = document.createElement('button'); out.type = 'button'; out.textContent = 'Togli'; out.setAttribute('aria-label', `Togli ${c.name} dalla sala`); out.onclick = () => s.remove(c.id); li.append(out); }
       return li;
     }));
     const { cfg } = s, pc = cfg ? Math.min(cfg.rivals, FLEET - s.crew.length) : 0;
-    put($('raceCard'), s.late ? 'C’è una regata in corso: entri alla prossima.' : guest && cfg ? `${COURSES[cfg.courseId].name}, vento ${Math.round(cfg.conditions.tws)} nodi${COURSES[cfg.courseId].legs.length && pc ? `, più ${pc} ${pc === 1 ? 'barca' : 'barche'} del computer` : ''}.` : s.hosting ? (s.crew.length > 1 ? 'Scegli percorso e vento qui sotto, poi dai il via.' : s.open ? 'Guidi tu: scegli percorso e vento. Chi entra lo vedi qui.' : 'Manda il codice agli amici. Puoi uscire dal gioco e tornare: la sala resta tua.') : '');
+    put($('raceCard'), s.late ? 'C’è una regata in corso senza barche libere: entri alla prossima.' : guest && cfg ? `${COURSES[cfg.courseId].name}, vento ${Math.round(cfg.conditions.tws)} nodi${COURSES[cfg.courseId].legs.length ? `, partenza dopo ${spell(cfg.countdown)}${pc ? `, più ${pc} ${pc === 1 ? 'barca' : 'barche'} del computer` : ''}` : ''}.` : s.hosting ? (s.crew.length > 1 ? 'Guidi tu: scegli percorso, vento e attesa qui sotto, poi dai il via.' : s.open ? 'Guidi tu: scegli percorso e vento. Chi entra lo vedi qui.' : 'Manda il codice agli amici. Puoi uscire dal gioco e tornare: la sala resta tua.') : '');
   }
 }

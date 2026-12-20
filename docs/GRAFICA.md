@@ -41,6 +41,6 @@ Nel GLB il colore dei vertici contiene la tinta (RGB) e la luce diffusa che arri
 ## Consumo
 
 - `src/render/pace.js` decide quando disegnare: 30 o 60 fotogrammi in regata, 10-30 nei menu, 2 in pausa. Se il ritmo non regge riduce la risoluzione in cinque passi, fino al 60%, poi la qualità.
-- A 60 fotogrammi ombre, riflessi e mappa larga della schiuma si rinnovano a turno.
+- A 60 fotogrammi riflessi e mappa larga della schiuma si rinnovano a turno. Le ombre no: un'ombra vecchia di un fotogramma fa lampeggiare le vele.
 - A qualità Bassa e Media la scena va dritta sullo schermo, già compressa nei toni. Il riflesso si disegna allo stesso modo e il mare ne ricostruisce la luce con l'inverso della curva ACES. Se fossero diversi, three.js cambierebbe programma a ogni materiale due volte per fotogramma.
 - Nel mare la ricerca degli scafi parte solo entro la distanza della barca più lontana che conta.

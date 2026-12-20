@@ -88,18 +88,6 @@ test('distanza e tempo dalla linea', () => {
   w.player.cog = 180; assert.equal(w.race.toLine(w.race.player).time, null);
 });
 
-test('chi anticipa la partenza deve rientrare', () => {
-  const w = new World({ conditions: { tws: 12, twd: 0 }, courseId: 'bastone', rivals: 0 });
-  w.race.clock = -0.5; Object.assign(w.player, { x: 0, z: -30 });
-  for (let i = 0; i < 60; i++) w.tick(STEP);
-  assert.ok(w.race.player.ocs && !w.race.player.started);
-  Object.assign(w.player, { x: 0, z: 20 }); w.tick(STEP);
-  assert.ok(!w.race.player.ocs);
-  w.pilot.set('route', w.player);
-  for (let i = 0; i < 60 * 60; i++) w.tick(STEP);
-  assert.ok(w.race.player.started);
-});
-
 test('virata e strambata assistite cambiano mure senza danni', () => {
   for (const twa of [45, 140]) {
     const w = new World({ conditions: { tws: 20, twd: 0, gust: 20, shift: 0 }, courseId: 'libera' });

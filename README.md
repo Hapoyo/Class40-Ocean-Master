@@ -1,4 +1,4 @@
-# Class40 Ocean Master 6.1
+# Class40 Ocean Master 6.2
 
 Simulatore di regata 3D su un Class40 moderno, per computer e telefono. Da solo contro dieci avversari o online con gli amici.
 
@@ -10,7 +10,7 @@ Il file non sta nel codice: si crea con `npm run build:single` (esce in `dist-si
 
 ## Regate fra amici
 
-Nel menu scegli **Con gli amici**. Entra in una delle quattro sale pubbliche, sempre in elenco, oppure apri una sala privata e manda il codice. I dettagli sono in [docs/ONLINE.md](docs/ONLINE.md).
+Nel menu scegli **Con gli amici**. Vedi chi è online, entri in una delle quattro sale pubbliche oppure apri una sala privata e mandi il codice. Se chi guida se ne va, la guida passa a un altro e la regata continua. I dettagli sono in [docs/ONLINE.md](docs/ONLINE.md).
 
 ## Pagina web
 
@@ -43,7 +43,7 @@ npm run dev
 | Cartella | Contenuto |
 |---|---|
 | `src/sim` | Polari, vele, dinamica, urti, vento, onde, navigazione, pilota. Nessuna dipendenza dal browser |
-| `src/race` | Percorsi, partenza, precedenze, avversari, classifica |
+| `src/race` | Percorsi, partenza, regole (`rules.js`), avversari (`skipper.js`, `planner.js`), classifica |
 | `src/render` | Mare, cielo, barca, vele, scie, telecamere |
 | `src/net` | Regate fra amici: collegamento, sala, sincronizzazione |
 | `src/ui` | Menu, sala, strumenti, carta, comandi, consigli, suoni |
@@ -68,8 +68,10 @@ Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori d
 
 - Le polari sono certificate fra 6 e 20 nodi. Sotto e sopra sono estrapolate.
 - Gli scow più recenti sono più veloci del Mach 40.3 al lasco.
-- Le precedenze coprono mure opposte, sopravento e sottovento, libera dalla poppa. Non c'è la zona delle boe.
-- Le penalità sono in secondi, non in giri.
+- Le precedenze seguono le regole da 10 a 18 in forma ridotta. Mancano le proteste e i casi rari, come lo spazio a un ostacolo.
+- Le penalità sono in secondi, non in giri: 30 per un contatto, 15 per una boa, 20 più 2 per ogni secondo di anticipo per chi parte prima del via.
+- Gli avversari evitano quasi tutti i contatti, non tutti: nelle prove con undici barche ne resta in media uno ogni due regate.
+- Le sale passano da due servizi pubblici gratuiti, senza garanzie di funzionamento.
 - Non ci sono coste né fondali.
 - Online non c'è un arbitro contro chi bara.
 - Le previsioni Open-Meteo sono gratuite solo per uso non commerciale.
@@ -77,4 +79,4 @@ Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori d
 
 ## Licenze di terzi
 
-Three.js (MIT), PeerJS (MIT), Barlow e Barlow Condensed (SIL OFL 1.1), dati meteo Open-Meteo (CC BY 4.0), dati di barca dai certificati pubblici ORC. Barca, livrea e avversari sono originali e non riproducono uno scafo reale.
+Three.js (MIT), Barlow e Barlow Condensed (SIL OFL 1.1), dati meteo Open-Meteo (CC BY 4.0), dati di barca dai certificati pubblici ORC. Barca, livrea e avversari sono originali e non riproducono uno scafo reale.

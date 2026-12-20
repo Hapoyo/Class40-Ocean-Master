@@ -1,5 +1,39 @@
 # Modifiche
 
+## 6.2.0
+
+### Avversari
+
+- Conoscono le regole da 10 a 18: mure, sopravento, ingaggio, virata, spazio a chi deve scostarsi, spazio alla boa a tre lunghezze.
+- Guardano avanti venti secondi: simulano una ventina di rotte con la virata e la perdita di velocità vere, contro quello che stanno per fare le altre barche. Chi deve dare strada si muove presto e passa di poppa, chi ha diritto tiene la rotta, e nessuno vira se non ha l'acqua per finire.
+- Con chi gioca tengono tre metri d'acqua in più.
+- Nelle regate di prova con undici barche i contatti scendono da 7,3 a 0,5 per regata, le boe toccate da 3 a 0,1. Partenze più puntuali: metà della flotta entro 8 secondi dal via, prima 14.
+- Due barche ferme una contro l'altra si respingono e ripartono.
+- Anche il pilota di chi gioca, in modo Rotta, dà strada e gira largo dalle boe.
+- Il comitato dà torto anche a chi vira troppo vicino o cambia rotta all'improvviso.
+
+### Partenza
+
+- L'attesa prima del via si sceglie: 1, 2, 3, 5 o 10 minuti. Segnali e bandiere si adeguano. Con un minuto la flotta è già lanciata.
+- Chi parte in anticipo non deve più rientrare: prende 20 secondi, più 2 per ogni secondo di anticipo.
+
+### Sale
+
+- Nuovo collegamento, senza ponti diretti fra dispositivi: i servizi di appoggio usati prima non rispondono più, e PC e telefono spesso non si vedevano.
+- Si vede chi è online, nel menu e nelle sale pubbliche.
+- Se chi guida esce o sparisce, la guida passa al primo dell'elenco senza interrompere né la sala né la regata. Quella privata torna a chi l'ha aperta.
+- Pulsante per rientrare dopo essere usciti. Chiudendo e riaprendo il browser si rientra da soli e si ritrova la propria barca.
+- Chi arriva a regata iniziata prende una barca del computer.
+- Due schede dello stesso browser sono due persone diverse. Prima si disturbavano a vicenda.
+- Con la scheda in secondo piano la sala resta viva.
+- Una regata online non si può accelerare, nemmeno quando la sala si chiude.
+
+### Grafica e comandi
+
+- Corretti i lampi di luce e ombra sulle vele a 60 fotogrammi: l'ombra si aggiornava un fotogramma sì e uno no.
+- Tolto il comando Flusso vento.
+- Sul telefono la penalità non finisce più sotto gli strumenti.
+
 ## 6.1.0
 
 ### Sale

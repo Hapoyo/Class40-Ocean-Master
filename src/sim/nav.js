@@ -96,7 +96,7 @@ export const PILOT_MODES = ['off', 'heading', 'wind', 'route'];
  * `course` è la prua che sta cercando: lo schermo la mostra a chi gioca.
  */
 export class Pilot {
-  constructor() { this.navigator = new Navigator(); this.mode = 'off'; this.target = 0; this.manoeuvre = null; this.course = null; }
+  constructor() { this.giving = false; this.navigator = new Navigator(); this.mode = 'off'; this.target = 0; this.manoeuvre = null; this.course = null; }
   set(mode, boat) {
     this.mode = mode; this.manoeuvre = null; this.course = null; this.plan = null; this.stay = null;
     if (mode === 'heading') this.target = Math.round(boat.heading) % 360;
@@ -121,16 +121,20 @@ export class Pilot {
   /** Vero quando il pilota ha il timone. */
   get steering() { return this.mode !== 'off' || !!this.manoeuvre; }
 
-  /** Ritorna il comando di timone, oppure null se governa il timoniere. */
-  update(boat, dt, destination, wind) {
-    const rudder = this.#command(boat, dt, destination, wind);
+  /**
+   * Ritorna il comando di timone, oppure null se governa il timoniere.
+   * `clear(rotta)`: vedetta che in rotta corregge la prua per dare acqua alle altre barche, o null se è libera.
+   */
+  update(boat, dt, destination, wind, clear = null) {
+    const rudder = this.#command(boat, dt, destination, wind, clear);
     if (rudder === null) this.course = null;
+    if (this.mode !== 'route' || rudder === null) this.giving = false;
     return rudder;
   }
   /** Rotta decisa da chi prepara la partenza. */
   follow(boat, { heading, urgent }) { this.plan = null; return this.#steer(boat, heading, urgent ? 0.08 : 0.05); }
   #steer(boat, course, gain) { this.course = course; return steerTo(boat, course, gain); }
-  #command(boat, dt, destination, wind) {
+  #command(boat, dt, destination, wind, clear) {
     if (this.manoeuvre) return this.#turning(boat, dt, wind);
     if (this.mode === 'heading') return this.#steer(boat, this.target);
     if (this.mode === 'wind') return this.#steer(boat, wrap360(wind.twd - this.target), 0.05);
@@ -138,7 +142,9 @@ export class Pilot {
       this.plan = this.navigator.plan(boat, destination, wind, dt);
       if (this.stay && (this.stay.left -= dt) > 0) { this.plan.heading = wrap360(wind.twd - this.stay.twa); return this.#steer(boat, this.plan.heading); }
       this.stay = null;
-      const want = angleDiff(wind.twd, this.plan.heading);
+      const want = angleDiff(wind.twd, this.plan.heading), safe = clear?.(this.plan.heading) ?? null;
+      this.giving = safe !== null;
+      if (this.giving) return this.#steer(boat, safe, 0.08); // prima si dà acqua, poi si manovra
       const opposite = Math.sign(want) !== Math.sign(boat.twa) && Math.abs(want) > 25 && Math.abs(want) < 172;
       if (opposite && this.plan.mode !== 'reach') {
         this.manoeuvre = { type: this.plan.mode === 'up' ? 'tack' : 'gybe', twa: want, time: 0 };

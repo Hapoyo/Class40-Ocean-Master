@@ -3,7 +3,7 @@ import { KN, angleDiff, bearing, clamp, distance, headingVec, interp, wrap360 } 
 import { Navigator, steerTo } from '../sim/nav.js';
 import { Crew, autoTrim } from '../sim/sails.js';
 import { vmgTargets } from '../sim/polars.js';
-import { keepClear } from './rules.js';
+import { lookAhead } from './planner.js';
 import { alongLine, lineSide, roundingPoint } from './course.js';
 
 /**
@@ -19,12 +19,13 @@ export function planningTwa(entry, race, twd) {
   return Math.abs(twa) > after ? Math.sign(twa || 1) * after : twa;
 }
 
-const FAN = [0, 8, -8, 16, -16, 26, -26, 38, -38, 54, -54, 75, -75, 100, -100];
+const THINK = 0.2; // s fra una decisione e l'altra
 const LAUNCH = 55; // secondi di bolina verso la linea prima del via
 
 export class Skipper {
   /** slot: posizione desiderata sulla linea, da -1 (pin) a 1 (comitato). */
-  constructor({ slot = 0, startDelay = 2, minHold = 45, patrol = 50 } = {}) {
+  constructor({ slot = 0, startDelay = 2, minHold = 45, patrol = 50, turn = 0 } = {}) {
+    this.think = -turn * THINK; // a turno: non decidono tutti nello stesso istante
     this.slot = slot; this.startDelay = startDelay;
     this.patrol = patrol; this.reach = slot > 0 ? -1 : 1; this.phase = 'attesa'; // prima del via
     this.nav = new Navigator({ minHold });
@@ -63,9 +64,10 @@ export class Skipper {
     const { boat } = entry;
     this.twsSmooth = this.twsSmooth === null ? env.tws : this.twsSmooth + (env.tws - this.twsSmooth) * Math.min(1, dt / 20);
     const racing = race.clock >= 0;
-    // Le decisioni si prendono dieci volte al secondo, la barra si muove sempre.
+    // Le decisioni si prendono cinque volte al secondo, la barra si muove sempre.
     this.crew.update(dt, boat, this.twsSmooth, planningTwa(entry, race, env.twd), { allowFlying: racing, ballast: race.clock > -40 ? null : 0 });
-    const { heading, urgent } = this.#decide(dt, entry, race, env, race.clock < 0 || entry.ocs);
+    const { heading, urgent } = this.#decide(dt, entry, race, env, race.clock < 0);
+    entry.intent = heading; entry.easing = this.luff;
     boat.rudderCmd = steerTo(boat, heading, urgent ? 0.08 : 0.05);
 
     this.trim(dt, boat);
@@ -85,23 +87,30 @@ export class Skipper {
   #preStart(dt, entry, race, env) {
     const { boat } = entry, { course } = race, { up: axis, half } = course.line;
     this.luff = false;
-    if (entry.ocs) return wrap360(axis + 180 + (this.slot > 0 ? 15 : -15));
     const best = vmgTargets(env.tws).up, climb = Math.max(0.6, best.vmg * KN * interp([[8, 0.9], [18, 0.86], [30, 0.72]], env.tws)), slope = Math.tan((best.twa * Math.PI) / 180);
     const remaining = -race.clock + this.startDelay, below = -lineSide(course, boat.x, boat.z), across = alongLine(course, boat.x, boat.z);
     const seat = (half - 12) * this.slot, depth = climb * LAUNCH + 8, gate = { across: seat + depth * slope, below: depth };
     const range = Math.hypot(across - gate.across, below - gate.below), pace = Math.max(2.2, best.speed * KN * 0.8);
-    if (this.phase === 'attesa' && remaining < LAUNCH + 34 + range / pace) { this.phase = 'ritorno'; this.nav.reset(); }
-    if (this.phase === 'ritorno' && (range < 22 || remaining < LAUNCH || (below < gate.below && Math.abs(across - seat - below * slope) < 14))) this.phase = 'lancio';
+    if (this.phase === 'attesa' && remaining < LAUNCH + 60 + range / pace) { this.phase = 'ritorno'; this.nav.reset(); }
+    if (this.phase === 'ritorno' && (range < 22 || remaining < LAUNCH || (below < gate.below && Math.abs(across - seat - below * slope) < 14) || (below - 6) / climb + 4 > remaining)) {
+      // Si parte da dove si è arrivati: se il posto scelto è fuori portata, si prende quello che si raggiunge.
+      this.phase = 'lancio';
+    }
+    if (this.phase === 'lancio') {
+      const reach = (across - below * slope) / (half - 12);
+      if ((this.slot - reach) * half > 6) this.slot = clamp(reach + 4 / half, -0.85, 0.95); // sottovento al posto: stringere fermerebbe la barca
+      else if ((reach - this.slot) * half > 25) this.slot = clamp(reach, -0.85, 0.95);
+    }
     if (this.phase === 'attesa') return this.#patrol(boat, env, axis, across - gate.across + 30, below - gate.below - this.patrol);
     if (this.phase === 'ritorno') {
       const [rx, rz] = headingVec(axis + 90), [ux, uz] = headingVec(axis);
       return this.nav.plan(boat, { x: rx * gate.across - ux * gate.below, z: rz * gate.across - uz * gate.below }, { ...env, current: race.current }, dt).heading;
     }
     const need = (below - 6) / climb;
-    const lag = clamp(1 - boat.speed / best.speed, 0, 1) * 11; // secondi per riprendere velocità
-    this.luff = need + lag < remaining - 0.8 || (below < 13 && remaining > 3.5);
+    const lag = clamp(1 - boat.speed / best.speed, 0, 1) * 14; // secondi per riprendere velocità
+    this.luff = (need + lag < remaining - 0.8 && boat.speed > best.speed * 0.4) || (below < 13 && remaining > 3.5);
     // Fra due barche vicine si corregge poco: meglio tenere il posto che attraversare la flotta.
-    const correction = clamp((across - seat - below * slope) * -0.3, -22, 9);
+    const correction = clamp((across - seat - below * slope) * -0.3, -22, 3);
     return wrap360(env.twd - best.twa + correction);
   }
   /** Va e vieni al traverso. Chi è rimasto basso torna indietro virando, chi è alto strambando. */
@@ -120,13 +129,16 @@ export class Skipper {
     return this.#decide(dt, entry, race, env, true);
   }
   #decide(dt, entry, race, env, before) {
-    this.think = (this.think ?? 0) + dt;
-    if (this.choice && this.think < 0.1) { this.luff = this.choice.luff; return this.choice; }
-    const heading = before ? this.#preStart(this.think, entry, race, env) : this.#sail(this.think, entry, race, env);
-    const [course, urgent] = this.#avoidance(heading, entry, race, env);
+    this.think += dt;
+    if (this.choice && this.think < THINK) { this.luff = this.choice.luff; return this.choice; }
+    const span = Math.max(0, this.think), want = before ? this.#preStart(span, entry, race, env) : this.#sail(span, entry, race, env);
     this.think = 0;
-    return this.choice = { heading: course, urgent, luff: this.luff };
+    this.choice = this.clear(entry, race, env, want, this.luff);
+    this.luff = this.choice.luff;
+    return this.choice;
   }
+  /** La rotta voluta, corretta per le altre barche, le boe e la linea. La usa anche il pilota di chi gioca. */
+  clear(entry, race, env, want, luff = false) { return lookAhead(entry, race, env, want, { luff, last: this.choice }); }
 
   #sail(dt, entry, race, env) {
     this.luff = false;
@@ -138,53 +150,5 @@ export class Skipper {
     if (this.covered > 14 && this.nav.held > 30 && race.remaining(entry) > 400) { this.nav.escape(); this.covered = 0; }
     this.plan = this.nav.plan(entry.boat, target, { ...env, current: race.current }, dt);
     return this.plan.heading;
-  }
-
-  /**
-   * Prova più rotte attorno a quella voluta e sceglie la più vicina che passa libera da tutte le barche.
-   * Chi deve dare strada si sposta presto; chi ha diritto si muove solo se il contatto è imminente.
-   */
-  #avoidance(heading, entry, race, env) {
-    const { boat } = entry, near = [];
-    for (const other of race.entries) {
-      if (other === entry || other.finished) continue;
-      const dx = other.boat.x - boat.x, dz = other.boat.z - boat.z, range = Math.hypot(dx, dz);
-      if (range > 85) continue;
-      const [vx, vz] = headingVec(other.boat.cog), [fx, fz] = headingVec(other.boat.heading), v = other.boat.sog * KN;
-      near.push({ dx, dz, vx: vx * v, vz: vz * v, fx, fz, duty: keepClear(boat, other.boat).boat === boat, range });
-    }
-    if (near.length) {
-      const speed = Math.max(4, boat.sog) * KN, wind = angleDiff(env.twd, boat.heading);
-      let best = null;
-      for (const off of FAN) {
-        const h = wrap360(heading + off), [hx, hz] = headingVec(h), twa = angleDiff(env.twd, h);
-        let cost = Math.abs(off) * 0.55;
-        if (off && Math.abs(twa) < 36) cost += 45;                              // controvento ci si ferma
-        if (off && Math.sign(twa) !== Math.sign(wind)) cost += 22;              // una manovra in più costa
-        let risk = 0;
-        for (const o of near) {
-          const rx = o.vx - hx * speed, rz = o.vz - hz * speed, vv = rx * rx + rz * rz;
-          const t = vv < 0.02 ? 2.5 : clamp(-(o.dx * rx + o.dz * rz) / vv, 2.5, 13), px = o.dx + rx * t, pz = o.dz + rz * t;
-          // Distanza misurata in lunghezze e larghezze: affiancati si può stare più vicini che in fila.
-          const gap = Math.hypot((px * o.fx + pz * o.fz) / 19, (px * -o.fz + pz * o.fx) / 13);
-          if (gap < 1) risk += (1 - gap * 0.75) * (1 - t * 0.05) * (o.duty ? 1 : o.range < 30 ? 0.8 : 0.4);
-        }
-        cost += risk * 300;
-        if (!best || cost < best.cost) best = { cost, h, off, risk };
-      }
-      if (best.risk > 0.45 && race.clock < -8 && near.some((o) => o.duty && o.range < 30)) this.luff = true; // nessuna via libera: si rallenta
-      if (best.off) return [best.h, true];
-    }
-    for (const m of [...race.course.marks, race.course.line.committee, race.course.line.pin]) {
-      const range = distance(boat.x, boat.z, m.x, m.z);
-      if (range > 45 || range < 0.5) continue;
-      const rel = angleDiff(bearing(boat.x, boat.z, m.x, m.z), boat.cog);
-      const miss = Math.sin((rel * Math.PI) / 180) * range;
-      if (Math.abs(rel) < 80 && Math.abs(miss) < 8) {
-        const desired = m.side === 'starboard' ? -1 : m.side === 'port' ? 1 : -(Math.sign(miss) || 1);
-        return [wrap360(boat.heading + desired * 22), true];
-      }
-    }
-    return [heading, false];
   }
 }

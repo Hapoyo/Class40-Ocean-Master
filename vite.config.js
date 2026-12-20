@@ -28,7 +28,6 @@ const stripSource = { name: 'strip-source', apply: 'build', transformIndexHtml: 
 export default defineConfig(({ mode }) => ({
   base: './',
   define: { __SINGLE__: JSON.stringify(mode === 'single') },
-  optimizeDeps: { include: ['peerjs'] }, // si carica solo entrando in sala: così lo sviluppo non ricarica la pagina
   build: {
     target: 'es2022',
     outDir: { single: 'dist-single', pagina: 'gioca' }[mode] ?? 'dist',

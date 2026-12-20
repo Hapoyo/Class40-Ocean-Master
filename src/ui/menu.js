@@ -1,7 +1,7 @@
 /** Schermata iniziale: percorso, vento scelto o previsto, avversari e aiuti. */
 import { NM, formatTime } from '../core/math.js';
 import { COURSES, buildCourse } from '../race/course.js';
-import { FLEET, LEVELS } from '../race/race.js';
+import { COUNTDOWNS, FLEET, LEVELS, cleanCountdown } from '../race/race.js';
 import { DAYTIMES } from '../render/sky.js';
 import { saveSettings, windBand } from '../services/storage.js';
 import { PLACES, fetchForecast, forecastAt } from '../services/weather.js';
@@ -23,6 +23,8 @@ export class Menu {
     for (const [id, options] of Object.entries(towards)) segmented(id, options, (v) => { settings[id] = v; this.refresh(); })(settings[id]);
     this.daytimes = segmented('daytimes', Object.fromEntries(Object.entries(DAYTIMES).map(([k, v]) => [k, v.name])), (v) => { settings.daytime = v; this.onLook?.(); });
     this.levels = segmented('levels', { nessuno: 'Nessuno', ...Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [k, v.name])) }, (v) => { settings.level = v; this.refresh(); });
+    settings.countdown = cleanCountdown(settings.countdown);
+    this.timer = segmented('countdown', COUNTDOWNS, (v) => { settings.countdown = +v; this.refresh(); }); this.timer(settings.countdown);
     $('setRivals').value = settings.rivals; $('setRivals').oninput = () => { settings.rivals = +$('setRivals').value; this.refresh(); };
     this.mode = segmented('mode', { solo: 'Contro il computer', online: 'Con gli amici' }, (v) => { settings.mode = v; this.refresh(); }); this.mode(settings.mode);
     this.daytimes(settings.daytime); this.levels(settings.level);
@@ -82,13 +84,23 @@ export class Menu {
       currentSpeed: current, currentDir: (twd + { vento: 180, traverso: 90, contro: 0 }[currentFrom]) % 360,
       cover: tws < 12 ? 0.12 : tws < 22 ? 0.35 : tws < 29 ? 0.7 : 0.95 };
   }
+  /** Chi prende la guida della sala riparte dalle scelte di chi c'era prima. */
+  adopt({ courseId, rivals, countdown, conditions: c }) {
+    const s = this.settings;
+    Object.assign(s, { courseId, countdown, wind: Math.round(Math.min(38, Math.max(6, c.tws))), current: c.currentSpeed ?? s.current, swell: Math.min(4, c.swell?.hs ?? s.swell) });
+    if (rivals) s.rivals = rivals;
+    if (this.source !== 'locale') { this.source = 'locale'; $('source').querySelector('[value=locale]').checked = true; $('local').hidden = false; $('live').hidden = true; }
+    this.twd = c.twd; $('setWind').value = s.wind; $('setSwell').value = s.swell; $('setCurrent').value = s.current; this.timer(countdown);
+    for (const input of $('courses').querySelectorAll('input')) input.checked = input.value === courseId;
+    this.refresh();
+  }
   refresh() {
     const { settings, lobby } = this, free = settings.courseId === 'libera', online = settings.mode === 'online', guest = online && lobby?.active && !lobby.hosting;
     $('online').hidden = !online;
     for (const input of $('mode').querySelectorAll('input')) input.disabled = !!lobby?.active;
     for (const id of ['courseBox', 'windBox']) $(id).hidden = guest;
-    $('levelBox').hidden = free || guest; $('rivalsRow').hidden = settings.level === 'nessuno';
-    const friends = online && lobby?.active ? lobby.session.crew.length : 1;
+    $('levelBox').hidden = $('timerBox').hidden = free || guest; $('rivalsRow').hidden = settings.level === 'nessuno';
+    const friends = online && lobby?.active ? lobby.session.present : 1;
     $('setRivals').max = FLEET - friends; $('setRivals').value = settings.rivals; $('setRivalsOut').textContent = String(Math.min(settings.rivals, FLEET - friends));
     const own = seaFromWind(settings.wind, FETCH[settings.courseId] ?? 60), hs = Math.hypot(own.hs, settings.swell), grade = douglas(hs);
     $('setSwellOut').textContent = `${comma(settings.swell)} m`; $('setCurrentOut').textContent = `${comma(settings.current)} kn`;
@@ -101,7 +113,7 @@ export class Menu {
     $('start').disabled = !c || guest || (online && !lobby?.active);
     $('start').textContent = guest ? `Aspetta il via di ${lobby.session.hostName}` : !c ? 'Scarica prima le previsioni' : online ? (!lobby?.active ? 'Scegli prima una sala' : friends > 1 ? `Dai il via a ${friends} giocatori` : 'Salpa, chi manca resta fuori') : 'Salpa';
     $('start').classList.toggle('long', $('start').textContent.length > 12);
-    if (c && online && lobby?.hosting) lobby.session.setConfig({ courseId: settings.courseId, rivals: settings.level === 'nessuno' ? 0 : settings.rivals, conditions: c });
+    if (c && online && lobby?.hosting) lobby.session.setConfig({ courseId: settings.courseId, countdown: settings.countdown, rivals: settings.level === 'nessuno' ? 0 : settings.rivals, conditions: c });
   }
   #submit(onStart) {
     const conditions = this.conditions();

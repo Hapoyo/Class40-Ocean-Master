@@ -86,7 +86,6 @@ export class Controls {
     this.ballastSeg = segmented('ballast', [[-1, 'Sinistra'], [0, 'Vuota'], [1, 'Dritta']], (v) => this.setBallast(+v));
     $('trim').onchange = (e) => this.setAssist('trim', e.target.checked);
     $('crew').onchange = (e) => this.setAssist('crew', e.target.checked);
-    $('flow').onchange = (e) => { this.game.stage.flow.visible = e.target.checked; };
   }
   #crewOff() { if (this.game.world.assist.crew) { this.setAssist('crew', false); this.game.say('Manovre in manuale'); } }
   setAssist(key, on) { this.game.world.assist[key] = on; $(key).checked = on; this.game.settings[key] = on; this.game.save(); }
@@ -128,6 +127,7 @@ export class Controls {
       return ['on', 'Pilota attivo', luff ? 'Rallenta: è in anticipo' : { attesa: 'Aspetta dietro la linea', ritorno: 'Va a prendere posto', lancio: 'Lancio verso la linea' }[phase]];
     }
     if (!pilot.plan || !world.destination()) return ['wait', 'Pilota in attesa', 'Posa un punto sulla carta'];
+    if (pilot.giving && !world.waypoint) return ['on', 'Pilota attivo', 'Dà acqua a un’altra barca'];
     const how = { up: 'In bolina', down: 'In poppa', reach: 'Diretto' }[pilot.plan.mode];
     return ['on', 'Pilota attivo', `${how}, verso ${this.game.goal()?.name ?? 'la meta'}`];
   }

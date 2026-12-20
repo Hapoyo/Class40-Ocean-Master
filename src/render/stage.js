@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { KN, headingVec } from '../core/math.js';
 import { CameraRig } from './camera.js';
-import { GustWisps, Spray, WindFlow } from './effects.js';
+import { GustWisps, Spray } from './effects.js';
 import { FoamMap } from './foam.js';
 import { makeDetailTexture, makeGustTexture, syncWaves } from './glsl.js';
 import { CourseView } from './marks.js';
@@ -67,8 +67,6 @@ export class Stage {
     this.yachts = world.race.entries.map((e) => new Yacht(this.scene, this.model, { color: e.color, name: e.name === 'Tu' ? 'Ocean Master' : e.name, sail: e.sail, player: !!e.player, detail: this.detail }));
     this.foam.setBoats(world.race.entries.length);
     this.poses = world.race.entries.map(() => ({ heave: 0, pitch: 0 }));
-    const flow = this.flow?.visible ?? false;
-    this.flow = new WindFlow(this.yachts[0].root); this.flow.visible = flow;
     this.course = new CourseView(this.scene, world.race);
     this.rig.snap = true;
     this.setNight();
@@ -124,7 +122,8 @@ export class Stage {
     this.#watchSpeed(gap);
     const ox = origin.x, oz = origin.z;
     recenter(player.x, player.z);
-    // A 60 fotogrammi ombre, riflessi e mappa larga della schiuma si rinnovano a turno: l'occhio non lo nota.
+    // A 60 fotogrammi riflessi e mappa larga della schiuma si rinnovano a turno: l'occhio non lo nota.
+    // Le ombre no: in un sessantesimo la barca avanza di una spanna, e un'ombra vecchia macchia le vele.
     const moved = ox !== origin.x || oz !== origin.z, full = moved || this.fps <= 30 || !this.turn;
     this.turn++;
     syncWaves(world.sea, origin);
@@ -145,12 +144,10 @@ export class Stage {
     this.spray.update(player, this.poses[0].heave, this.windVec, step, this.sky.light, this.height, this.sky.shared.uSunDir.value, deck);
     if (deck && step) this.spray.rail(deck.rail, player, step);
     this.wisps.update(world, step, this.sky.light);
-    this.flow.update(player, step);
     this.course.update(world, goal, env.twd, world.time);
     this.sky.update(step, this.camera, this.focus, this.windVec);
     this.foam.update(world.race.entries, world.time, step, player, world.race.floats, moved || this.turn % (this.fps <= 30 ? 2 : 4) === 1);
     this.ocean.update(world, this.focus, this.windVec, this.camera, this.height, this.yachts);
-    this.renderer.shadowMap.autoUpdate = full || this.turn % 2 === 0;
     if (QUALITY[this.quality].mirror) { if (full || this.turn % 2 === 1) this.mirror.update(this.scene, this.camera, this.poses[0].heave, this.ocean.uniforms); }
     else this.ocean.uniforms.uHasMirror.value = 0;
     if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
