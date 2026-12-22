@@ -132,6 +132,9 @@ class Cloth {
     this.geometry = new THREE.BufferGeometry();
     this.position = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.geometry.setAttribute('position', this.position);
+    // Le normali esistono da subito: aggiunte dopo il primo disegno, la vela resterebbe nera.
+    this.normal = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute('normal', this.normal);
     this.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     this.geometry.setIndex(index);
     this.geometry.boundingSphere = reach;
@@ -167,15 +170,14 @@ class Cloth {
   }
   /** Normali dalle differenze fra vicini di griglia: molto più leggere del calcolo per triangoli. */
   #normals() {
-    const { rows, cols } = this, p = this.position.array, w = cols + 1;
-    const normal = this.geometry.attributes.normal ?? this.geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(p.length), 3).setUsage(THREE.DynamicDrawUsage)).attributes.normal, n = normal.array;
+    const { rows, cols } = this, p = this.position.array, n = this.normal.array, w = cols + 1;
     for (let r = 0, i = 0; r <= rows; r++) for (let c = 0; c <= cols; c++, i += 3) {
       const a = (c < cols ? i + 3 : i), b = (c > 0 ? i - 3 : i), u = (r < rows ? i + w * 3 : i), d = (r > 0 ? i - w * 3 : i);
       const ax = p[a] - p[b], ay = p[a + 1] - p[b + 1], az = p[a + 2] - p[b + 2], bx = p[u] - p[d], by = p[u + 1] - p[d + 1], bz = p[u + 2] - p[d + 2];
       const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, s = 1 / (Math.hypot(x, y, z) || 1);
       n[i] = x * s; n[i + 1] = y * s; n[i + 2] = z * s;
     }
-    normal.needsUpdate = true;
+    this.normal.needsUpdate = true;
   }
   point(r, c, out) { const i = (r * (this.cols + 1) + c) * 3, p = this.position.array; return out.set(p[i], p[i + 1], p[i + 2]); }
   dispose() { this.geometry.dispose(); if (!this.material.map.userData.shared) this.material.map.dispose(); this.material.dispose(); }
@@ -207,10 +209,12 @@ export class SailSet {
     this.furled.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     this.furled.scale.y = a.distanceTo(b); this.furled.castShadow = true;
     this.group.add(this.furled);
+    // Le scotte del fiocco si appoggiano a coperta e tuga invece di attraversarle.
+    const lying = { n: 23, floor: (x, z) => { const y = look.deck.floorAt(x, z); return y === null ? null : y + 0.025; } };
     this.mainLine = new Rope(this.group, 0xd85b34, reach);
-    this.headLine = new Rope(this.group, 0xe8e2cf, reach);
+    this.headLine = new Rope(this.group, 0xe8e2cf, reach, detail ? lying : {});
     this.kiteLine = new Rope(this.group, 0x3f8fb8, reach);
-    if (detail) this.lazyLine = new Rope(this.group, 0xe8e2cf, reach); // scotta sopravento, sempre in bando
+    if (detail) this.lazyLine = new Rope(this.group, 0xe8e2cf, reach, lying); // scotta sopravento, sempre in bando
     this.lee = 1; this.luffMain = 0; this.luffHead = 0;
     this.swing = null; this.swingRate = 0; this.mainLee = 1; this.gust = 0; this.force = [0, -9.8, 0];
     this.tmp = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
@@ -325,11 +329,11 @@ export class SailSet {
     const loose = clamp((rad(Math.min(boat.mainSheet, 66)) - Math.abs(this.swing)) * 0.5, 0, 0.35);
     this.mainLine.set(a, b, loose + this.luffMain * 0.05, force, dt);
     cloth.point(0, cloth.cols, a);
-    if (kite) b.set(lee * guy[0], guy[1], guy[2]); else b.set(lee * jib[0], jib[1], Math.min(jib[2], a.z - jib[3]));
+    if (kite) b.set(lee * guy[0], guy[1], guy[2]); else b.set(lee * jib[0], jib[1], jib[2]);
     (kite ? this.kiteLine : this.headLine).set(a, b, this.luffHead * 0.12 + Math.max(0, 1 - Math.abs(lee)) * 0.25, force, dt);
     if (this.lazyLine) {
       this.lazyLine.mesh.visible = !kite && boat.headAvailable > 0.5;
-      if (this.lazyLine.mesh.visible) { b.set(-lee * lazy[0], lazy[1], lazy[2]); this.lazyLine.set(a, b, 0.10, force, dt); }
+      if (this.lazyLine.mesh.visible) { b.set(-lee * lazy[0], lazy[1], lazy[2]); const c = this.around ??= new THREE.Vector3(0, this.look.deck.floorAt(0, lazy[3]) + 0.04, lazy[3]); this.lazyLine.set(a, b, 0.03, force, dt, c); } // gira davanti all'albero
     }
   }
   /** Orizzontali se il flusso è attaccato, agitati sul lato che stalla; le fiamme si nascondono dietro la balumina se la randa è troppo cazzata. */

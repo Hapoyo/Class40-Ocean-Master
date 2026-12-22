@@ -1,4 +1,4 @@
-# Class40 Ocean Master 6.4
+# Class40 Ocean Master 6.5
 
 Simulatore di regata 3D su Class40 e TP52, per computer e telefono. Da solo contro dieci avversari o online con gli amici.
 
@@ -57,7 +57,7 @@ npm run dev
 |---|---|
 | `src/boats` | Scheda di ogni barca: polare, stabilità, vele, contorno, equipaggio |
 | `src/sim` | Polari, vele, dinamica, urti, vento, onde, navigazione, pilota. Nessuna dipendenza dal browser |
-| `src/race` | Percorsi, partenza, regole (`rules.js`), avversari (`skipper.js`, `planner.js`), classifica |
+| `src/race` | Percorsi, partenza, regole (`rules.js`), avversari (`skipper.js`, `tactics.js`, `planner.js`), classifica |
 | `src/render` | Mare, cielo, barca, vele, scie, telecamere |
 | `src/net` | Regate fra amici: collegamento, sala, sincronizzazione |
 | `src/ui` | Menu, sala, strumenti, carta, comandi, consigli, suoni |
@@ -86,7 +86,7 @@ Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori d
 - Gli scow più recenti sono più veloci del Mach 40.3 al lasco.
 - Le precedenze seguono le regole da 10 a 18 in forma ridotta. Mancano le proteste e i casi rari, come lo spazio a un ostacolo.
 - Le penalità sono in secondi, non in giri: 30 per un contatto, 15 per una boa, 20 più 2 per ogni secondo di anticipo per chi parte prima del via.
-- Gli avversari evitano quasi tutti i contatti, non tutti: nelle prove con undici barche ne resta in media uno ogni due regate.
+- Gli avversari evitano quasi tutti i contatti, non tutti: nelle prove con undici barche ne resta in media uno ogni due regate dopo il via.
 - Le sale passano da due servizi pubblici gratuiti, senza garanzie di funzionamento.
 - Non ci sono coste né fondali.
 - Online non c'è un arbitro contro chi bara.

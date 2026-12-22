@@ -32,7 +32,7 @@ ${FOAM_GLSL}
 ${SKY_GLSL}
 uniform vec2 uCenter;
 uniform float uGrowth, uHaze;
-varying vec3 vPos; varying vec2 vBase; varying vec4 vHaze; varying float vCloud;
+centroid varying vec3 vPos; varying vec2 vBase; centroid varying vec4 vHaze; centroid varying float vCloud;
 void main() {
   vec2 p = position.xz + uCenter;
   float cell = length(position.xz) * (uGrowth - 1.0) * 1.2;
@@ -66,7 +66,7 @@ uniform vec2 uWindDir, uCenter;
 uniform vec3 uFoam; // soglia di frangimento, morbidezza, strisce
 uniform vec3 uSkyLight;
 uniform float uTime, uWind, uGustSpread, uPuff, uPixel, uVariance, uHasShadow, uHasMirror;
-varying vec3 vPos; varying vec2 vBase; varying vec4 vHaze; varying float vCloud;
+centroid varying vec3 vPos; varying vec2 vBase; centroid varying vec4 vHaze; centroid varying float vCloud;
 
 /** Strato di increspature: riquadro di L metri che corre alla velocità di fase della sua onda media. */
 vec2 ripples(vec2 q, float L, float speed, float turn, out float seen, float foot) {
@@ -274,11 +274,28 @@ void main() {
   #endif
 
   // Foschia verso l'orizzonte.
-  col = mix(col, vHaze.rgb, vHaze.a);
+  col = mix(col, vHaze.rgb, clamp(vHaze.a, 0.0, 1.0));
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
+
+/**
+ * Coperchio invisibile del pozzetto: tiene fuori il mare, che altrimenti si vedrebbe dentro la barca sbandata.
+ * Dove lo sguardo entra dall'alto ed esce dalla poppa aperta non copre: lì il mare c'è davvero.
+ */
+function lidMaterial() {
+  return new THREE.ShaderMaterial({
+    colorWrite: false, uniforms: { uWell: { value: new THREE.Vector3() } }, // poppa, mezza larghezza, fondo
+    vertexShader: 'varying vec3 vAt; varying vec3 vEye; void main() { vAt = position; vEye = (inverse(instanceMatrix) * vec4(cameraPosition, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform vec3 uWell; varying vec3 vAt; varying vec3 vEye;
+      void main() {
+        vec3 d = vAt - vEye;
+        if (d.z < -1e-4) { vec3 q = vAt + d * ((uWell.x - vAt.z) / d.z); if (abs(q.x) < uWell.y && q.y > uWell.z) discard; }
+        gl_FragColor = vec4(0.0);
+      }`,
+  });
+}
 
 /** Griglia polare attorno a chi gioca, tagliata in pezzi che condividono gli stessi vertici. */
 export function radialGrid(growth, sectors, inner = 1.2, outer = 9000) {
@@ -337,11 +354,12 @@ export class Ocean {
    * Il pozzetto è una buca sotto il livello dei bordi. Un coperchio invisibile, disegnato prima del mare, gli impedisce
    * di riempirla: costa due triangoli per barca invece di una prova su ogni pixel d'acqua.
    */
-  setHull({ lid: [aft, fore, half, sheer, slope] }, n) {
+  setHull({ lid: [aft, fore, half, sheer, slope], deck }, n) {
     if (this.lid) { this.mesh.parent.remove(this.lid); this.lid.geometry.dispose(); this.lid.dispose(); }
     const y = (z) => sheer + slope * z, g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-half, y(aft), aft, half, y(aft), aft, half, y(fore), fore, -half, y(fore), fore], 3)); g.setIndex([0, 2, 1, 0, 3, 2]);
-    this.lid = new THREE.InstancedMesh(g, Ocean.mask ??= new THREE.MeshBasicMaterial({ colorWrite: false }), n);
+    this.lid = new THREE.InstancedMesh(g, Ocean.mask ??= lidMaterial(), n);
+    Ocean.mask.uniforms.uWell.value.set(aft, half, deck.floorAt(0, aft + 0.5));
     this.lid.frustumCulled = false; this.lid.renderOrder = 4; this.mesh.parent.add(this.lid);
   }
   /** `focus` è il punto più dettagliato della griglia, in coordinate di scena. */

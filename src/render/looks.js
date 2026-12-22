@@ -23,7 +23,7 @@ function deck({ contour }, { long, camber, roofFrom, roofHalf, roofHeight, power
 export const LOOKS = {
   class40: {
     spec: class40, scale: 1, size: { z: 12.19, x: 4.55 },
-    nodes: ['BASE', 'DETAIL', 'BOOM', 'RUDDER_PORT', 'RUDDER_STARBOARD', 'BASE_HULL', 'HELM', 'CREW', 'DISPLAY', 'FAR', 'FAR_HULL', 'HELM_FAR', 'CREW_FAR'],
+    nodes: ['BASE', 'DETAIL', 'TRIM', 'BOOM', 'BOOM_TRIM', 'RUDDER_PORT', 'RUDDER_STARBOARD', 'BASE_HULL', 'HELM', 'CREW', 'DISPLAY', 'FAR', 'FAR_HULL', 'HELM_FAR', 'CREW_FAR'],
     lid: [-6.1, -2.7, 1.32, 1.245, 0.037], // apertura del pozzetto: da poppa a prua, mezza larghezza, quota e pendenza del bordo
     rudders: ['RUDDER_PORT', 'RUDDER_STARBOARD'], livery: 'taglio',
     vane: [18.9, 1.30, -5.83], // quota del segnavento, perno, bandierina dell'asta
@@ -39,7 +39,7 @@ export const LOOKS = {
     furls: true, // il solent resta avvolto sullo strallo
     cloth: { main: '#dedfd9', head: '#dadcd7', ink: 'rgba(16,24,32,.94)', through: 0.34 },
     spreaders: { from: 0.50, sweep: 0.42, tip: 1.2 },
-    lines3: { boom: [4.7, 2.3, 0.44], car: [1.25, 0.8, -4.95], jib: [1.5, 1.2, 0.4, 0.6], kite: [1.95, 1.2, -4.3], lazy: [1.36, 1.36, 0.5] },
+    lines3: { boom: [4.7, 2.3, 0.44], car: [1.25, 0.8, -4.95], jib: [1.40, 1.33, -0.25], kite: [1.95, 1.2, -4.3], lazy: [1.40, 1.33, -0.25, 0.92] },
     displays: { size: [0.256, 0.156], at: [[0.30, 0], [0, 0], [-0.30, 0]], z: -0.0225 },
     lamps: { bow: [0.2, 2.1, 6.0], stern: [0, 1.75, -6.1], cockpit: [0, 2.1, -2.6], mast: [0, 9, 1.2] },
     camera: { helm: [1.15, 3.15, -8.1] },
@@ -47,7 +47,7 @@ export const LOOKS = {
 
   tp52: {
     spec: tp52, scale: 1.3, size: { z: 15.85, x: 4.43 },
-    nodes: ['BASE', 'DETAIL', 'BOOM', 'RUDDER', 'BASE_HULL', 'HELM', 'CREW', 'RAIL', 'DISPLAY', 'WHEEL_PORT', 'WHEEL_STARBOARD', 'RUNNER_PORT', 'RUNNER_STARBOARD', 'FAR', 'FAR_HULL', 'HELM_FAR', 'CREW_FAR', 'RAIL_FAR'],
+    nodes: ['BASE', 'DETAIL', 'TRIM', 'BOOM', 'BOOM_TRIM', 'RUDDER', 'BASE_HULL', 'HELM', 'CREW', 'RAIL', 'DISPLAY', 'WHEEL_PORT', 'WHEEL_STARBOARD', 'RUNNER_PORT', 'RUNNER_STARBOARD', 'FAR', 'FAR_HULL', 'HELM_FAR', 'CREW_FAR', 'RAIL_FAR'],
     lid: [-7.92, -0.78, 1.40, 1.28, 0.0205],
     rudders: ['RUDDER'], livery: 'onda', vane: [24.0, 1.24, -99],
     deck: deck(tp52, { long: 7.925, camber: 0.085, roofFrom: -0.80, power: 6, well: { z: -0.78, half: 1.40, floor: 0.70 },
@@ -61,7 +61,7 @@ export const LOOKS = {
     },
     cloth: { main: '#80868a', head: '#868c90', ink: 'rgba(240,242,240,.92)', through: 0.16 },
     spreaders: { from: 0.98, sweep: 0.40, tip: 1.56 },
-    lines3: { boom: [6.92, 3.17, 0.91], car: [1.28, 0.84, -6.5], jib: [1.45, 1.36, 0.2, 0.5], kite: [1.86, 1.28, -6.2], lazy: [1.45, 1.36, 0.1] },
+    lines3: { boom: [6.92, 3.17, 0.91], car: [1.28, 0.84, -6.5], jib: [1.24, 1.40, 0.10], kite: [1.86, 1.28, -6.2], lazy: [1.24, 1.40, 0.10, 1.45] },
     displays: { size: [0.29, 0.21], at: [[0, 0.25], [0, 0], [0, -0.25]], z: -0.006 },
     lamps: { bow: [0.2, 2.2, 7.75], stern: [0, 1.9, -7.9], cockpit: [0, 2.2, -2.2], mast: [0, 11, 1.5] },
     camera: { helm: [0.45, 3.35, -8.9] },

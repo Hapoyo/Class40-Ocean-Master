@@ -50,6 +50,10 @@ test('salvataggi: dati corrotti o memoria bloccata non fermano il gioco', () => 
   assert.equal(loadSettings({ getItem: () => '{rotto' }).courseId, 'bastone');
   assert.equal(loadSettings(null).sound, true);
   const old = loadSettings({ getItem: () => '{"version":1,"rivals":4,"wind":20}' }); assert.equal(old.rivals, 10); assert.equal(old.wind, 20);
+  // Dalla 6.5 gli avversari partono esperti; dopo l'aggiornamento la scelta di chi gioca resta.
+  const v2 = loadSettings({ getItem: () => '{"version":2,"rivals":4,"level":"medio"}' }); assert.equal(v2.level, 'esperto'); assert.equal(v2.rivals, 4);
+  assert.equal(loadSettings({ getItem: () => '{"version":3,"level":"facile"}' }).level, 'facile');
+  assert.equal(loadSettings({ getItem: () => '{"version":2,"level":"nessuno"}' }).level, 'nessuno');
   assert.equal(saveSettings({}, { setItem() { throw new Error('pieno'); } }), false);
 });
 

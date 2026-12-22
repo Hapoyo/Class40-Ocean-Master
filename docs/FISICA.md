@@ -85,6 +85,17 @@ Le boe pesano 520 kg e la barca comitato 7 t. Sono legate all'ancora da una moll
 
 Scotte automatiche costano il 2% di velocità, manovre automatiche l'1%, pilota in rotta l'1%.
 
+## Avversari
+
+Usano la stessa barca e le stesse leve di chi gioca. Tre livelli, che cambiano velocità di conduzione, partenza e tattica.
+
+Gli esperti hanno in più:
+
+- **Tattico** (`src/race/tactics.js`). Ogni 2,5 secondi naviga sulla carta sei bordi possibili per un minuto e mezzo: virare subito, dopo 15, 30, 50 o 75 secondi, oppure solo sulla layline. Conta il vento che le raffiche in viaggio porteranno in quel punto, le scie di vento sporco delle altre barche, la corrente e il tempo perso in manovra (7 secondi per una virata, 8 per una strambata). Vira solo se il guadagno è netto.
+- **Partenza**. Simula l'accelerazione vera, comprese le scotte da ricazzare, per sapere quando lanciare. Lasca se taglierebbe prima dello sparo e sceglie un punto di lancio più vicino se è in ritardo.
+
+Non vedono nulla che non veda anche chi gioca: le raffiche sono disegnate sull'acqua. Le rotazioni lente del vento non le conoscono in anticipo.
+
 ## Fonti
 
 - https://data.orc.org/public/WPub.dll/CC/04560002S83

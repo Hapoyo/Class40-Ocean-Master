@@ -25,9 +25,9 @@ export function signalsFor(countdown) {
 /** Barche al massimo in acqua, persone e computer insieme. */
 export const FLEET = 11;
 export const LEVELS = {
-  facile: { name: 'Facile', skill: [0.84, 0.9] },
-  medio: { name: 'Medio', skill: [0.91, 0.965] },
-  esperto: { name: 'Esperto', skill: [0.97, 1] },
+  facile: { name: 'Facile', detail: 'Barca lenta e partenza in ritardo.', skill: [0.84, 0.9] },
+  medio: { name: 'Medio', detail: 'Buona velocità, tattica semplice.', skill: [0.91, 0.965] },
+  esperto: { name: 'Esperto', detail: 'Partenza sul filo, bordi scelti su raffiche, salti di vento e aria pulita.', skill: [0.985, 1] },
 };
 const RIVALS = [
   { name: 'Maestrale', sail: 'ITA 112', color: 0x1f6f8b }, { name: 'Vent Debout', sail: 'FRA 87', color: 0xc8452f },
@@ -46,7 +46,7 @@ const FEND = 0.9; // m/s di scarto quando ci si respinge da fermi
 const HARD_HIT = 3200; // N·s oltre i quali l'attrezzatura si danneggia
 
 export class Race {
-  constructor({ courseId = 'bastone', twd = 0, tws = 14, level = 'medio', rivals = 4, seed = 11, current = { speed: 0, dir: 0 }, crew = [{ id: 'io', name: 'Tu' }], me = crew[0].id, countdown = 300, ship = class40 } = {}) {
+  constructor({ courseId = 'bastone', twd = 0, tws = 14, level = 'esperto', rivals = 4, seed = 11, current = { speed: 0, dir: 0 }, crew = [{ id: 'io', name: 'Tu' }], me = crew[0].id, countdown = 300, ship = class40 } = {}) {
     this.ship = ship; this.nose = ship.length / 2; const k = ship.length / 12.19; // spazi in proporzione alla barca
     this.free = courseId === 'libera';
     const others = this.free ? 0 : Math.max(0, Math.min(rivals, RIVALS.length, FLEET - crew.length));
@@ -88,16 +88,16 @@ export class Race {
       const lateral = (col - Math.floor((total - 1) / 3) / 2) * 78 * k + row * 22 - 22, below = 130 + row * 62 * k;
       return { x: rx * lateral - ux * below, z: rz * lateral - uz * below, heading: wrap360(twd + 90 * side), speed: up.up.speed * 0.6, twa: -90 * side };
     };
-    const add = (n, data, skill, light, startDelay) => {
+    const add = (n, data, skill, light, startDelay, expert = false) => {
       const slot = slotOf(n);
       this.entries.push({
-        ...data, slot, boat: new Boat({ spec: ship, light, ...place(n), ...rig, skill }), skipper: new Skipper({ slot, startDelay, minHold: 35 + random() * 50, patrol: 10 + random() * 60, turn: n / total }),
+        ...data, slot, boat: new Boat({ spec: ship, light, ...place(n), ...rig, skill }), skipper: new Skipper({ slot, startDelay, minHold: 35 + random() * 50, patrol: 10 + random() * 60, turn: n / total, expert }),
         leg: 0, started: this.free, ocs: false, finished: false, time: null, penalty: 0, splits: [], lastContact: -1e9, lastMark: -1e9,
         remote: false, fresh: false, // online: governata altrove, e notizie recenti
       });
     };
     crew.forEach((c, i) => add(i, { id: c.id, name: c.name, human: true, player: c.id === me, ...livery(i) }, 1, c.id !== me, 3));
-    RIVALS.slice(0, others).forEach((r, i) => add(crew.length + i, { id: `pc${i}`, player: me === `pc${i}`, ...r }, lo + (hi - lo) * random(), me !== `pc${i}`, 2 + random() * (level === 'esperto' ? 2 : level === 'medio' ? 5 : 11)));
+    RIVALS.slice(0, others).forEach((r, i) => add(crew.length + i, { id: `pc${i}`, player: me === `pc${i}`, ...r }, lo + (hi - lo) * random(), me !== `pc${i}`, level === 'esperto' ? -1.2 + random() * 1.1 : 2 + random() * (level === 'medio' ? 5 : 11), level === 'esperto'));
     // La barca di chi guarda sta sempre al primo posto dell'elenco.
     this.entries.sort((a, b) => (b.player ? 1 : 0) - (a.player ? 1 : 0));
   }

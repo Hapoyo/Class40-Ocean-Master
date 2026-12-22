@@ -7,7 +7,8 @@ import trimesh
 from skimage.measure import marching_cubes
 
 SKIN, GLOVE, BOOT, TROUSER, VEST, CAP = (0.50, 0.25, 0.15), (0.03, 0.032, 0.036), (0.025, 0.027, 0.03), (0.055, 0.062, 0.072), (0.02, 0.022, 0.026), (0.03, 0.05, 0.09)
-JACKET = None  # prende il colore dell'equipaggio
+JACKET, YOKE = "giacca", "sprone"  # prendono il colore dell'equipaggio, lo sprone più scuro
+TAPE, PATCH, SOLE = (0.62, 0.64, 0.64), (0.020, 0.022, 0.026), (0.30, 0.30, 0.29)
 
 
 def capsule(p, a, b, ra, rb):
@@ -108,6 +109,24 @@ def sailor(pose: str, faces: int = 9000) -> list[tuple[trimesh.Trimesh, bool]]:
     belt = np.maximum(body - 0.012, np.abs(p[..., 1] - chest[1] + 0.15 + (p[..., 2] - chest[2]) * lean) - 0.018)
     parts.append((VEST, belt))
 
+    if faces > 1500:  # rifiniture che si vedono solo da vicino
+        skin = body + folds
+        back = p[..., 1] - chest[1] - 0.115 + (p[..., 2] - chest[2]) * 0.25
+        trunk = np.linalg.norm((p - chest)[..., [0, 2]], axis=-1) - 0.235
+        parts.append((YOKE, np.maximum.reduce([skin - 0.0065, -back, trunk])))
+        for shoulder, elbow, hand in arms:
+            a, b, c = (np.array(v, float) for v in (shoulder, elbow, hand))
+            along = ((p - a) @ (b - a)) / ((b - a) @ (b - a)); near = np.linalg.norm(p - a - np.clip(along, 0, 1)[..., None] * (b - a), axis=-1) - 0.12
+            parts.append((TAPE, np.maximum.reduce([skin - 0.0065, np.abs(along - 0.62) * np.linalg.norm(b - a) - 0.017, near])))
+            fore = ((p - b) @ (c - b)) / ((c - b) @ (c - b)); close = np.linalg.norm(p - b - np.clip(fore, 0, 1)[..., None] * (c - b), axis=-1) - 0.10
+            parts.append((YOKE, np.maximum.reduce([skin - 0.0065, np.abs(fore - 0.72) * np.linalg.norm(c - b) - 0.026, close])))
+        for a, b, c in legs:
+            a, b, c = (np.array(v, float) for v in (a, b, c))
+            knee = np.linalg.norm(p - b - np.array([0, 0.0, 0.055]), axis=-1) - 0.092
+            parts.append((PATCH, np.maximum(legs_d + folds * 0.9 - 0.007, knee)))
+            foot = capsule(p, c + (0, -0.055, -0.03), c + (0, -0.072, 0.155), 0.052, 0.044)
+            parts.append((SOLE, np.maximum(foot, p[..., 1] - (c[1] - 0.088))))
+
     # Ogni capo è una superficie chiusa a sé: i bordi fra giacca, cintura e pelle restano netti.
     groups: dict[object, np.ndarray] = {}
     for color, d in parts:
@@ -117,11 +136,12 @@ def sailor(pose: str, faces: int = 9000) -> list[tuple[trimesh.Trimesh, bool]]:
     for color, d in groups.items():
         verts, tris, _, _ = marching_cubes(d, 0.0, spacing=(h, h, h))
         mesh = trimesh.Trimesh(verts + lo, tris, process=True)
-        target = max(min(260, faces // 12), int(faces * area[color] / total * (1.7 if color in (SKIN, VEST) else 1.0)))
+        target = max(min(260, faces // 12), int(faces * area[color] / total * (1.7 if color in (SKIN, VEST) else 1.3 if color in (YOKE, TAPE) else 1.0)))
         v, t = fast_simplification.simplify(mesh.vertices.astype(np.float32), mesh.faces, target_count=min(target, len(mesh.faces) - 1), agg=3 if faces > 1500 else 8)
         mesh = trimesh.Trimesh(v, t, process=True)
         trimesh.repair.fix_normals(mesh, multibody=True)
         mesh.metadata["normals"] = mesh.vertex_normals.copy()
-        mesh.metadata["tint"] = (1.0, 1.0, 1.0) if color is JACKET else color
-        out.append((mesh, color is JACKET))
+        suit = color in (JACKET, YOKE)
+        mesh.metadata["tint"] = {JACKET: (1.0, 1.0, 1.0), YOKE: (0.16, 0.17, 0.20)}.get(color, color)
+        out.append((mesh, suit))
     return out

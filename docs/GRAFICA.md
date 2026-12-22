@@ -44,20 +44,23 @@ python tools/build_tp52_glb.py
 
 Nel GLB il colore dei vertici contiene la tinta (RGB) e la luce diffusa che arriva in quel punto (A).
 
+La ferramenta comune alle due barche sta in `tools/fittings.py`, l'equipaggio in `tools/crew.py`. La livrea è una texture a tre fasce: fianco sinistro, fianco dritto, specchio di poppa.
+
 ## Livelli di dettaglio
 
 Contano i metri coperti da un pixel, non la distanza: su uno schermo più definito la barca resta intera più lontano.
 
 | Metri per pixel | Cosa si disegna |
 |---|---|
-| fino a 0,03 | tutto, con equipaggio fine e filetti |
+| fino a 0,017 | tutto, anche la minuteria (`TRIM`, `BOOM_TRIM`): arridatoi, bulloni, fasce, legature |
+| fino a 0,03 | equipaggio fine e filetti |
 | fino a 0,042 | barca intera, equipaggio semplificato |
-| fino a 0,052 | senza ferramenta minuta (`DETAIL`) |
+| fino a 0,052 | senza ferramenta di coperta (`DETAIL`) |
 | oltre | modello leggero (`FAR`), circa tremila facce |
 
 Per chi gioca le soglie sono 2,2 volte più alte. Il riflesso usa sempre il modello leggero. I nodi `FAR` e `*_FAR` li genera `Model.far` in `tools/boatkit.py`.
 
-Nel pozzetto l'acqua non entra grazie a un coperchio invisibile (`lid` in `looks.js`), disegnato prima del mare.
+Nel pozzetto l'acqua non entra grazie a un coperchio invisibile (`lid` in `looks.js`), disegnato prima del mare. Dove lo sguardo esce dalla poppa aperta il coperchio non copre, così si vede la scia.
 
 Schiuma, spruzzi, acqua in coperta, ombre e telecamere si adattano alla barca in acqua.
 

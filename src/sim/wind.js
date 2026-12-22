@@ -83,14 +83,15 @@ export class WindField {
   }
   advance(dt) { this.time += dt; this.travel += this.tws * KN * 0.8 * dt; }
   /** Coordinate sulla mappa in metri: u sottovento, v verso destra guardando sottovento. */
-  toMap(x, z) {
+  toMap(x, z, ahead = 0) {
     const [ax, az] = this.axis, dx = x - this.origin.x, dz = z - this.origin.z;
-    return [dx * ax + dz * az - this.travel, -dx * az + dz * ax];
+    return [dx * ax + dz * az - this.travel - this.tws * KN * 0.8 * ahead, -dx * az + dz * ax];
   }
   /** Intensità locale della raffica in [-1, 1]. */
   gustAt(x, z) { const [u, v] = this.toMap(x, z); return sampleGrid(this.grid, u / GUST_TILE, v / GUST_TILE); }
-  at(x, z) {
-    const [u, v] = this.toMap(x, z), T = GUST_TILE;
+  /** Vento in un punto; con `ahead` quello che le raffiche in viaggio vi porteranno fra tanti secondi. */
+  at(x, z, ahead = 0) {
+    const [u, v] = this.toMap(x, z, ahead), T = GUST_TILE;
     const g = sampleGrid(this.grid, u / T, v / T);
     const ripple = sampleGrid(this.shiftGrid, (u * 7.3) / T, (v * 7.3) / T);      // turbolenza di pochi secondi
     const wide = sampleGrid(this.shiftGrid, u / (T * 1.9) + 0.31, v / (T * 1.9) + 0.17);

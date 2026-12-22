@@ -43,7 +43,7 @@ export function cleanRace(r) {
   const crew = r.crew.slice(0, FLEET).map((c) => ({ id: String(c?.id ?? '').slice(0, 24), name: cleanName(c?.name) }));
   const seats = {};
   for (const [pid, v] of Object.entries(r.seats ?? {}).slice(0, FLEET)) if (/^pc\d$/.test(v?.id)) seats[String(pid).slice(0, 24)] = { id: v.id, name: cleanName(v.name) };
-  return { no: num(r.no, 1, 1e15, 1), seed: Math.round(num(r.seed, 1, 1e7, 1)), courseId: r.courseId, level: LEVELS[r.level] ? r.level : 'medio', rivals: Math.round(num(r.rivals, 0, FLEET, 0)), daytime: String(r.daytime ?? 'giorno').slice(0, 12), conditions: cleanConditions(r.conditions), countdown: cleanCountdown(r.countdown), boat: cleanBoat(r.boat), crew, seats };
+  return { no: num(r.no, 1, 1e15, 1), seed: Math.round(num(r.seed, 1, 1e7, 1)), courseId: r.courseId, level: LEVELS[r.level] ? r.level : 'esperto', rivals: Math.round(num(r.rivals, 0, FLEET, 0)), daytime: String(r.daytime ?? 'giorno').slice(0, 12), conditions: cleanConditions(r.conditions), countdown: cleanCountdown(r.countdown), boat: cleanBoat(r.boat), crew, seats };
 }
 
 export class Session {

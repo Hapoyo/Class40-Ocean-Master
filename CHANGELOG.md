@@ -1,5 +1,44 @@
 # Modifiche
 
+## 6.5.0
+
+### Barche
+
+- Attrezzatura completa: lande, arridatoi, attacchi e punte delle crocette, uscite delle drizze, trozza, mastra, pulegge in testa d'albero, fasce e borose sul boma.
+- Coperta: rotaie del fiocco con carrello, oblò con telaio e cerniere, candelieri con basetta, golfari, gallocce, maniglie sui verricelli, fanali di via in misura.
+- Class40: vetri della tuga separati e con guarnizione, corrimano, pannelli solari flessibili, radar, portello di emergenza nello specchio, sartiole del bompresso con la loro landa.
+- TP52: bordi stampati e vetri della tuga, botola e coperchio dell'asse del timone nel pozzetto, plancette, manicotto del bompresso.
+- Nome e numero sullo specchio di poppa, disco di classe a prua.
+- Equipaggio con sprone scuro, nastri rifrangenti, ginocchiere e suole.
+
+### Avversari
+
+- Il livello Esperto ora ragiona: sceglie i bordi su raffiche in arrivo, salti di vento, aria pulita e layline, e parte sul filo. È il livello di partenza, anche per chi aveva già scelto Medio o Facile. Si cambia dal menu.
+
+Bastone con undici barche e tre regate per vento, tempi in secondi senza penalità:
+
+| Vento | Barca | Mediana prima (6.4, Medio) | Mediana ora (Esperto) | Vincitore prima | Vincitore ora |
+|---|---|---|---|---|---|
+| 10 kn | Class40 | 721 | 678 | 662 | 616 |
+| 16 kn | Class40 | 576 | 536 | 546 | 485 |
+| 22 kn | Class40 | 537 | 493 | 497 | 460 |
+| 10 kn | TP52 | 635 | 571 | 569 | 535 |
+| 16 kn | TP52 | 500 | 466 | 466 | 434 |
+| 22 kn | TP52 | 473 | 448 | 447 | 426 |
+
+- Tagliano la linea in media 5 secondi dopo lo sparo, prima 9-17. Rischiando di più, ogni tanto partono in anticipo e prendono la penalità.
+
+### Correzioni
+
+- Le vele non diventano più nere. Succedeva a volte alle barche fuori campo nel primo istante, compresa quella di chi gioca.
+- Tolta la riga bianca o colorata che a volte compariva sull'orizzonte.
+- Guardando verso poppa il pozzetto aperto non mostra più una fascia nera al posto della scia.
+- Le scotte del fiocco arrivano al carrello e si appoggiano alla tuga invece di attraversarla.
+
+### Costo
+
+I disegni per fotogramma restano quelli della 6.4. I triangoli crescono dell'8% nel Class40 e del 13% nel TP52, perché la minuteria si disegna solo da vicino. Il file unico cresce da 6,3 a 9 MB per i modelli più ricchi.
+
 ## 6.4.0
 
 ### Mare

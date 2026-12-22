@@ -7,10 +7,10 @@ import { MIRROR_LAYER } from './mirror.js';
 import { SailSet } from './sails.js';
 import { origin } from './space.js';
 
-/** Livrea: metà alta della texture = fianco sinistro, metà bassa = fianco dritto. */
+/** Livrea. Dall'alto della texture: fianco sinistro, fianco dritto e, nell'ultimo quinto, lo specchio di poppa. */
 function hullTexture({ color, name, number, livery, length, width = 2048 }) {
   const canvas = document.createElement('canvas');
-  canvas.width = width; canvas.height = width / 2;
+  canvas.width = width; canvas.height = width * 0.625;
   const g = canvas.getContext('2d'), k = width / 2048, h = 512, slim = (2 / h) / (length / 2048); // un pixel è più lungo che alto
   const base = new THREE.Color(color), css = (c) => `#${c.getHexString()}`;
   g.scale(k, k);
@@ -50,12 +50,32 @@ function hullTexture({ color, name, number, livery, length, width = 2048 }) {
     // Doppio filetto sopra il galleggiamento e tacche d'immersione a prua e a poppa.
     g.fillStyle = 'rgba(32,38,44,.55)'; g.fillRect(0, y(0.215), 2048, 4);
     g.fillStyle = '#e9ebe8'; for (const x of [60, 1960]) for (let i = 0; i < 5; i++) g.fillRect(x, y(0.08 - i * 0.1), i % 2 ? 10 : 18, 6);
+    // Marchio di classe a prua, in un disco.
+    g.save(); g.translate(1760, y(0.86)); g.scale(portSide ? -slim : slim, 1);
+    g.fillStyle = livery === 'onda' ? '#f4f5f2' : css(base); g.beginPath(); g.arc(0, 0, 46, 0, 7); g.fill();
+    g.fillStyle = livery === 'onda' ? '#12181d' : '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 62px "Barlow Condensed", Arial, sans-serif'; g.fillText(livery === 'onda' ? '52' : '40', 0, 4); g.restore();
     g.restore();
   }
+  transom(g, { base, css, name, number, livery });
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.flipY = false;
   // Il GLB ha v verso il basso: la metà alta della tela corrisponde a v < 0.5.
   return t;
+}
+
+/** Specchio di poppa: 4,6 m di larghezza per 1,3 di altezza, visto da dietro. */
+function transom(g, { base, css, name, number, livery }) {
+  const top = 1024, h = 256, y = (m) => top + h - ((m + 0.05) / 1.3) * 251 - 2.5, slim = (h / 1.3) / (2048 / 4.6);
+  g.save(); g.beginPath(); g.rect(0, top, 2048, h); g.clip();
+  g.fillStyle = css(base); g.fillRect(0, top, 2048, h);
+  const shade = g.createLinearGradient(0, y(1.2), 0, y(0)); shade.addColorStop(0, 'rgba(255,255,255,.05)'); shade.addColorStop(1, 'rgba(0,0,0,.16)');
+  g.fillStyle = shade; g.fillRect(0, top, 2048, h);
+  g.fillStyle = '#39424a'; g.fillRect(0, y(0.06), 2048, h); g.fillStyle = livery === 'onda' ? '#eef0ee' : '#f1f1ed'; g.fillRect(0, y(0.115), 2048, y(0.075) - y(0.115));
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff';
+  const text = (label, x, m, size) => { g.save(); g.translate(1024 + x * (2048 / 4.6), y(m)); g.scale(1 / slim, 1); g.font = `700 ${size}px "Barlow Condensed", Arial, sans-serif`; g.fillText(label, 0, 0); g.restore(); };
+  if (livery === 'onda') { text(name.toUpperCase(), 0, 0.46, 46); text(number, 0, 0.23, 25); }
+  else { text(name.toUpperCase(), 0.36, 0.38, 38); text(number, -1.72, 0.80, 25); text(number, 1.72, 0.72, 25); }
+  g.restore();
 }
 
 /** Schermi in pozzetto: mostrano i dati veri della barca. */
@@ -105,10 +125,10 @@ export class Yacht {
     this.model.traverse((o) => {
       if (!o.isMesh) return;
       const { part } = o.userData, home = o.parent.name;
-      o.material = part === 'hull' ? hull : part === 'wire' ? wire : home === 'BASE' || home === 'DETAIL' ? wet : dry;
+      o.material = part === 'hull' ? hull : part === 'wire' ? wire : home === 'BASE' || home === 'DETAIL' || home === 'TRIM' ? wet : dry;
       // Fuori dalla zona delle ombre non serve proiettarle: lì contano solo le barche vicine a chi gioca.
       if (home === 'FAR') { o.castShadow = player; o.layers.set(MIRROR_LAYER); }
-      if (!player && home === 'DETAIL') o.castShadow = false;
+      if ((!player && home === 'DETAIL') || home.endsWith('TRIM')) o.castShadow = false;
     });
     this.texture = texture;
     this.detail = this.model.getObjectByName('DETAIL');
@@ -123,8 +143,11 @@ export class Yacht {
     this.helmSide = 1;
     this.bodies = [{ a: 0, b: 0, va: 0, vb: 0, k: 34 }, { a: 0, b: 0, va: 0, vb: 0, k: 22 }]; this.dip = 0; this.dipRate = 0; this.seen = { heel: 0, pitch: 0, speed: 0 };
     this.#makeLights();
+    // Bulloni, arridatoi, legature: si accendono solo da pochi metri. Quelli del boma lo seguono.
+    this.trim = [node('TRIM'), node('BOOM_TRIM')];
     // Nel riflesso contano scafo leggero, boma, vele ed equipaggio semplificato: il resto non si distinguerebbe.
     for (const o of [node('BOOM'), this.sails.group]) o.traverse((m) => { if (!m.userData.rope) m.layers.enable(MIRROR_LAYER); });
+    { const t = this.trim[1]; t.position.set(0, 0, 0); node('BOOM').add(t); }
     scene.add(this.root);
     this.scene = scene;
   }
@@ -265,6 +288,7 @@ export class Yacht {
   #level(distance) {
     const grain = pixelSize.value * distance, ease = this.player ? 2.2 : 1, far = grain > (this.isFar ? 0.046 : 0.052) * ease;
     this.detail.visible = grain < 0.042 * ease; this.close = grain < 0.03 * ease;
+    for (const n of this.trim) n.visible = grain < 0.017 * ease;
     if (far !== this.isFar || !this.sorted) {
       this.isFar = far; this.sorted = true;
       for (const n of this.fine) n.visible = !far;

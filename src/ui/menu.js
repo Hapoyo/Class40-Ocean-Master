@@ -103,7 +103,7 @@ export class Menu {
     for (const input of $('mode').querySelectorAll('input')) input.disabled = !!lobby?.active;
     put($('boatNote'), BOATS[settings.boat].note);
     for (const id of ['boatBox', 'courseBox', 'windBox']) $(id).hidden = guest;
-    $('levelBox').hidden = $('timerBox').hidden = free || guest; $('rivalsRow').hidden = settings.level === 'nessuno';
+    $('levelBox').hidden = $('timerBox').hidden = free || guest; $('rivalsRow').hidden = settings.level === 'nessuno'; $('levelNote').textContent = LEVELS[settings.level]?.detail ?? '';
     const friends = online && lobby?.active ? lobby.session.present : 1;
     $('setRivals').max = FLEET - friends; $('setRivals').value = settings.rivals; $('setRivalsOut').textContent = String(Math.min(settings.rivals, FLEET - friends));
     const own = seaFromWind(settings.wind, FETCH[settings.courseId] ?? 60), hs = Math.hypot(own.hs, settings.swell), grade = douglas(hs);

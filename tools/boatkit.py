@@ -254,7 +254,7 @@ def occlusion(points, normals, blockers: trimesh.Trimesh, reach: float = 1.5, ra
     for lo in range(0, len(points), 4000):
         p, n = points[lo:lo + 4000], normals[lo:lo + 4000]
         u = np.cross(n, np.where(np.abs(n[:, [1]]) < 0.9, [[0.0, 1.0, 0.0]], [[1.0, 0.0, 0.0]]))
-        u /= np.linalg.norm(u, axis=1)[:, None]
+        u /= np.maximum(np.linalg.norm(u, axis=1), 1e-9)[:, None]
         w = np.cross(n, u)
         d = local[None, :, 0, None] * u[:, None] + local[None, :, 1, None] * w[:, None] + local[None, :, 2, None] * n[:, None]
         o = np.repeat(p + n * 0.012, rays, 0)
@@ -270,7 +270,7 @@ class Model:
 
     def __init__(self) -> None:
         self.parts: dict[tuple[str, str], list[trimesh.Trimesh]] = {}
-        self.nodes: dict[str, np.ndarray] = {"BASE": np.eye(4), "DETAIL": np.eye(4)}
+        self.nodes: dict[str, np.ndarray] = {"BASE": np.eye(4), "DETAIL": np.eye(4), "TRIM": np.eye(4)}
 
     def node(self, name: str, matrix: np.ndarray | None = None) -> None:
         self.nodes[name] = np.eye(4) if matrix is None else matrix
@@ -310,12 +310,12 @@ class Model:
             m = trimesh.Trimesh(world, index.reshape(-1, 3), process=False)
             if node in ("BASE", "DETAIL") and material not in ("wire", "glass"):
                 fixed.append(m)
-            elif node not in ("BASE", "DETAIL"):
+            elif node not in ("BASE", "DETAIL", "TRIM"):
                 own.setdefault(node, []).append(m)
         hull_and_deck = trimesh.util.concatenate(fixed)
         light = {}
         for (node, material), (v, n, _, _, _) in merged.items():
-            blockers = hull_and_deck if node in ("BASE", "DETAIL") else trimesh.util.concatenate(own[node])
+            blockers = hull_and_deck if node in ("BASE", "DETAIL", "TRIM") else trimesh.util.concatenate(own[node])
             light[node, material] = np.ones(len(v)) if material == "wire" else occlusion(trimesh.transform_points(v, self.nodes[node]), n @ self.nodes[node][:3, :3].T, blockers)
         self.far(merged, light)
         blob, views, accessors, nodes, materials = bytearray(), [], [], [], []
@@ -427,7 +427,7 @@ class Lines:
         return low_soft * (1 - hard) + low_hard * hard, high_soft * (1 - hard) + high_hard * hard
 
     def hull(self, coarse: bool = False) -> list[trimesh.Trimesh]:
-        """Fianchi e carena; UV = profilo laterale, metà bassa della texture a dritta e metà alta a sinistra."""
+        """Fianchi e carena; UV = profilo laterale. Nella texture, dall'alto: fianco sinistro, fianco dritto, specchio di poppa."""
         zs = np.concatenate([np.linspace(self.stern, self.fore, 46), np.linspace(self.fore, self.bow, 22)[1:]])
         if coarse:
             zs = np.concatenate([zs[:46:5], zs[46::3], zs[-1:]])
@@ -435,7 +435,7 @@ class Lines:
         for side in (1, -1):
             for k in (0, 1):
                 pts = np.array([[(side * x, y, z) for x, y in (self.section(z, 7, 3) if coarse else self.section(z))[k]] for z in zs])
-                v = np.clip((pts[..., 1] + 0.5) / 2.0, 0, 1) * 0.498 + (0.501 if side > 0 else 0.001)
+                v = np.clip((pts[..., 1] + 0.5) / 2.0, 0, 1) * 0.398 + (0.601 if side > 0 else 0.201)
                 m = grid(pts, flip=side > 0)
                 m.metadata["uv"] = np.stack([(pts[..., 2] - self.stern) / self.length, v], -1).reshape(-1, 2)
                 parts.append(m)
@@ -449,7 +449,10 @@ class Lines:
             low = float(np.interp(abs(x), outline[:, 0], outline[:, 1]))
             top = self.cockpit_floor if abs(x) < self.cockpit_half - 1e-6 else self.deck_at(x, self.stern)
             rows.append([(x, low + (max(top, low) - low) * f, self.stern) for f in (0, 0.5, 1)])
-        return grid(np.array(rows), flip=True)
+        rows = np.array(rows)
+        m = grid(rows, flip=True)
+        m.metadata["uv"] = np.stack([0.5 - rows[..., 0] / 4.6, np.clip((rows[..., 1] + 0.05) / 1.3, 0, 1) * 0.196 + 0.002], -1).reshape(-1, 2)
+        return m
 
     def deck(self) -> list[trimesh.Trimesh]:
         """Coperta con pozzetto aperto a poppa: passavanti, pareti del pozzetto e prodiero."""

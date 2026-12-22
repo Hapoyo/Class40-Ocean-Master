@@ -23,6 +23,7 @@ export class World {
     this.sea = new Sea({ ...this.#seaState(), seed });
     this.base = seaFromWind(c.tws);
     this.race = new Race({ courseId, twd: c.twd, tws: c.tws, level, rivals, seed, current: this.current, crew, me, countdown, ship: this.ship });
+    this.race.forecast = (x, z, ahead) => this.wind.at(x, z, ahead); // ciò che si legge sull'acqua
     this.pilot = new Pilot();
     this.assist = { trim: true, crew: false };
     this.helm = 0;

@@ -140,7 +140,7 @@ class Game {
   sail(options) {
     this.options = options;
     const s = this.settings, rivals = s.level === 'nessuno' ? 0 : s.rivals;
-    const { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'medio' : s.level, rivals, countdown: s.countdown, boat: s.boat, seed: 1 + Math.floor(Math.random() * 1e6) };
+    const { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'esperto' : s.level, rivals, countdown: s.countdown, boat: s.boat, seed: 1 + Math.floor(Math.random() * 1e6) };
     if (this.lobby.hosting) { this.lobby.session.start(spec); return; } // la regata torna da sailTogether, uguale per tutti
     this.session = null; this.shared = false;
     this.#launch(spec, evolve);
