@@ -23,11 +23,10 @@ function deck({ contour }, { long, camber, roofFrom, roofHalf, roofHeight, power
 export const LOOKS = {
   class40: {
     spec: class40, scale: 1, size: { z: 12.19, x: 4.55 },
-    nodes: ['BASE', 'DETAIL', 'BOOM', 'RUDDER_PORT', 'RUDDER_STARBOARD', 'BASE_HULL', 'HELM', 'CREW', 'DISPLAY'],
+    nodes: ['BASE', 'DETAIL', 'BOOM', 'RUDDER_PORT', 'RUDDER_STARBOARD', 'BASE_HULL', 'HELM', 'CREW', 'DISPLAY', 'FAR', 'FAR_HULL', 'HELM_FAR', 'CREW_FAR'],
+    lid: [-6.1, -2.7, 1.32, 1.245, 0.037], // apertura del pozzetto: da poppa a prua, mezza larghezza, quota e pendenza del bordo
     rudders: ['RUDDER_PORT', 'RUDDER_STARBOARD'], livery: 'taglio',
     vane: [18.9, 1.30, -5.83], // quota del segnavento, perno, bandierina dell'asta
-    // Semilunghezza, semilarghezza, rastremazione a poppa, forma della prua; chiglia e sezione; bordo.
-    lines: [[6.1, 2.235, 0.075, 2.7], [0.5, -0.41, 0.51, 1.05], [2.6, 0.48, 0.40, 0.07], [1.245, 0.037, -6.07, 5.9]],
     deck: deck(class40, { long: 6.1, camber: 0.07, roofFrom: -2.7, power: 4, well: { z: -2.7, half: 1.32, floor: 0.6 },
       roofHalf: [[-2.7, 1.30], [-1, 1.27], [0.8, 1.08], [2, 0.74], [2.9, 0.30]], roofHeight: [[-2.7, 0.62], [-1, 0.60], [0.8, 0.46], [2, 0.24], [2.9, 0.01]] }),
     main: { tack: [0, 2.55, 0.42], luff: 16.0, chord: [[0, 5.45], [0.25, 5.2], [0.5, 4.5], [0.75, 3.45], [0.92, 2.55], [1, 1.9]], twist: 13, depth: 0.105 },
@@ -48,9 +47,9 @@ export const LOOKS = {
 
   tp52: {
     spec: tp52, scale: 1.3, size: { z: 15.85, x: 4.43 },
-    nodes: ['BASE', 'DETAIL', 'BOOM', 'RUDDER', 'BASE_HULL', 'HELM', 'CREW', 'RAIL', 'DISPLAY', 'WHEEL_PORT', 'WHEEL_STARBOARD', 'RUNNER_PORT', 'RUNNER_STARBOARD'],
+    nodes: ['BASE', 'DETAIL', 'BOOM', 'RUDDER', 'BASE_HULL', 'HELM', 'CREW', 'RAIL', 'DISPLAY', 'WHEEL_PORT', 'WHEEL_STARBOARD', 'RUNNER_PORT', 'RUNNER_STARBOARD', 'FAR', 'FAR_HULL', 'HELM_FAR', 'CREW_FAR', 'RAIL_FAR'],
+    lid: [-7.92, -0.78, 1.40, 1.28, 0.0205],
     rudders: ['RUDDER'], livery: 'onda', vane: [24.0, 1.24, -99],
-    lines: [[7.925, 2.149, 0.127, 1.23], [0.722, -0.384, 0.442, 0.54], [2.556, 0.911, 0.414, 0.13], [1.28, 0.0205, -7.88, 7.5]],
     deck: deck(tp52, { long: 7.925, camber: 0.085, roofFrom: -0.80, power: 6, well: { z: -0.78, half: 1.40, floor: 0.70 },
       roofHalf: [[-0.80, 1.00], [0.6, 0.92], [2, 0.62], [3, 0.24]], roofHeight: [[-0.80, 0.24], [0.6, 0.20], [2, 0.10], [3, 0.005]] }),
     main: { tack: [0, 3.52, 0.91], luff: 20.25, chord: [[0, 6.95], [0.25, 6.2], [0.5, 5.15], [0.75, 3.8], [0.92, 2.65], [1, 2.0]], twist: 12, depth: 0.098 },

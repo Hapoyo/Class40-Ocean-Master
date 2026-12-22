@@ -12,12 +12,13 @@ import { makeDetailTexture, makeGustTexture, syncWaves } from './glsl.js';
 import { CourseView } from './marks.js';
 import { Ocean } from './ocean.js';
 import { Sky } from './sky.js';
-import { pixelSize } from './materials.js';
+import { pixelSize, seaGlow } from './materials.js';
 import { Mirror } from './mirror.js';
 import { Pacer } from './pace.js';
 import { origin, recenter } from './space.js';
 import { LOOKS } from './looks.js';
-import { Yacht, loadModel } from './yacht.js';
+import { loadModel } from './model.js';
+import { Yacht } from './yacht.js';
 
 export const QUALITY = {
   bassa: { name: 'Bassa', ratio: 1, shadows: false, bloom: 0, mirror: 0, filter: 1 },
@@ -52,7 +53,8 @@ export class Stage {
     this.mirror = new Mirror(this.renderer);
     this.models = {}; this.yachts = []; this.poses = [];
     this.windVec = new THREE.Vector2();
-    this.focus = new THREE.Vector3();
+    this.focus = new THREE.Vector3(); this.view = new THREE.Frustum(); this.matrix = new THREE.Matrix4(); this.ball = new THREE.Sphere();
+    seaGlow.uGlowMap.value = this.detail; seaGlow.uGlowSun = this.sky.shared.uSunDir;
     this.pacer = new Pacer(); this.turn = 0; this.fps = 60;
     this.quality = 'media';
   }
@@ -71,7 +73,7 @@ export class Stage {
     this.ocean.uniforms.uGust.value = this.gust;
     this.ocean.setQuality(this.quality, !QUALITY[this.quality].bloom);
     this.yachts = world.race.entries.map((e) => new Yacht(this.scene, model, look, { color: e.color, name: e.name === 'Tu' ? 'Ocean Master' : e.name, sail: e.sail, player: !!e.player, detail: this.detail }));
-    this.foam.setBoats(world.race.entries.length, ship); this.ocean.setHull(look); this.sky.setReach(13 * look.scale);
+    this.foam.setBoats(world.race.entries.length, ship); this.ocean.setHull(look, world.race.entries.length); this.sky.setReach(13 * look.scale);
     this.rig.size = look.scale; this.rig.helm = look.camera.helm; this.#frame();
     this.poses = world.race.entries.map(() => ({ heave: 0, pitch: 0 }));
     this.course = new CourseView(this.scene, world.race);
@@ -89,7 +91,7 @@ export class Stage {
     this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
     this.ocean?.setQuality(name, !q.bloom); this.foam.setQuality(name); this.sky.setQuality(name); this.mirror.setSize(q.mirror, !q.bloom);
     this.detail.anisotropy = q.filter; this.detail.needsUpdate = true;
-    this.composer?.dispose(); this.composer = null;
+    this.composer?.passes.forEach((pass) => pass.dispose()); this.composer?.dispose(); this.composer = null;
     if (q.bloom) {
       const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(this.renderer, target);
@@ -131,7 +133,7 @@ export class Stage {
     this.#watchSpeed(gap);
     const ox = origin.x, oz = origin.z;
     recenter(player.x, player.z);
-    // A 60 fotogrammi riflessi e mappa larga della schiuma si rinnovano a turno: l'occhio non lo nota.
+    // A 60 fotogrammi riflessi e mappe della schiuma si rinnovano a turno: l'occhio non lo nota.
     // Le ombre no: in un sessantesimo la barca avanza di una spanna, e un'ombra vecchia macchia le vele.
     const moved = ox !== origin.x || oz !== origin.z, full = moved || this.fps <= 30 || !this.turn;
     this.turn++;
@@ -144,9 +146,13 @@ export class Stage {
     this.rig.update(player, this.poses[0], dt, (x, z) => world.sea.heightAt(x, z));
     const step = simulating ? dt : 0;
     pixelSize.value = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / Math.max(1, this.height);
+    seaGlow.uGlowTime.value = world.time % 1000;
+    // Le barche fuori campo non si disegnano e non muovono vele né equipaggio, salvo le vicine che possono fare ombra.
+    this.camera.updateMatrixWorld(); this.view.setFromProjectionMatrix(this.matrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     world.race.entries.forEach(({ boat }, i) => {
+      const { ball } = this, size = this.rig.size; ball.center.set(boat.x - origin.x, 8 * size, boat.z - origin.z); ball.radius = 15 * size;
       const distance = this.camera.position.distanceTo(this.yachts[i].root.position);
-      this.yachts[i].update(boat, this.poses[i], world.time, step, this.sky.light, distance);
+      this.yachts[i].update(boat, this.poses[i], world.time, step, this.sky.light, distance, !i || distance < 40 || this.view.intersectsSphere(ball));
     });
     const deck = this.yachts[0].water;
     deck?.update(Math.min(step, 0.05), player, this.yachts[0].root, world.sea, origin, this.sky.cover > 0.85);
@@ -155,7 +161,7 @@ export class Stage {
     this.wisps.update(world, step, this.sky.light);
     this.course.update(world, goal, env.twd, world.time);
     this.sky.update(step, this.camera, this.focus, this.windVec);
-    this.foam.update(world.race.entries, world.time, step, player, world.race.floats, moved || this.turn % (this.fps <= 30 ? 2 : 4) === 1);
+    this.foam.update(world.race.entries, world.time, step, player, world.race.floats, moved || this.turn % (this.fps <= 30 ? 2 : 4) === 1, moved || this.fps <= 30 || this.turn % 2 === 0);
     this.ocean.update(world, this.focus, this.windVec, this.camera, this.height, this.yachts);
     if (QUALITY[this.quality].mirror) { if (full || this.turn % 2 === 1) this.mirror.update(this.scene, this.camera, this.poses[0].heave, this.ocean.uniforms); }
     else this.ocean.uniforms.uHasMirror.value = 0;

@@ -48,15 +48,15 @@ void main() {
   float shift = clamp(vState.y, -0.5, 0.5) * 1.1; // sbandando lo scafo appoggia sul fianco
   float ax = abs(x - shift) , beam = beamAt(z);
   float gap = z > -6.2 ? ax - beam : length(vec2(max(0.0, ax - 2.0), z + 6.2));
-  float lee = smoothstep(-0.3, 0.3, sign(shift) * x) * 0.5 + 0.5;
+  float lee = smoothstep(-0.3, 0.3, sign(shift) * x) * 0.42 + 0.58;
   float sheet = 0.10 + 0.085 * v;                        // quanto si allarga il baffo
   float aft = clamp((4.4 - z) / 10.0, 0.0, 1.0);
-  float bow = smoothstep(5.6, 3.4, z) * exp(-max(gap, 0.0) / (sheet * (0.35 + aft))) * step(-6.6, z);
-  float crest = exp(-pow((gap - (0.15 + aft * sheet * 1.5)) / (0.22 + aft * 0.35), 2.0)) * smoothstep(5.4, 3.0, z) * smoothstep(-7.5, -4.0, z);
+  float bow = smoothstep(6.05, 4.7, z) * exp(-max(gap, 0.0) / (sheet * (0.35 + aft))) * step(-6.6, z);
+  float crest = exp(-pow((gap - (0.15 + aft * sheet * 1.5)) / (0.22 + aft * 0.35), 2.0)) * smoothstep(5.9, 4.0, z) * smoothstep(-7.5, -4.0, z);
   float foam = power * lee * (bow * (0.80 - aft * 0.42) + crest * 0.46) + vState.z * exp(-gap * 0.8) * smoothstep(0.0, 3.0, z);
   float stern = smoothstep(-5.4, -6.4, z) * (1.0 - smoothstep(1.5, 2.2, ax)) * smoothstep(-9.5, -7.0, z);
   foam += power * stern * 0.5;
-  float h = v * v * 0.0045 * (exp(-pow((z - 3.6) / 1.9, 2.0)) * 1.15 - exp(-pow((z + 1.2) / 3.2, 2.0)) * 0.7) * exp(-max(gap, 0.0) * 0.75);
+  float h = v * v * 0.0050 * (exp(-pow((z - 4.2) / 1.6, 2.0)) * 1.45 - exp(-pow((z + 1.2) / 3.2, 2.0)) * 0.7) * exp(-max(gap, 0.0) * 0.75);
   gl_FragColor = vec4(foam, power * (bow * 0.45 + stern), h, power * exp(-max(gap, 0.0) * 1.4) * 0.6);
 }`;
 
@@ -166,12 +166,12 @@ export class FoamMap {
     this.rings.geometry.instanceCount = n; this.rings.visible = n > 0;
     this.spot.needsUpdate = this.ring.needsUpdate = true;
   }
-  /** `far`: ridisegna anche la mappa larga, che cambia lentamente. */
-  update(entries, time, dt, player, floats = [], far = true) {
+  /** `far`: ridisegna anche la mappa larga, che cambia lentamente. `near` falso: la mappa fine resta quella di prima. */
+  update(entries, time, dt, player, floats = [], far = true, near = true) {
     this.#rings(floats, player, dt);
     entries.forEach(({ boat }, i) => {
       const gap = Math.max(Math.abs(boat.x - player.x), Math.abs(boat.z - player.z)), seen = gap < 520;
-      this.trails[i].update(boat, time, 5.7 * this.uHull.value.y, seen && (far || gap < 90)); this.meshes[i].visible = seen;
+      this.trails[i].update(boat, time, 5.7 * this.uHull.value.y, seen && (far || (near && gap < 90))); this.meshes[i].visible = seen;
       const [fx, fz] = headingVec(boat.heading);
       this.splash[i] *= Math.exp(-dt * 1.3);
       this.place.setXYZW(i, boat.x - origin.x, boat.z - origin.z, fx, fz);
@@ -183,7 +183,7 @@ export class FoamMap {
     const [fx, fz] = headingVec(player.heading);
     r.autoClear = true; r.setClearColor(0x000000, 0);
     this.targets.forEach((target, i) => {
-      if (i && !far) return;
+      if (!(i ? far : near)) return;
       const span = this.spans[i], texel = span / this.size, back = i ? 0 : 26;
       const snap = (v, o) => Math.round((v + o) / texel) * texel - o; // la griglia resta ferma nel mondo
       const u = i ? this.uniforms.uFar.value : this.uniforms.uNear.value;

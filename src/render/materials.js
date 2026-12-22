@@ -10,38 +10,89 @@ const patch = (material, key, edit) => {
 /** Dimensione di un pixel a un metro di distanza: la aggiorna la scena a ogni fotogramma. */
 export const pixelSize = { value: 0.001 };
 
+/** Riflessi del sole che dall'acqua salgono sui fianchi: li aggiorna la scena. */
+export const seaGlow = { uGlowMap: { value: null }, uGlowTime: { value: 0 }, uGlowSun: { value: new THREE.Vector3(0, 1, 0) } };
+
+const COMMON = /* glsl */ `
+  float grit(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }`;
+const LIGHT = /* glsl */ `
+  reflectedLight.indirectDiffuse *= boatLight * boatLight; reflectedLight.indirectSpecular *= smoothstep(0.15, 0.85, boatLight);
+  reflectedLight.directDiffuse *= 0.55 + 0.45 * smoothstep(0.1, 0.7, boatLight);`;
+/** Rete di luce mobile sulle superfici che guardano l'acqua dal lato del sole. */
+const GLOW = /* glsl */ `#include <lights_fragment_end>
+  #if NUM_DIR_LIGHTS > 0
+  if (vSea.y < 2.6) {
+    vec3 up = normalize(vSeaNormal), from = vec3(uGlowSun.x, -max(uGlowSun.y, 0.12), uGlowSun.z);
+    float hit = max(0.0, dot(up, normalize(from)));
+    if (hit > 0.0) {
+      vec2 q = vSea.xz + vec2(0.0, vSea.y * 0.9) + uGlowSun.xz * vSea.y;
+      float net = texture2D(uGlowMap, q * 0.21 + vec2(0.021, 0.013) * uGlowTime).a * texture2D(uGlowMap, q * 0.17 - vec2(0.017, 0.024) * uGlowTime + 0.4).a;
+      reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * RECIPROCAL_PI * hit * exp(-max(vSea.y, 0.0) * 1.1) * (0.03 + 0.62 * net * net * net);
+    }
+  }
+  #endif`;
+
 /**
  * Nel modello il colore dei vertici porta la tinta (RGB) e quanta luce diffusa arriva in quel punto (A).
  * L'occlusione tocca quasi solo la luce del cielo: il sole ha già le sue ombre.
+ * `aSkin` = rugosità, metallo, tipo di superficie (1 antisdrucciolo, 2 tessuto, 3 carbonio), tinta della barca.
  */
-export function dress(material, water = null) {
-  const wet = !!water, flying = material.name === 'accent';
-  const grain = material.name === 'nonskid', thin = material.name === 'wire', cloth = material.name === 'suit' || material.name === 'matte', weave = material.name === 'carbon';
-  if (thin) { material.transparent = true; material.depthWrite = false; }
-  const air = material.userData.air = { uAir: { value: new THREE.Vector3() }, uVane: { value: new THREE.Vector3(18.9, 1.30, -5.83) } }; // angolo dell'apparente, forza, tempo
-  return patch(material, `boat-${grain}-${thin}-${cloth}-${weave}-${wet}-${flying}-${material.name === 'hull'}`, (shader) => {
-    shader.uniforms.uPixelSize = pixelSize;
-    if (flying) Object.assign(shader.uniforms, air);
-    if (wet) { Object.assign(shader.uniforms, water); wetten(shader, material.name === 'hull'); }
+export function skinMaterial(paint, water = null) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
+  m.name = 'body';
+  return patch(m, `body-${!!water}`, (shader) => {
+    Object.assign(shader.uniforms, paint, water ?? {});
+    if (water) wetten(shader, false);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vLocal;\n${flying ? 'uniform vec3 uAir, uVane;' : ''}${thin ? 'uniform float uPixelSize; varying float vThin;' : ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLocal = position;\n${flying ? FLYING : ''}${thin ? `
-        // Un cavo lontano non scende mai sotto un pixel: si allarga e diventa trasparente, senza spezzarsi in trattini.
-        float away = length((modelViewMatrix * vec4(position, 1.0)).xyz), need = away * uPixelSize * 0.62;
-        vThin = clamp(0.010 / max(need, 0.0001), 0.28, 1.0); transformed += normal * max(0.0, need - 0.008);` : ''}`);
+      .replace('#include <common>', '#include <common>\nattribute vec4 aSkin; varying vec4 vSkin; varying vec3 vLocal; uniform vec3 uAccent, uSuit, uAir, uVane;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvSkin = vec4(aSkin.xy / 255.0, aSkin.zw); vColor.rgb *= aSkin.w > 200.0 ? uSuit : aSkin.w > 100.0 ? uAccent : vec3(1.0);')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLocal = position;\nif (aSkin.z == 4.0) {\n${FLYING}\n}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vLocal;\n${thin ? 'varying float vThin;' : ''}
-        float grit(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }`)
+      .replace('#include <common>', `#include <common>\nvarying vec4 vSkin; varying vec3 vLocal;${COMMON}`)
       .replace('#include <color_fragment>', `
         float boatLight = vColor.a; diffuseColor.rgb *= vColor.rgb;
-        ${grain || cloth || weave ? 'float close = 1.0 - smoothstep(2.0, 9.0, length(vViewPosition));' : ''}
-        ${grain ? 'float speck = grit(floor(vLocal * 150.0)); diffuseColor.rgb *= 1.0 + (speck - 0.5) * 0.34 * close; diffuseColor.rgb *= 0.94 + 0.10 * grit(floor(vLocal * vec3(3.1, 1.0, 2.3)));' : ''}
-        ${cloth ? 'diffuseColor.rgb *= 1.0 + (grit(floor(vLocal * 420.0)) - 0.5) * 0.16 * close;' : ''}
-        ${weave ? 'vec2 tow = floor(vLocal.yz * 220.0 + vLocal.x * 120.0); diffuseColor.rgb *= 1.0 + (mod(tow.x + tow.y, 2.0) - 0.5) * 0.45 * close;' : ''}
-        ${thin ? 'diffuseColor.a *= vThin;' : ''}`)
-      .replace('#include <aomap_fragment>', `
-        reflectedLight.indirectDiffuse *= boatLight * boatLight; reflectedLight.indirectSpecular *= smoothstep(0.15, 0.85, boatLight);
-        reflectedLight.directDiffuse *= 0.55 + 0.45 * smoothstep(0.1, 0.7, boatLight);`);
+        float close = 1.0 - smoothstep(2.0, 9.0, length(vViewPosition));
+        if (close > 0.0) {
+          if (vSkin.z > 2.5) { if (vSkin.z < 3.5) { vec2 tow = floor(vLocal.yz * 220.0 + vLocal.x * 120.0); diffuseColor.rgb *= 1.0 + (mod(tow.x + tow.y, 2.0) - 0.5) * 0.45 * close; } }
+          else if (vSkin.z > 1.5) diffuseColor.rgb *= 1.0 + (grit(floor(vLocal * 420.0)) - 0.5) * 0.16 * close;
+          else if (vSkin.z > 0.5) diffuseColor.rgb *= 1.0 + (grit(floor(vLocal * 150.0)) - 0.5) * 0.34 * close;
+        }
+        if (vSkin.z > 0.5 && vSkin.z < 1.5) diffuseColor.rgb *= 0.94 + 0.10 * grit(floor(vLocal * vec3(3.1, 1.0, 2.3)));`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness;').replace('float roughnessFactor = roughness;', 'float roughnessFactor = vSkin.x;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSkin.y;')
+      .replace('#include <aomap_fragment>', LIGHT);
+  });
+}
+
+/** Fianchi e carena con la livrea. */
+export function hullMaterial(map, water = null) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.2, metalness: 0 });
+  m.name = 'hull';
+  return patch(m, `hull-${!!water}`, (shader) => {
+    Object.assign(shader.uniforms, seaGlow, water ?? {});
+    if (water) wetten(shader, true);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLocal, vSea, vSeaNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = position; vSea = (modelMatrix * vec4(position, 1.0)).xyz; vSeaNormal = mat3(modelMatrix) * normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLocal, vSea, vSeaNormal; uniform sampler2D uGlowMap; uniform float uGlowTime; uniform vec3 uGlowSun;')
+      .replace('#include <color_fragment>', 'float boatLight = vColor.a; diffuseColor.rgb *= vColor.rgb;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness;')
+      .replace('#include <lights_fragment_end>', GLOW)
+      .replace('#include <aomap_fragment>', LIGHT);
+  });
+}
+
+/** Cavi: lontani non scendono mai sotto un pixel, si allargano e diventano trasparenti senza spezzarsi in trattini. */
+export function wireMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xced2d4, roughness: 0.35, metalness: 0.6, transparent: true, depthWrite: false });
+  m.name = 'wire';
+  return patch(m, 'wire', (shader) => {
+    shader.uniforms.uPixelSize = pixelSize;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uPixelSize; varying float vThin;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float away = length((modelViewMatrix * vec4(position, 1.0)).xyz), need = away * uPixelSize * 0.80;
+        vThin = clamp(0.012 / max(need, 0.0001), 0.26, 1.0); transformed += normal * max(0.0, need - 0.008);`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vThin;').replace('#include <color_fragment>', 'diffuseColor.a *= vThin;');
   });
 }
 
@@ -64,8 +115,9 @@ function wetten(shader, hull) {
     .replace('#include <common>', `#include <common>
       varying vec3 vUpward; uniform sampler2D uDeck, uSides, uDeckDetail; uniform float uDeckTime; uniform vec2 uDeckRun, uDeckSize;
       float seaFilm = 0.0, seaWet = 0.0, seaFoam = 0.0; vec2 seaRipple = vec2(0.0);`)
-    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+    .replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness;
       {
+        float dry = ${hull ? 'roughness' : 'vSkin.x'};
         vec4 w = texture2D(uDeck, vLocal.xz / (2.0 * uDeckSize) + 0.5);
         float up = smoothstep(0.15, 0.65, vUpward.y) * (1.0 - smoothstep(2.0, 2.3, vLocal.y));
         seaFilm = w.r * w.r * up; seaWet = w.g * mix(0.55, 1.0, up);
@@ -79,7 +131,7 @@ function wetten(shader, hull) {
         seaFoam = smoothstep(1.0 - cover - 0.12, 1.0 - cover + 0.12, lace) * smoothstep(0.02, 0.18, cover);
         seaRipple = (texture2D(uDeckDetail, run * 0.8).rg - 0.5) * min(1.0, seaFilm * 9.0);
         // Bagnato: più scuro se poroso, sempre più lucido.
-        diffuseColor.rgb *= mix(1.0, mix(0.86, 0.60, smoothstep(0.3, 0.9, roughness)), seaWet);
+        diffuseColor.rgb *= mix(1.0, mix(0.86, 0.60, smoothstep(0.3, 0.9, dry)), seaWet);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.80, 0.84), clamp(seaFilm * 2.5, 0.0, 0.7));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.78, 0.79), seaFoam);
         roughnessFactor = mix(mix(roughnessFactor, 0.07, seaWet * 0.88), 0.75, seaFoam);
@@ -89,8 +141,17 @@ function wetten(shader, hull) {
 }
 
 /** Tela: la luce del sole attraversa il tessuto e accende la faccia in ombra. */
-export function canvas(material, through) {
-  return patch(material, `sail-${through}`, (shader) => {
+export function canvas(material, through, letters) {
+  return patch(material, `sail-${through}-${letters}`, (shader) => {
+    // Un solo disegno per le due facce. La normale guarda sempre chi osserva: così l'ombra si legge dal lato giusto.
+    shader.vertexShader = shader.vertexShader.replace('#include <shadowmap_vertex>', `
+      { vec4 eye = modelViewMatrix * vec4(position, 1.0); if (dot(transformedNormal, eye.xyz) > 0.0) transformedNormal = -transformedNormal; }
+      #include <shadowmap_vertex>`);
+    if (letters) shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      vec2 at = vMapUv, dx = dFdx(at), dy = dFdy(at);
+      // Il numero velico si legge da entrambi i lati: sul rovescio il suo riquadro si specchia.
+      if (!gl_FrontFacing && abs(at.y - 0.548) < 0.118 && abs(at.x - 0.5) < 0.26) { at.x = 1.0 - at.x; dx.x = -dx.x; dy.x = -dy.x; }
+      diffuseColor *= textureGrad(map, at, dx, dy);`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
       {
@@ -103,8 +164,10 @@ export function canvas(material, through) {
           open = receiveShadow ? getShadow(directionalShadowMap[0], s.shadowMapSize, s.shadowIntensity, s.shadowBias - 0.0022, s.shadowRadius, vDirectionalShadowCoord[0]) : 1.0;
         #endif
         float glow = pow(max(0.0, dot(normalize(-geometryViewDir), toSun)), 5.0);
+        // Stecche, cuciture e rinforzi sono più spessi: in controluce restano scuri.
+        float thick = clamp(1.55 - texture2D(bumpMap, vBumpMapUv).r * 1.1, 0.25, 1.1);
         vec3 tissue = diffuseColor.rgb * (0.6 + 0.4 * diffuseColor.rgb);
-        reflectedLight.directDiffuse += tissue * directionalLights[0].color * RECIPROCAL_PI * behind * (${through.toFixed(3)} + glow * 0.35) * mix(0.25, 1.0, open);
+        reflectedLight.directDiffuse += tissue * directionalLights[0].color * RECIPROCAL_PI * behind * (${through.toFixed(3)} + glow * 0.35) * mix(0.25, 1.0, open) * thick;
       }
       #endif
       #if defined(USE_ENVMAP) && defined(STANDARD)
@@ -120,6 +183,6 @@ export function rope(material, radius) {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uPixelSize;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float away = length((modelViewMatrix * vec4(position, 1.0)).xyz);
-        transformed += normal * max(0.0, away * uPixelSize * 0.62 - ${radius.toFixed(4)});`);
+        transformed += normal * max(0.0, away * uPixelSize * 0.72 - ${radius.toFixed(4)});`);
   });
 }

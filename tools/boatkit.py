@@ -7,6 +7,7 @@ import struct
 from pathlib import Path
 
 import numpy as np
+import fast_simplification
 import trimesh
 
 # nome: (colore sRGB, rugosità, metallicità). Il colore dei vertici moltiplica quello del materiale.
@@ -200,6 +201,19 @@ def spar(y0, y1, rx, rz, z, taper=0.62) -> trimesh.Trimesh:
     return grid(np.array(pts))
 
 
+def lighten(v, tint, ao, index, faces: int, lift: float = 0.0, normals=None):
+    """Versione con meno facce di una superficie: colore e luce si leggono dal vertice originale più vicino."""
+    solid = trimesh.Trimesh(v, index.reshape(-1, 3), process=True)
+    if len(solid.faces) > faces:
+        a, b = fast_simplification.simplify(solid.vertices.astype(np.float32), solid.faces, target_count=faces, agg=8)
+        solid = trimesh.Trimesh(a, b, process=True)
+    near = trimesh.proximity.cKDTree(v).query(solid.vertices)[1]
+    solid.metadata["tint"], solid.metadata["ao"] = tint[near], ao[near]
+    if lift:
+        solid.vertices = solid.vertices + normals[near] * lift
+    return solid
+
+
 def smooth_normals(mesh: trimesh.Trimesh, degrees: float = 38.0) -> tuple[np.ndarray, ...]:
     """Normali medie fra facce vicine, spigoli vivi oltre l'angolo dato. Restituisce vertici già suddivisi."""
     v, f = np.asarray(mesh.vertices), np.asarray(mesh.faces)
@@ -264,6 +278,25 @@ class Model:
     def add(self, node: str, material: str, *meshes: trimesh.Trimesh) -> None:
         self.parts.setdefault((node, material), []).extend(meshes)
 
+    def far(self, merged, light) -> None:
+        """Nodo FAR: tutta la barca in circa tremila facce, per quando è lontana e per il riflesso nell'acqua."""
+        budget = {"deck": (900, 0), "accent": (400, 0), "matte": (90, 0), "glass": (180, 0), "keel": (110, 0), "carbon": (380, 0), "nonskid": (420, 0.03), "paint": (140, 0.01)}
+        groups = {}
+        for (node, material), (v, n, _, tint, index) in merged.items():
+            if material not in budget or not (node == "DETAIL" if budget[material][1] else node == "BASE" or (node.startswith("RUDDER") and material == "keel")):
+                continue
+            m = self.nodes[node]
+            groups.setdefault(material, []).append(lighten(trimesh.transform_points(v, m), tint, light[node, material], index, budget[material][0], budget[material][1], n @ m[:3, :3].T))
+        self.nodes["FAR"] = np.eye(4)
+        ready = {k: (merge(g), np.concatenate([x.metadata["ao"] for x in g])) for k, g in groups.items()}
+        coarse = merge(self.coarse_hull)
+        ready["hull"] = (coarse, np.ones(len(coarse.vertices)))
+        for material, (mesh, ao) in ready.items():
+            out = smooth_normals(mesh, 38.0)
+            merged["FAR", material] = out
+            source = mesh.vertices if material != "hull" else merged["BASE", "hull"][0]
+            light["FAR", material] = (ao if material != "hull" else light["BASE", "hull"])[trimesh.proximity.cKDTree(source).query(out[0])[1]]
+
     def export(self, path: Path, check, fixed_nodes=("BASE", "DETAIL")) -> None:
         merged = {}
         for key, meshes in self.parts.items():
@@ -280,6 +313,11 @@ class Model:
             elif node not in ("BASE", "DETAIL"):
                 own.setdefault(node, []).append(m)
         hull_and_deck = trimesh.util.concatenate(fixed)
+        light = {}
+        for (node, material), (v, n, _, _, _) in merged.items():
+            blockers = hull_and_deck if node in ("BASE", "DETAIL") else trimesh.util.concatenate(own[node])
+            light[node, material] = np.ones(len(v)) if material == "wire" else occlusion(trimesh.transform_points(v, self.nodes[node]), n @ self.nodes[node][:3, :3].T, blockers)
+        self.far(merged, light)
         blob, views, accessors, nodes, materials = bytearray(), [], [], [], []
 
         def put(data: np.ndarray, kind: str, component: int, normalized=False, target=34962, bounds=False) -> int:
@@ -303,10 +341,7 @@ class Model:
             materials.append({"name": name, "doubleSided": name == "glass", "pbrMetallicRoughness": {"baseColorFactor": [*map(linear, color), 1], "roughnessFactor": rough, "metallicFactor": metal}})
         meshes, children = [], {n: [] for n in self.nodes}
         for (node, material), (v, n, uv, tint, index) in merged.items():
-            world = trimesh.transform_points(v, self.nodes[node])
-            world_n = n @ self.nodes[node][:3, :3].T
-            blockers = hull_and_deck if node in ("BASE", "DETAIL") else trimesh.util.concatenate(own[node])
-            ao = np.ones(len(v)) if material == "wire" else occlusion(world, world_n, blockers)
+            ao = light[node, material]
             attributes = {"POSITION": put(v.astype("<f4"), "VEC3", 5126, bounds=True)}
             packed = np.zeros((len(v), 4), np.int8); packed[:, :3] = np.round(n * 127)
             attributes["NORMAL"] = put(packed, "VEC3", 5120, True)
@@ -391,13 +426,15 @@ class Lines:
         high_hard = np.stack([chine_x + (b - chine_x) * v, knuckle + (s - knuckle) * v], 1)
         return low_soft * (1 - hard) + low_hard * hard, high_soft * (1 - hard) + high_hard * hard
 
-    def hull(self) -> list[trimesh.Trimesh]:
+    def hull(self, coarse: bool = False) -> list[trimesh.Trimesh]:
         """Fianchi e carena; UV = profilo laterale, metà bassa della texture a dritta e metà alta a sinistra."""
         zs = np.concatenate([np.linspace(self.stern, self.fore, 46), np.linspace(self.fore, self.bow, 22)[1:]])
+        if coarse:
+            zs = np.concatenate([zs[:46:5], zs[46::3], zs[-1:]])
         parts = []
         for side in (1, -1):
             for k in (0, 1):
-                pts = np.array([[(side * x, y, z) for x, y in self.section(z)[k]] for z in zs])
+                pts = np.array([[(side * x, y, z) for x, y in (self.section(z, 7, 3) if coarse else self.section(z))[k]] for z in zs])
                 v = np.clip((pts[..., 1] + 0.5) / 2.0, 0, 1) * 0.498 + (0.501 if side > 0 else 0.001)
                 m = grid(pts, flip=side > 0)
                 m.metadata["uv"] = np.stack([(pts[..., 2] - self.stern) / self.length, v], -1).reshape(-1, 2)

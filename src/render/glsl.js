@@ -14,9 +14,10 @@ vec3 waveDisplace(vec2 p, float cell) {
   for (int i = 0; i < WAVES; i++) {
     vec4 w = uWaves[i];
     float fade = 1.0 - smoothstep(0.6, 1.6, length(w.xy) * cell);
-    float th = dot(w.xy, p) + w.w;
-    float c = cos(th) * fade;
-    d += vec3(uChop[i].x * c, sin(th) * w.z * fade, uChop[i].y * c);
+    if (fade > 0.0) {
+      float th = dot(w.xy, p) + w.w, c = cos(th) * fade;
+      d += vec3(uChop[i].x * c, sin(th) * w.z * fade, uChop[i].y * c);
+    }
   }
   return d;
 }`;

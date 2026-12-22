@@ -1,5 +1,37 @@
 # Modifiche
 
+## 6.4.0
+
+### Mare
+
+- Schiuma con spessore: bianca e piena dove è fresca, bucata dalle bollicine e trasparente quando si disfa, con l'acqua turchese attorno. Vale per frangenti, scia, baffi di prua e boe.
+- Onda di prua più alta e schiuma lungo tutta la linea d'acqua.
+- Pelle dell'acqua più fine da vicino, riflesso delle barche spezzato dalle increspature.
+
+### Barche
+
+- Riflessi del sole che dall'acqua ballano sui fianchi.
+- Vele in controluce: stecche, cuciture e rinforzi restano scuri. Fiamme sulla balumina della randa: si nascondono se è troppo cazzata.
+- Scritte sullo scafo nelle proporzioni giuste. Sul TP52 nome e numero non si sovrappongono più.
+- Nuova barca comitato e nuove boe gonfiabili.
+
+### Prestazioni
+
+Undici barche in acqua, stessa scena nelle due versioni:
+
+| | 6.3.1 | 6.4.0 |
+|---|---|---|
+| Disegni per fotogramma, Class40, qualità Media | 526 | 184 |
+| Disegni per fotogramma, TP52, qualità Alta | 704 | 254 |
+| Triangoli, TP52, qualità Alta | 1,32 milioni | 0,52 milioni |
+| Tempo di disegno, Class40, Media (scheda grafica simulata) | 944 ms | 624 ms |
+| Tempo di disegno, TP52, Alta (scheda grafica simulata) | 1.700 ms | 1.202 ms |
+
+- I 33 pezzi di ogni barca sono diventati 3-4, con una versione leggera per lontananza e riflesso.
+- Le barche fuori campo non si disegnano e non muovono vele né equipaggio.
+- Il mare si disegna dopo le barche e solo negli spicchi inquadrati, il cielo per ultimo: ciò che è coperto non si calcola.
+- Le due facce di una vela sono un disegno solo, con metà delle immagini in memoria.
+
 ## 6.3.1
 
 ### Avversari in poppa

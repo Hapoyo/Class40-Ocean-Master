@@ -78,6 +78,7 @@ def roof_y(x: float, z: float) -> float:
 def build() -> Model:
     m = Model()
     m.add("BASE", "hull", *SHAPE.hull())
+    m.coarse_hull = SHAPE.hull(coarse=True)
     m.add("BASE", "deck", *SHAPE.deck())
     m.add("BASE", "accent", SHAPE.transom())
     floor_z = np.linspace(STERN, COCKPIT_Z, 34)
@@ -156,6 +157,9 @@ def build() -> Model:
 
     for name, pose in (("HELM", "helm"), ("CREW", "pit")):
         m.node(name)
+        m.node(f"{name}_FAR")
+        for mesh, suit in sailor(pose, 700):
+            m.add(f"{name}_FAR", "suit" if suit else "matte", mesh)
         for mesh, suit in sailor(pose):
             m.add(name, "suit" if suit else "matte", mesh)
     return m

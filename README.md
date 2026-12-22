@@ -1,4 +1,4 @@
-# Class40 Ocean Master 6.3
+# Class40 Ocean Master 6.4
 
 Simulatore di regata 3D su Class40 e TP52, per computer e telefono. Da solo contro dieci avversari o online con gli amici.
 

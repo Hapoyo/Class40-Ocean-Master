@@ -5,7 +5,7 @@ import { rope } from './materials.js';
 const N = 11, SIDES = 5, STEP = 1 / 90;
 
 export class Rope {
-  constructor(parent, color, r = 0.011) {
+  constructor(parent, color, reach, r = 0.011) {
     this.r = r;
     this.now = new Float32Array(N * 3); this.old = new Float32Array(N * 3); this.slack = 0; this.ready = false; this.carry = 0;
     const index = [], g = new THREE.BufferGeometry();
@@ -14,7 +14,7 @@ export class Rope {
     this.normal = new THREE.BufferAttribute(new Float32Array(N * SIDES * 3), 3).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.position); g.setAttribute('normal', this.normal); g.setIndex(index);
     this.mesh = new THREE.Mesh(g, rope(new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide }), r));
-    this.mesh.frustumCulled = false; this.mesh.castShadow = true;
+    g.boundingSphere = reach; this.mesh.userData.rope = true; this.mesh.castShadow = true;
     parent.add(this.mesh);
     this.u = new THREE.Vector3(); this.v = new THREE.Vector3(); this.d = new THREE.Vector3();
   }

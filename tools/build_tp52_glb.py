@@ -48,6 +48,7 @@ def roof_y(x: float, z: float) -> float:
 def build() -> Model:
     m = Model()
     m.add("BASE", "hull", *SHAPE.hull())
+    m.coarse_hull = SHAPE.hull(coarse=True)
     m.add("BASE", "deck", *SHAPE.deck())
     m.add("BASE", "accent", SHAPE.transom())
     m.add("BASE", "deck", grid(np.array([[(x, FLOOR, z) for x in np.linspace(-COCKPIT_HALF, COCKPIT_HALF, 25)] for z in np.linspace(STERN, COCKPIT_Z, 40)])))
@@ -68,6 +69,9 @@ def build() -> Model:
     rig(m); cockpit(m); deck_gear(m)
     for name, pose in (("HELM", "wheel"), ("CREW", "grind"), ("RAIL", "rail")):
         m.node(name)
+        m.node(f"{name}_FAR")
+        for mesh, suit in sailor(pose, 700 if name == "HELM" else 420):
+            m.add(f"{name}_FAR", "suit" if suit else "matte", mesh)
         for mesh, suit in sailor(pose, {"HELM": 8000, "CREW": 4200, "RAIL": 2600}[name]):
             m.add(name, "suit" if suit else "matte", mesh)
     return m

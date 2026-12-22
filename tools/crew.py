@@ -117,8 +117,8 @@ def sailor(pose: str, faces: int = 9000) -> list[tuple[trimesh.Trimesh, bool]]:
     for color, d in groups.items():
         verts, tris, _, _ = marching_cubes(d, 0.0, spacing=(h, h, h))
         mesh = trimesh.Trimesh(verts + lo, tris, process=True)
-        target = max(260, int(faces * area[color] / total * (1.7 if color in (SKIN, VEST) else 1.0)))
-        v, t = fast_simplification.simplify(mesh.vertices.astype(np.float32), mesh.faces, target_count=min(target, len(mesh.faces) - 1), agg=3)
+        target = max(min(260, faces // 12), int(faces * area[color] / total * (1.7 if color in (SKIN, VEST) else 1.0)))
+        v, t = fast_simplification.simplify(mesh.vertices.astype(np.float32), mesh.faces, target_count=min(target, len(mesh.faces) - 1), agg=3 if faces > 1500 else 8)
         mesh = trimesh.Trimesh(v, t, process=True)
         trimesh.repair.fix_normals(mesh, multibody=True)
         mesh.metadata["normals"] = mesh.vertex_normals.copy()

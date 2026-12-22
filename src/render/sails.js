@@ -23,7 +23,7 @@ function commonTexture(options) {
  * Disegno della vela: ferzi, fibre che seguono i carichi, rinforzi, stecche, strisce per leggere la forma.
  * `relief` produce la mappa in scala di grigi del rilievo invece del colore.
  */
-function sailTexture({ color, text, ink, accent, reefs, battens, radial, mirror, relief, width = 1024 }) {
+function sailTexture({ color, text, ink, accent, reefs, battens, radial, relief, width = 1024 }) {
   const sheet = document.createElement('canvas');
   const W = 512, H = 1024, k = width / 512;
   sheet.width = width; sheet.height = width * 2;
@@ -110,7 +110,6 @@ function sailTexture({ color, text, ink, accent, reefs, battens, radial, mirror,
   if (text && !relief) {
     g.save();
     g.translate(256, 462);
-    if (mirror) g.scale(-1, 1);
     g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '700 108px "Barlow Condensed", Arial, sans-serif';
     const [nation, number] = text.split(' ');
@@ -123,9 +122,9 @@ function sailTexture({ color, text, ink, accent, reefs, battens, radial, mirror,
   return t;
 }
 
-/** Superficie a griglia aggiornata a ogni fotogramma, con texture diverse sulle due facce. */
+/** Superficie a griglia aggiornata a ogni fotogramma. `reach` = sfera che la contiene sempre, per non disegnarla fuori campo. */
 class Cloth {
-  constructor(parent, rows, cols, textures, rough = 0.58, through = 0.34) {
+  constructor(parent, rows, cols, { map, relief, letters }, reach, rough = 0.58, through = 0.34) {
     this.rows = rows; this.cols = cols;
     const n = (rows + 1) * (cols + 1), uv = new Float32Array(n * 2), index = [];
     for (let r = 0, i = 0; r <= rows; r++) for (let c = 0; c <= cols; c++, i++) { uv[i * 2] = c / cols; uv[i * 2 + 1] = r / rows; }
@@ -135,13 +134,9 @@ class Cloth {
     this.geometry.setAttribute('position', this.position);
     this.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     this.geometry.setIndex(index);
-    this.group = new THREE.Group();
-    this.materials = [THREE.FrontSide, THREE.BackSide].map((side, i) => canvas(new THREE.MeshStandardMaterial({ map: textures[i], bumpMap: textures[2], bumpScale: i ? -2.2 : 2.2, side, roughness: rough, metalness: 0, shadowSide: THREE.DoubleSide }), through));
-    this.materials.forEach((m, i) => {
-      const mesh = new THREE.Mesh(this.geometry, m);
-      mesh.castShadow = i === 0; mesh.receiveShadow = true; mesh.frustumCulled = false;
-      this.group.add(mesh);
-    });
+    this.geometry.boundingSphere = reach;
+    this.material = canvas(new THREE.MeshStandardMaterial({ map, bumpMap: relief, bumpScale: 2.2, side: THREE.DoubleSide, roughness: rough, metalness: 0 }), through, !!letters);
+    this.group = new THREE.Mesh(this.geometry, this.material); this.group.castShadow = this.group.receiveShadow = true;
     parent.add(this.group);
   }
   /** shape(v) descrive una sezione: origine, corda, angolo, profondità. */
@@ -183,7 +178,7 @@ class Cloth {
     normal.needsUpdate = true;
   }
   point(r, c, out) { const i = (r * (this.cols + 1) + c) * 3, p = this.position.array; return out.set(p[i], p[i + 1], p[i + 2]); }
-  dispose() { this.geometry.dispose(); this.materials.forEach((m) => { if (!m.map.userData.shared) m.map.dispose(); m.dispose(); }); }
+  dispose() { this.geometry.dispose(); if (!this.material.map.userData.shared) this.material.map.dispose(); this.material.dispose(); }
 }
 
 /** Alle andature larghe la randa si appoggia alle crocette sottovento invece di attraversarle. */
@@ -200,37 +195,42 @@ export class SailSet {
     const q = detail ? 1 : 0.45;
     const size = (r, c) => [Math.round(r * q), Math.round(c * q)];
     const width = detail ? 1024 : 512;
-    const set = ({ color: c, accent, text, ink, ...plain }) => {
-      const face = (mirror) => (text || accent ? sailTexture : commonTexture)({ color: c, accent, text, ink, ...plain, width, mirror });
-      return [face(false), face(true), commonTexture({ ...plain, color: '#808080', width: 512, relief: true })];
-    };
+    const set = ({ color: c, accent, text, ink, ...plain }) => ({ letters: text, map: (text || accent ? sailTexture : commonTexture)({ color: c, accent, text, ink, ...plain, width }), relief: commonTexture({ ...plain, color: '#808080', width: 512, relief: true }) });
+    const reach = this.reach = new THREE.Sphere(new THREE.Vector3(0, 9.5 * look.scale, 1.5 * look.scale), 15 * look.scale);
     const second = `#${new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.82).getHexString()}`;
-    this.main = new Cloth(this.group, ...size(30, 18), set({ color: cloth.main, text: number, ink: cloth.ink, accent: color, reefs: this.plan.cut, battens: true }), 0.58, cloth.through);
-    this.head = new Cloth(this.group, ...size(28, 16), set({ color: cloth.head }), 0.58, cloth.through);
-    this.kite = new Cloth(this.group, ...size(28, 24), set({ color, accent: second, radial: true }), 0.66, 0.62);
+    this.main = new Cloth(this.group, ...size(30, 18), set({ color: cloth.main, text: number, ink: cloth.ink, accent: color, reefs: this.plan.cut, battens: true }), reach, 0.58, cloth.through);
+    this.head = new Cloth(this.group, ...size(28, 16), set({ color: cloth.head }), reach, 0.58, cloth.through);
+    this.kite = new Cloth(this.group, ...size(28, 24), set({ color, accent: second, radial: true }), reach, 0.66, 0.62);
     this.furled = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.085, 1, 8), new THREE.MeshStandardMaterial({ color: 0xd8dad6, roughness: 0.8 }));
     const a = new THREE.Vector3(...look.heads.solent.tack), b = new THREE.Vector3(...look.heads.solent.head);
     this.furled.position.addVectors(a, b).multiplyScalar(0.5);
     this.furled.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     this.furled.scale.y = a.distanceTo(b); this.furled.castShadow = true;
     this.group.add(this.furled);
-    this.mainLine = new Rope(this.group, 0xd85b34);
-    this.headLine = new Rope(this.group, 0xe8e2cf);
-    this.kiteLine = new Rope(this.group, 0x3f8fb8);
-    if (detail) this.lazyLine = new Rope(this.group, 0xe8e2cf); // scotta sopravento, sempre in bando
+    this.mainLine = new Rope(this.group, 0xd85b34, reach);
+    this.headLine = new Rope(this.group, 0xe8e2cf, reach);
+    this.kiteLine = new Rope(this.group, 0x3f8fb8, reach);
+    if (detail) this.lazyLine = new Rope(this.group, 0xe8e2cf, reach); // scotta sopravento, sempre in bando
     this.lee = 1; this.luffMain = 0; this.luffHead = 0;
     this.swing = null; this.swingRate = 0; this.mainLee = 1; this.gust = 0; this.force = [0, -9.8, 0];
     this.tmp = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     if (detail) this.#makeTelltales();
   }
+  /** Filetti sul fiocco e fiamme sulla balumina della randa: nastri di lana e di spinnaker, tutti in un disegno. */
   #makeTelltales() {
     this.telltales = [];
-    for (const v of [0.2, 0.45, 0.7]) for (const side of [1, -1]) {
-      const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(7 * 3), 3));
-      const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: side > 0 ? 0xd02020 : 0x10a050 }));
-      line.frustumCulled = false; this.group.add(line);
-      this.telltales.push({ line, v, side });
-    }
+    for (const v of [0.2, 0.45, 0.7]) for (const side of [1, -1]) this.telltales.push({ v, side, color: side > 0 ? 0xd02020 : 0x10a050, width: 0.011 });
+    for (const v of BATTENS.slice(1, 5)) this.telltales.push({ v, leech: true, side: 1, color: 0xf08a3c, width: 0.026 });
+    const n = this.telltales.length * 14, color = new Float32Array(n * 3), index = [], c = new THREE.Color(), g = new THREE.BufferGeometry();
+    this.telltales.forEach((t, k) => {
+      c.set(t.color); for (let i = 0; i < 14; i++) c.toArray(color, (k * 14 + i) * 3);
+      for (let i = 0; i < 6; i++) { const q = k * 14 + i * 2; index.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+    });
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.577), 3)); g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    g.setIndex(index); g.boundingSphere = this.reach;
+    this.ribbons = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 })); this.ribbons.userData.rope = true;
+    this.group.add(this.ribbons);
   }
   /** Aggiorna forma e posizione di tutte le vele dallo stato della barca. */
   update(boat, time, dt) {
@@ -332,29 +332,27 @@ export class SailSet {
       if (this.lazyLine.mesh.visible) { b.set(-lee * lazy[0], lazy[1], lazy[2]); this.lazyLine.set(a, b, 0.10, force, dt); }
     }
   }
-  /** Filetti segnavento: orizzontali se il flusso è attaccato, agitati sul lato che stalla. */
+  /** Orizzontali se il flusso è attaccato, agitati sul lato che stalla; le fiamme si nascondono dietro la balumina se la randa è troppo cazzata. */
   #flyTelltales(boat, time, lee, hidden) {
     if (!this.telltales) return;
-    const err = boat.headSheet - boat.idealHead;
-    const [a, b, n] = this.tmp, c = this.head;
-    for (const { line, v, side } of this.telltales) {
-      line.visible = !hidden;
-      if (hidden) continue;
-      const r = Math.round(v * c.rows);
-      c.point(r, 1, a); c.point(r, 3, b);
-      b.sub(a).normalize();
+    this.ribbons.visible = this.close !== false;
+    if (!this.ribbons.visible) return;
+    const err = boat.headSheet - boat.idealHead, slack = boat.mainSheet - boat.idealMain, [a, b, n] = this.tmp, p = this.ribbons.geometry.attributes.position;
+    this.telltales.forEach(({ v, side, leech, width }, k) => {
+      const c = leech ? this.main : this.head, r = Math.round(v * c.rows), w = !leech && hidden ? 0 : width;
+      if (leech) { c.point(r, c.cols - 1, b); c.point(r, c.cols, a); b.sub(a).negate().normalize(); } else { c.point(r, 1, a); c.point(r, 3, b); b.sub(a).normalize(); }
       n.set(b.z, 0, -b.x).normalize();
       if (Math.sign(n.x) !== side) n.negate();
-      const windward = side !== Math.sign(lee);
-      const upset = clamp(windward ? (err - 4) / 10 : (-err - 8) / 16, 0, 1);
-      const p = line.geometry.attributes.position;
+      const windward = side !== Math.sign(lee), upset = leech ? clamp((-slack - 5) / 12, 0, 1) : clamp(windward ? (err - 4) / 10 : (-err - 8) / 16, 0, 1);
+      const long = leech ? 0.105 : 0.07, off = leech ? 0 : 0.035;
       for (let i = 0; i < 7; i++) {
-        const t = i * 0.07;
-        const flap = upset * Math.sin(time * 19 - i * 1.3 + v * 9) * 0.16 * i / 6;
-        p.setXYZ(i, a.x + b.x * t * (1 - upset * 0.55) + n.x * 0.035, a.y + flap + upset * t * 0.75, a.z + b.z * t * (1 - upset * 0.55) + n.z * 0.035);
+        const t = i * long, wave = leech ? Math.sin(time * 17 - i * 1.15 + v * 11) * (0.05 + 0.13 * upset) * (i / 6) : 0;
+        const flap = leech ? Math.sin(time * 11 - i * 0.9 + v * 7) * 0.03 * (i / 6) : upset * Math.sin(time * 19 - i * 1.3 + v * 9) * 0.16 * i / 6;
+        const run = t * (1 - upset * 0.55), x = a.x + b.x * run + n.x * (off + wave) + (leech ? -lee * upset * t * 0.7 : 0), y = a.y + b.y * run + flap + (leech ? 0 : upset * t * 0.75), z = a.z + b.z * run + n.z * (off + wave);
+        p.setXYZ(k * 14 + i * 2, x, y + w, z); p.setXYZ(k * 14 + i * 2 + 1, x, y - w, z);
       }
-      p.needsUpdate = true;
-    }
+    });
+    p.needsUpdate = true;
   }
   dispose() { [this.main, this.head, this.kite].forEach((c) => c.dispose()); }
 }

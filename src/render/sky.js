@@ -53,6 +53,11 @@ void main() {
 const PROBE = /* glsl */ `${SKY_GLSL}
 void main() { float a = 0.0; for (int i = 0; i < 4; i++) a += cloudsAt(normalize(uSunDir + vec3(float(i % 2) - 0.5, 0.0, float(i / 2) - 0.5) * 0.02), vec2(0.0), 2.0).a; gl_FragColor = vec4(1.0 - a * 0.25); }`;
 
+/** Mezza volta vista dal basso su un disco (proiezione paraboloide): il mare la legge con un solo campione, senza trigonometria. */
+const DISH = /* glsl */ `${SKY_GLSL}
+varying vec2 vP;
+void main() { float r = dot(vP, vP); gl_FragColor = vec4(min(skyColor(normalize(vec3(2.0 * vP.x, abs(1.0 - r), 2.0 * vP.y)), 0.6), vec3(60.0)), 1.0); }`;
+
 export class Sky {
   constructor(scene, renderer, detail) {
     this.scene = scene; this.renderer = renderer;
@@ -64,7 +69,7 @@ export class Sky {
     this.uniforms = { ...this.shared, uNight: { value: 0 }, uDisc: { value: 1 }, uSeaLight: { value: new THREE.Color() } };
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24),
       new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: this.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT }));
-    this.dome.frustumCulled = false; this.dome.renderOrder = -10;
+    this.dome.frustumCulled = false; this.dome.renderOrder = 10; // per ultimo: solo dove non c'è altro davanti
     scene.add(this.dome);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
@@ -80,6 +85,9 @@ export class Sky {
     this.probeScene = new THREE.Scene();
     this.probeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: this.shared, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: PROBE, depthTest: false })));
     this.probeCamera = new THREE.Camera();
+    this.dishScene = new THREE.Scene();
+    this.dishScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: this.shared, vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: DISH, depthTest: false })));
+    this.dishScene.children[0].frustumCulled = false; this.dishTurn = 0; this.dish = { value: null };
     this.probeScene.children[0].frustumCulled = false;
     this.probeTimer = 0; this.through = 1; this.throughGoal = 1;
 
@@ -103,6 +111,12 @@ export class Sky {
   /** Mezza ampiezza, in metri, della zona con ombre attorno alla barca. */
   setReach(r) { const c = this.sun.shadow.camera; Object.assign(c, { left: -r, right: r, top: r, bottom: -r }); c.updateProjectionMatrix(); }
   setQuality(q) {
+    const size = { bassa: 256, media: 384 }[q] ?? 640;
+    if (size !== this.dishSize) {
+      this.dishSize = size; this.dishTarget?.dispose(); this.dishTurn = 0;
+      this.dishTarget = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+      this.dish.value = this.dishTarget.texture;
+    }
     this.clouds.setQuality(q);
     this.sun.shadow.mapSize.setScalar({ media: 1024, ultra: 4096 }[q] ?? 2048);
     this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
@@ -148,7 +162,7 @@ export class Sky {
     const lum = full.r * 0.3 + full.g * 0.55 + full.b * 0.15;
     this.clouds.bake({ sunDir: dir, sun: full.clone().lerp(new THREE.Color(lum * 0.94, lum, lum * 1.05), grey), cover: this.cover, haze, top: clearSky.clone().multiplyScalar(0.36), base: haze.clone().multiplyScalar(0.55).add(u.uSeaLight.value) });
     this.through = this.throughGoal = 1; this.probeTimer = 0; this.serial = (this.serial ?? 0) + 1;
-    this.#captureEnvironment();
+    this.#captureEnvironment(); this.dishTurn = 0;
     this.#applySun();
   }
   /** Riflessi e luce diffusa delle superfici: cattura del cielo appena impostato, senza il disco del sole. */
@@ -166,6 +180,13 @@ export class Sky {
     this.sun.color.setRGB(c.r / top, c.g / top, c.b / top); this.sun.intensity = top;
     this.light.shade = this.through;
   }
+  /** Il cielo si muove piano: per i riflessi basta rifarlo ogni tanto. */
+  #dishUp() {
+    if (!this.dishTarget || this.dishTurn-- > 0) return;
+    this.dishTurn = 11;
+    const r = this.renderer, before = r.getRenderTarget();
+    r.setRenderTarget(this.dishTarget); r.render(this.dishScene, this.probeCamera); r.setRenderTarget(before);
+  }
   async #measure() {
     const r = this.renderer, before = r.getRenderTarget(), serial = this.serial, out = new Uint8Array(4);
     r.setRenderTarget(this.probe); r.render(this.probeScene, this.probeCamera); r.setRenderTarget(before);
@@ -173,7 +194,7 @@ export class Sky {
   }
   update(dt, camera, focus, windVec) {
     const u = this.uniforms;
-    this.clouds.update(dt, windVec);
+    this.clouds.update(dt, windVec); this.#dishUp();
     if ((this.probeTimer -= dt) <= 0) { this.probeTimer = 0.7; this.#measure(); }
     this.through += (this.throughGoal - this.through) * Math.min(1, dt * 0.8);
     this.#applySun();

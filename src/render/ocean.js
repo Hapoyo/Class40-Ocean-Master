@@ -4,14 +4,13 @@ import { clamp, lerp, smoothstep } from '../core/math.js';
 import { whitecapFraction } from '../sim/sea.js';
 import { GUST_TILE } from '../sim/wind.js';
 import { SKY_GLSL, WAVES_GLSL, waveUniforms } from './glsl.js';
-import { LOOKS } from './looks.js';
 import { origin } from './space.js';
 
-export const MAX_HULLS = 6;
-const HULL_VIEW = 160; // metri: più lontano l'acqua dentro uno scafo non si vede
+/** La griglia è divisa in anelli e spicchi: si disegnano solo quelli inquadrati. Raggio esterno e numero di spicchi. */
+const BANDS = [[9, 1], [45, 8], [220, 10], [Infinity, 14]];
 const GROWTH = { bassa: 1.075, media: 1.055, alta: 1.042, ultra: 1.032 };
 /** Onde usate per luce e schiuma: le più corte le rende già la texture di dettaglio. */
-const LIT = { bassa: 11, media: 13, alta: 18, ultra: 18 };
+const LIT = { bassa: 10, media: 12, alta: 15, ultra: 17 };
 const SECTORS = { bassa: 128, media: 192, alta: 256, ultra: 336 };
 
 const FOAM_GLSL = /* glsl */ `
@@ -30,9 +29,10 @@ vec4 foamMap(vec2 p) {
 const VERTEX = /* glsl */ `
 ${WAVES_GLSL}
 ${FOAM_GLSL}
+${SKY_GLSL}
 uniform vec2 uCenter;
-uniform float uGrowth;
-varying vec3 vPos; varying vec2 vBase;
+uniform float uGrowth, uHaze;
+varying vec3 vPos; varying vec2 vBase; varying vec4 vHaze; varying float vCloud;
 void main() {
   vec2 p = position.xz + uCenter;
   float cell = length(position.xz) * (uGrowth - 1.0) * 1.2;
@@ -40,6 +40,14 @@ void main() {
   vBase = p;
   vPos = vec3(p.x + d.x, d.y, p.y + d.z);
   vPos.y += foamMap(vPos.xz).b * (1.0 - smoothstep(0.8, 2.5, cell));
+  // Foschia e ombra delle nuvole cambiano piano: basta calcolarle ai vertici.
+  vec3 away = vPos - cameraPosition;
+  vHaze = vec4(skyClear(normalize(vec3(away.x, 0.006 * length(away), away.z))), 1.0 - exp(-pow(length(away) * uHaze, 1.25)));
+  #if FINE_WATER
+  vCloud = cloudsAt(uSunDir, (vPos.xz - uCenter) * 0.001, 1.5).a;
+  #else
+  vCloud = 0.0;
+  #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
 }`;
 
@@ -49,7 +57,7 @@ precision highp float;
 ${WAVES_GLSL}
 ${SKY_GLSL}
 ${FOAM_GLSL}
-uniform sampler2D uDetail, uGust, uShadow, uMirror;
+uniform sampler2D uDetail, uGust, uShadow, uMirror, uDish;
 uniform mat4 uShadowMatrix, uMirrorMatrix;
 uniform vec4 uGustMap; // asse sottovento e spostamento della mappa
 uniform vec4 uLag[WAVES];
@@ -57,27 +65,8 @@ uniform vec2 uShape[WAVES]; // numero d'onda e peso nella piega della cresta
 uniform vec2 uWindDir, uCenter;
 uniform vec3 uFoam; // soglia di frangimento, morbidezza, strisce
 uniform vec3 uSkyLight;
-uniform float uTime, uWind, uGustSpread, uPuff, uPixel, uVariance, uHaze, uHasShadow, uHasMirror;
-uniform mat4 uBoats[${MAX_HULLS}]; // dal mondo agli assi di ogni barca
-uniform vec4 uLines[4];              // forma dello scafo: vedi LOOKS.lines
-uniform int uHulls;                // quante sono abbastanza vicine da contare
-uniform float uReach;              // distanza della più lontana fra queste
-varying vec3 vPos; varying vec2 vBase;
-
-/** Vero se il punto cade dentro uno scafo: lì l'acqua non c'è, nemmeno con la barca sbandata. */
-bool insideHull(vec3 p) {
-  for (int i = 0; i < ${MAX_HULLS}; i++) {
-    if (i >= uHulls) break;
-    vec3 q = (uBoats[i] * vec4(p, 1.0)).xyz;
-    if (q.z < uLines[3].z || q.z > uLines[3].w || abs(q.x) > uLines[0].y) continue;
-    float fore = max(q.z, 0.0) / uLines[0].x, aft = max(-q.z, 0.0) / uLines[0].x;
-    float beam = uLines[0].y * (1.0 - uLines[0].z * aft * aft) * pow(max(0.0, 1.0 - pow(fore, uLines[0].w)), uLines[1].x);
-    float keel = uLines[1].y + uLines[1].z * aft * aft + uLines[1].w * pow(fore, uLines[2].x);
-    float w = beam * pow(clamp((q.y - keel) / uLines[2].y, 0.0, 1.0), uLines[2].z) - uLines[2].w;
-    if (abs(q.x) < w && q.y < uLines[3].x + uLines[3].y * q.z) return true; // oltre la falchetta l'acqua sale in coperta
-  }
-  return false;
-}
+uniform float uTime, uWind, uGustSpread, uPuff, uPixel, uVariance, uHasShadow, uHasMirror;
+varying vec3 vPos; varying vec2 vBase; varying vec4 vHaze; varying float vCloud;
 
 /** Strato di increspature: riquadro di L metri che corre alla velocità di fase della sua onda media. */
 vec2 ripples(vec2 q, float L, float speed, float turn, out float seen, float foot) {
@@ -117,9 +106,9 @@ float boatShadow(vec3 p) {
 void main() {
   vec3 toCam = cameraPosition - vPos;
   float dist = length(toCam);
-  if (dist < uReach && insideHull(vPos)) discard;
   vec3 V = toCam / dist;
   float foot = dist * uPixel / max(0.12, V.y) * 0.5;    // lato di un pixel sull'acqua
+  vec2 gx = dFdx(vBase), gy = dFdy(vBase);
 
   // Pendenza delle onde simulate e piega delle creste: adesso, 1,4 s fa e 3,6 s fa.
   vec2 slope = vec2(0.0); vec3 fold = vec3(0.0); float kept = 1e-6, whole = 1e-6;
@@ -149,11 +138,11 @@ void main() {
   // Barche: schiuma, aria nell'acqua, onde di scafo, superficie spianata.
   vec4 hull = foamMap(vPos.xz);
   #if HULL_WAVES
-  vec2 hs = vec2(0.0);
-  if (dist < HULL_RANGE) {
-    float e = max(0.16, foot);
-    hs = vec2(foamMap(vPos.xz + vec2(e, 0.0)).b - foamMap(vPos.xz - vec2(e, 0.0)).b, foamMap(vPos.xz + vec2(0.0, e)).b - foamMap(vPos.xz - vec2(0.0, e)).b) / (2.0 * e);
-    slope += clamp(hs, -0.6, 0.6);
+  vec2 nearBy = abs((vPos.xz - uNear.xy) * uNear.z);
+  if (max(nearBy.x, nearBy.y) < 0.49) {
+    float e = max(0.16, foot); vec2 at = (vPos.xz - uNear.xy) * uNear.z + 0.5;
+    vec2 hs = (vec2(textureLod(uFoamNear, at + vec2(e, 0.0) * uNear.z, 0.0).b, textureLod(uFoamNear, at + vec2(0.0, e) * uNear.z, 0.0).b) - textureLod(uFoamNear, at, 0.0).b) / e;
+    slope += clamp(hs, -0.6, 0.6) * (1.0 - smoothstep(0.42, 0.49, max(nearBy.x, nearBy.y)));
   }
   #endif
 
@@ -165,6 +154,10 @@ void main() {
   vec2 r1 = ripples(q, 2.3, 0.42, 0.22, a1, foot), r2 = ripples(q + 7.7, 9.1, 0.95, -0.31, a2, foot), r3 = ripples(q + 31.0, 38.0, 1.9, 0.08, a3, foot);
   float p1 = sqrt(rest * 0.36), p2 = sqrt(rest * 0.36), p3 = sqrt(rest * 0.28);
   vec2 m = r1 * p1 * a1 + r2 * p2 * a2 + r3 * p3 * a3;
+  #if FINE_WATER > 1
+  // Pelle minuta dell'acqua, solo dove i pixel sono abbastanza piccoli da mostrarla.
+  if (foot < 0.022) { float a4; vec2 r4 = ripples(q + 3.1, 0.62, 0.24, 0.9, a4, foot); m += r4 * sqrt(rest * 0.30) * a4 * (1.0 - smoothstep(0.012, 0.022, foot)); }
+  #endif
   vec2 micro = uWindDir * m.x + across * m.y;
   // Ciò che il pixel non distingue diventa rugosità.
   float lost = 0.0007 + rest * (0.36 * (1.0 - a1 * a1) + 0.36 * (1.0 - a2 * a2) + 0.28 * (1.0 - a3 * a3)) + uVariance * (1.0 - exp(-dist * 0.0011)) * 0.8;
@@ -176,14 +169,10 @@ void main() {
   vec3 R = reflect(-V, N);
   R.y = abs(R.y) + sigma * 0.55 * (1.0 - V.y);          // si vedono soprattutto le facce rivolte a chi guarda
   R = normalize(R);
-  vec3 mirror = skyColor(R, clamp(log2(1.0 + sigma * 420.0), 0.0, 7.0)) * (1.0 - 0.50 * paw + 0.22 * lull);
+  vec3 mirror = textureLod(uDish, R.xz / (1.0 + R.y) * 0.5 + 0.5, clamp(log2(1.0 + sigma * 150.0), 0.0, 6.0)).rgb * (1.0 - 0.50 * paw + 0.22 * lull);
 
   // Luce che arriva qui: ombra delle nuvole e della barca.
-  #if FINE_WATER
-  float cloud = cloudsAt(uSunDir, (vPos.xz - uCenter) * 0.001, 1.5).a;
-  #else
-  float cloud = 0.0;
-  #endif
+  float cloud = vCloud;
   float sunny = 0.10 + 0.90 * (1.0 - cloud);
   float shade = 1.0;
   #if BOAT_SHADOW
@@ -197,6 +186,11 @@ void main() {
     vec2 uv = c.xy / c.w;
     if (c.w > 0.0 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
       vec4 b = texture2D(uMirror, uv);
+      #if FINE_WATER > 1
+      // Una seconda lettura più mossa spezza i bordi dell'immagine come fa l'acqua increspata.
+      vec4 c2 = uMirrorMatrix * vec4(vPos - vec3(slope.x + micro.x * 0.3, 0.0, slope.y + micro.y * 0.3) * 6.5, 1.0);
+      b = b * 0.6 + texture2D(uMirror, c2.xy / c2.w) * 0.4;
+      #endif
       #if MIRROR > 1
       b.rgb = untone(b.rgb);
       #endif
@@ -205,6 +199,44 @@ void main() {
   }
   #endif
 
+  // Schiuma. La copertura locale decide quanta trina sopravvive: piena sulla cresta, filamenti poco dopo.
+  // Dove di sicuro non ce n'è si salta tutto: è la maggior parte del mare.
+  float edge = uFoam.x * (1.0 - 0.25 * clamp(g, -1.0, 1.0) - 0.13 * paw), soft = uFoam.y, foam = 0.0, thick = 0.0, halo = 0.0, fizz = 0.5;
+  vec2 bump = vec2(0.0);
+  if (max(fold.x + soft * 2.3, max(fold.y + soft * 2.0, fold.z + soft * 1.5)) > edge - soft * 0.2 || hull.r > 0.012 || uFoam.z > 0.0) {
+    vec2 drift = uWindDir * uTime * 0.006;
+    float ta = textureGrad(uDetail, vBase * 0.115 + 0.3, gx * 0.115, gy * 0.115).a, tb = textureGrad(uDetail, vBase * 0.41 + drift, gx * 0.41, gy * 0.41).a;
+    float streak = textureLod(uDetail, vec2(q.x * 0.21, q.y * 0.042), log2(max(1.0, foot * 60.0))).a;
+    fizz = textureGrad(uDetail, vBase * 1.37 - drift, gx * 1.37, gy * 1.37).a;
+    float face = smoothstep(0.10, -0.06, dot(slope, uWindDir)); // frange sul lato che avanza
+    float fresh = smoothstep(edge, edge + soft * 1.4, fold.x + (streak - 0.5) * soft * 4.5) * face;
+    float recent = smoothstep(edge - soft * 0.2, edge + soft * 1.5, fold.y + (streak - 0.5) * soft * 4.0);
+    float old = smoothstep(edge - soft * 0.2, edge + soft * 1.8, fold.z + (ta - 0.5) * soft * 3.0);
+    float cover = max(fresh * 0.94, max(recent * 0.55, old * 0.27));
+    // Strisce di schiuma allineate al vento: compaiono verso forza 7.
+    if (uFoam.z > 0.0) cover = max(cover, uFoam.z * smoothstep(0.50, 0.66, textureLod(uDetail, vec2(q.x * 0.0035 - uTime * 0.0012, q.y * 0.05), log2(max(1.0, foot * 26.0))).b) * 0.42);
+    // Sopra i 22 nodi la raffica strappa acqua polverizzata in veli bassi che corrono sottovento.
+    #if FINE_WATER
+    if (paw > 0.02 && uWind + uGustSpread > 20.0) {
+      float smoke = textureLod(uDetail, vec2(q.x * 0.012 - uTime * 0.13, q.y * 0.07), log2(max(1.0, foot * 36.0))).b * textureLod(uDetail, vec2(q.x * 0.045 - uTime * 0.37, q.y * 0.19), log2(max(1.0, foot * 97.0))).b;
+      cover = max(cover, smoothstep(0.27, 0.46, smoke) * paw * smoothstep(20.0, 34.0, wind) * 0.5);
+    }
+    #endif
+    cover = 1.0 - (1.0 - cover) * (1.0 - min(0.93, hull.r * (1.0 - 0.22 * clamp(hull.r - 0.5, 0.0, 1.0))));
+    float lace = ta * 0.52 + tb * 0.34 + fizz * 0.14, far = 1.0 - exp(-foot * 2.6), w = mix(0.055, 0.40, far);
+    float raw = lace - (1.0 - cover);                     // quanto si è dentro la chiazza
+    thick = smoothstep(0.0, 0.40, raw);
+    // Bollicine: la pellicola sottile è bucata, quella spessa è piena.
+    float holes = mix(smoothstep(0.10, 0.50, fizz + thick * 0.75), 0.82, clamp(foot * 7.0, 0.0, 1.0));
+    foam = smoothstep(-w, w, raw) * smoothstep(0.02, 0.14, cover) * mix(0.50 + 0.30 * tb, 0.98, thick) * holes;
+    halo = smoothstep(-0.50, 0.10, raw) * smoothstep(0.03, 0.35, cover); // attorno l'acqua è piena d'aria
+    #if FINE_WATER > 1
+    // Rilievo della schiuma, più spessa dove copre di più.
+    const vec2 e = vec2(0.005, 0.0);
+    bump = vec2(textureGrad(uDetail, vBase * 0.41 + drift + e.xy, gx * 0.41, gy * 0.41).a - tb, textureGrad(uDetail, vBase * 0.41 + drift + e.yx, gx * 0.41, gy * 0.41).a - tb) * exp(-foot * 14.0) * 1.3;
+    #endif
+  }
+
   // Corpo dell'acqua: blu profondo, verde dove la luce attraversa la cresta, turchese dove c'è aria.
   float sunIn = max(uSunDir.y, 0.05) * mix(0.55, 1.0, shade);
   vec3 down = Es * sunIn + uSkyLight;
@@ -212,7 +244,7 @@ void main() {
   float facing = pow(clamp(dot(V, -normalize(vec3(uSunDir.x, 0.12, uSunDir.z))) * 0.5 + 0.5, 0.0, 1.0), 3.0);
   float lean = clamp(dot(slope, normalize(uSunDir.xz + 1e-4)) * 2.2 + 0.25, 0.0, 1.0);
   body += vec3(0.0014, 0.0150, 0.0135) * (Es * shade * (0.3 + 1.5 * facing * lean) + uSkyLight * 0.6) * clamp(vPos.y * 0.55 + 0.22, 0.0, 1.3);
-  float air = clamp(hull.g * 0.75 + smoothstep(uFoam.x, uFoam.x + uFoam.y * 1.8, fold.y) * 0.4, 0.0, 1.0);
+  float air = clamp(hull.g * 0.75 + halo * 0.55 + smoothstep(uFoam.x, uFoam.x + uFoam.y * 1.8, fold.y) * 0.4, 0.0, 1.0);
   body = mix(body, vec3(0.014, 0.060, 0.074) * down, air * 0.62);
   body *= 1.0 - 0.40 * paw + 0.12 * lull;
   vec3 col = mix(body, mirror, fresnel);
@@ -225,111 +257,97 @@ void main() {
   float Vis = 1.0 / (4.0 * mix(max(ndv, 0.03), 1.0, 0.12) * mix(max(nl, 0.03), 1.0, 0.12));
   col += min(Es * shade * shade * D * Fh * Vis * nl, vec3(22.0));
 
-  // Schiuma. La copertura locale decide quanta trina sopravvive: piena sulla cresta, filamenti poco dopo.
-  float ta = texture2D(uDetail, vBase * 0.115 + 0.3).a, tb = texture2D(uDetail, vBase * 0.41 + uWindDir * uTime * 0.006).a;
-  float lace = ta * 0.62 + tb * 0.38;
-  float streak = texture2D(uDetail, vec2(q.x * 0.21, q.y * 0.042)).a;
-  float edge = uFoam.x * (1.0 - 0.25 * clamp(g, -1.0, 1.0) - 0.13 * paw), soft = uFoam.y;
-  float face = smoothstep(0.10, -0.06, dot(slope, uWindDir)); // frange sul lato che avanza
-  float fresh = smoothstep(edge, edge + soft * 1.4, fold.x + (streak - 0.5) * soft * 4.5) * face;
-  float recent = smoothstep(edge - soft * 0.2, edge + soft * 1.5, fold.y + (streak - 0.5) * soft * 4.0);
-  float old = smoothstep(edge - soft * 0.2, edge + soft * 1.8, fold.z + (ta - 0.5) * soft * 3.0);
-  float cover = max(fresh * 0.96, max(recent * 0.55, old * 0.27));
-  // Strisce di schiuma allineate al vento: compaiono verso forza 7.
-  if (uFoam.z > 0.0) cover = max(cover, uFoam.z * smoothstep(0.50, 0.66, texture2D(uDetail, vec2(q.x * 0.0035 - uTime * 0.0012, q.y * 0.05)).b) * 0.42);
-  // Sopra i 22 nodi la raffica strappa acqua polverizzata in veli bassi che corrono sottovento.
-  #if FINE_WATER
-  if (uWind + uGustSpread > 20.0) {
-  float smoke = texture2D(uDetail, vec2(q.x * 0.012 - uTime * 0.13, q.y * 0.07)).b * texture2D(uDetail, vec2(q.x * 0.045 - uTime * 0.37, q.y * 0.19)).b;
-  cover = max(cover, smoothstep(0.27, 0.46, smoke) * paw * smoothstep(20.0, 34.0, wind) * 0.5);
+  // La schiuma spessa è bianca e opaca, la pellicola sottile lascia passare il colore dell'acqua.
+  if (foam > 0.0) {
+    vec3 Nf = normalize(vec3(-slope.x - bump.x, 1.0, -slope.y - bump.y));
+    float wrap = max(0.0, (dot(Nf, uSunDir) + 0.22) / 1.22);
+    vec3 white = mix(vec3(0.150, 0.178, 0.186), vec3(0.212, 0.219, 0.221), thick) * (Es * shade * wrap + uSkyLight * (0.74 + 0.26 * thick)) * (0.80 + 0.20 * fizz);
+    col = mix(col, white, foam * 0.96);
   }
-  #endif
-  cover = 1.0 - (1.0 - cover) * (1.0 - min(0.90, hull.r * (1.0 - 0.22 * clamp(hull.r - 0.5, 0.0, 1.0))));
-  float blur = mix(0.13, 0.75, 1.0 - exp(-foot * 2.6));
-  float foam = smoothstep(1.0 - cover - blur * 0.5, 1.0 - cover + blur * 0.5, lace) * smoothstep(0.02, 0.14, cover);
-  // Rilievo della schiuma, più spessa dove copre di più.
-  vec2 e = vec2(0.006, 0.0);
-  vec2 bump = vec2(0.0);
-  #if FINE_WATER > 1
-  bump = vec2(texture2D(uDetail, vBase * 0.41 + e.xy + uWindDir * uTime * 0.006).a - tb, texture2D(uDetail, vBase * 0.41 + e.yx + uWindDir * uTime * 0.006).a - tb) * exp(-foot * 14.0);
-  #endif
-  vec3 Nf = normalize(vec3(-slope.x - bump.x * 0.8, 1.0, -slope.y - bump.y * 0.8));
-  float wrap = max(0.0, (dot(Nf, uSunDir) + 0.22) / 1.22);
-  vec3 white = vec3(0.205, 0.216, 0.221) * (Es * shade * wrap + uSkyLight * (0.80 + 0.20 * lace)) * (0.62 + 0.38 * smoothstep(0.0, 0.7, cover) * mix(1.0, lace, 0.35));
-  col = mix(col, white, foam * (0.50 + 0.46 * smoothstep(0.1, 0.8, cover)));
 
   // Brina: creste minute che si accendono e si spengono dentro la zampata.
   #if FINE_WATER > 1
-  float frost = texture2D(uDetail, vec2(q.x * 0.33 - uTime * 0.55, q.y * 0.11)).b * texture2D(uDetail, vec2(q.x * 0.9 - uTime * 0.8, q.y * 0.31) + 0.4).b;
+  if (paw > 0.01 && dist < 900.0) {
+  float frost = textureLod(uDetail, vec2(q.x * 0.33 - uTime * 0.55, q.y * 0.11), log2(max(1.0, foot * 100.0))).b * textureLod(uDetail, vec2(q.x * 0.9 - uTime * 0.8, q.y * 0.31) + 0.4, log2(max(1.0, foot * 280.0))).b;
   col += (Es * 0.009 + uSkyLight * 0.015) * smoothstep(0.22, 0.46, frost) * paw * (1.0 - foam) * exp(-dist * 0.004);
+  }
   #endif
 
   // Foschia verso l'orizzonte.
-  float haze = 1.0 - exp(-pow(dist * uHaze, 1.25));
-  col = mix(col, skyClear(normalize(vec3(-V.x, 0.006, -V.z))), haze);
+  col = mix(col, vHaze.rgb, vHaze.a);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 
-function radialGrid(growth, sectors, inner = 1.2, outer = 9000) {
+/** Griglia polare attorno a chi gioca, tagliata in pezzi che condividono gli stessi vertici. */
+export function radialGrid(growth, sectors, inner = 1.2, outer = 9000) {
   const radii = [0];
   for (let r = inner; r < outer; r *= growth) radii.push(r);
   radii.push(outer);
-  const pos = [], index = [];
-  for (const r of radii) {
-    for (let s = 0; s < sectors; s++) { const a = (s / sectors) * Math.PI * 2; pos.push(Math.sin(a) * r, 0, Math.cos(a) * r); }
-  }
-  for (let i = 0; i < radii.length - 1; i++) {
-    for (let s = 0; s < sectors; s++) {
-      const a = i * sectors + s, b = i * sectors + ((s + 1) % sectors), c = a + sectors, d = b + sectors;
-      index.push(a, c, b, b, c, d);
+  const pos = new Float32Array(radii.length * sectors * 3);
+  radii.forEach((r, i) => { for (let s = 0; s < sectors; s++) { const a = (s / sectors) * Math.PI * 2, k = (i * sectors + s) * 3; pos[k] = Math.sin(a) * r; pos[k + 2] = Math.cos(a) * r; } });
+  const position = new THREE.BufferAttribute(pos, 3), pieces = [];
+  let from = 0;
+  for (const [limit, wedges] of BANDS) {
+    let to = from; while (to < radii.length - 1 && (radii[to] < limit || to === from)) to++;
+    for (let w = 0; w < wedges; w++) {
+      const s0 = Math.round((sectors * w) / wedges), s1 = Math.round((sectors * (w + 1)) / wedges), index = [];
+      for (let i = from; i < to; i++) for (let s = s0; s < s1; s++) { const a = i * sectors + s, b = i * sectors + ((s + 1) % sectors), c = a + sectors, d = b + sectors; index.push(a, c, b, b, c, d); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', position); g.setIndex(index);
+      const box = new THREE.Box3(), p = new THREE.Vector3();
+      for (const k of index) box.expandByPoint(p.fromBufferAttribute(position, k));
+      g.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); g.boundingSphere.radius += 8; // spazio per le onde
+      pieces.push(g);
     }
+    from = to; if (from >= radii.length - 1) break;
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(index);
-  return g;
+  return pieces;
 }
-
-const FAR_AWAY = new THREE.Matrix4().makeTranslation(1e5, 0, 0);
 
 export class Ocean {
   constructor(scene, sky, detail, gustTexture, foamMap) {
     this.sky = sky;
     this.uniforms = {
-      ...waveUniforms, ...sky.shared, ...foamMap.uniforms, uSkyLight: { value: sky.light.sky }, uDetail: { value: detail },
+      ...waveUniforms, ...sky.shared, ...foamMap.uniforms, uSkyLight: { value: sky.light.sky }, uDish: sky.dish, uDetail: { value: detail },
       uGust: { value: gustTexture }, uGustMap: { value: new THREE.Vector4() }, uWindDir: { value: new THREE.Vector2(1, 0) }, uFoam: { value: new THREE.Vector3(1, 0.1, 0) },
       uTime: { value: 0 }, uWind: { value: 10 }, uGustSpread: { value: 3 }, uPuff: { value: 0 }, uPixel: { value: 0.001 }, uVariance: { value: 0.01 }, uHaze: { value: 1e-4 },
       uCenter: { value: new THREE.Vector2() }, uGrowth: { value: GROWTH.media },
       uShadow: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uHasShadow: { value: 0 },
-      uLines: { value: LOOKS.class40.lines.map((l) => new THREE.Vector4(...l)) }, uHulls: { value: 0 }, uReach: { value: 0 },
-      uBoats: { value: Array.from({ length: MAX_HULLS }, () => FAR_AWAY.clone()) },
       uMirror: { value: null }, uMirrorMatrix: { value: new THREE.Matrix4() }, uHasMirror: { value: 0 },
     };
-    this.material = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { LIT_WAVES: LIT.media, BOAT_SHADOW: 1, HULL_WAVES: 1, HULL_RANGE: '150.0', MIRROR: 1, FINE_WATER: 1 } });
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
-    this.mesh.frustumCulled = false;
-    scene.add(this.mesh);
+    this.material = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { LIT_WAVES: LIT.media, BOAT_SHADOW: 1, HULL_WAVES: 1, MIRROR: 1, FINE_WATER: 1 } });
+    this.mesh = new THREE.Group(); scene.add(this.mesh);
+    // Il mare si disegna dopo le barche: ciò che coprono non va calcolato.
+    this.lid = null;
     this.setQuality('media');
   }
   /** `screen`: il riflesso arriva già compresso nei toni (vedi Mirror). */
   setQuality(q, screen = false) {
     if (q === this.quality && screen === this.screen) return;
     this.quality = q; this.screen = screen;
-    this.mesh.geometry.dispose();
-    this.mesh.geometry = radialGrid(GROWTH[q], SECTORS[q]);
+    for (const m of [...this.mesh.children]) { this.mesh.remove(m); m.geometry.dispose(); }
+    for (const g of radialGrid(GROWTH[q], SECTORS[q])) { const m = new THREE.Mesh(g, this.material); m.renderOrder = 5; this.mesh.add(m); }
     this.uniforms.uGrowth.value = GROWTH[q];
     const low = q === 'bassa';
-    Object.assign(this.material.defines, { LIT_WAVES: LIT[q], BOAT_SHADOW: low ? 0 : 1, HULL_WAVES: low ? 0 : 1, HULL_RANGE: q === 'media' ? '150.0' : '260.0', MIRROR: low ? 0 : screen ? 2 : 1, FINE_WATER: { bassa: 0, media: 1 }[q] ?? 2 });
+    Object.assign(this.material.defines, { LIT_WAVES: LIT[q], BOAT_SHADOW: low ? 0 : 1, HULL_WAVES: low ? 0 : 1, MIRROR: low ? 0 : screen ? 2 : 1, FINE_WATER: { bassa: 0, media: 1 }[q] ?? 2 });
     this.material.needsUpdate = true;
   }
+  /**
+   * Il pozzetto è una buca sotto il livello dei bordi. Un coperchio invisibile, disegnato prima del mare, gli impedisce
+   * di riempirla: costa due triangoli per barca invece di una prova su ogni pixel d'acqua.
+   */
+  setHull({ lid: [aft, fore, half, sheer, slope] }, n) {
+    if (this.lid) { this.mesh.parent.remove(this.lid); this.lid.geometry.dispose(); this.lid.dispose(); }
+    const y = (z) => sheer + slope * z, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-half, y(aft), aft, half, y(aft), aft, half, y(fore), fore, -half, y(fore), fore], 3)); g.setIndex([0, 2, 1, 0, 3, 2]);
+    this.lid = new THREE.InstancedMesh(g, Ocean.mask ??= new THREE.MeshBasicMaterial({ colorWrite: false }), n);
+    this.lid.frustumCulled = false; this.lid.renderOrder = 4; this.mesh.parent.add(this.lid);
+  }
   /** `focus` è il punto più dettagliato della griglia, in coordinate di scena. */
-  /** Tutte le barche in acqua sono della stessa classe: una sola forma da scavare. */
-  setHull(look) { look.lines.forEach((l, i) => this.uniforms.uLines.value[i].set(...l)); }
   update(world, focus, windVec, camera, height, yachts) {
     const u = this.uniforms, { sea, wind } = world;
-    u.uCenter.value.set(focus.x, focus.z);
+    u.uCenter.value.set(focus.x, focus.z); this.mesh.position.set(focus.x, 0, focus.z);
     u.uTime.value = world.time % 4000;
     u.uWind.value = wind.tws;
     u.uGustSpread.value = wind.gust - wind.tws;
@@ -346,14 +364,7 @@ export class Ocean {
     const lit = this.material.defines.LIT_WAVES, deviation = sea.foldDeviation(lit) * sea.gain;
     u.uFoam.value.set(z * deviation, Math.max(0.01, deviation * 0.45), clamp((wind.tws - 25) / 15, 0, 1));
     u.uVariance.value = sea.waves.slice(0, lit).reduce((v, w) => v + (w.k * w.a * sea.gain) ** 2 / 2, 0);
-    // Lo shader scava l'acqua solo dentro le barche più vicine: da lontano non si distingue.
-    let hulls = 0, reach = 0;
-    const close = yachts.length > 1 ? [...yachts].sort((a, b) => a.range - b.range) : yachts;
-    for (let i = 0; i < MAX_HULLS; i++) {
-      const m = u.uBoats.value[i], y = close[i];
-      if (y && y.range < HULL_VIEW) { y.root.updateMatrix(); m.copy(y.root.matrix).invert(); hulls = i + 1; reach = Math.max(reach, y.range + 14); } else m.copy(FAR_AWAY);
-    }
-    u.uHulls.value = hulls; u.uReach.value = reach;
+    yachts.forEach((y, i) => { y.root.updateMatrix(); this.lid.setMatrixAt(i, y.root.matrix); }); this.lid.instanceMatrix.needsUpdate = true;
     const { shadow, castShadow } = this.sky.sun;
     u.uHasShadow.value = castShadow && shadow.map && this.sky.cover < 0.8 ? 1 : 0;
     if (shadow.map) { u.uShadow.value = shadow.map.texture; u.uShadowMatrix.value.copy(shadow.matrix); }
