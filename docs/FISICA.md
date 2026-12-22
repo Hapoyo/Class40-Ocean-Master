@@ -89,7 +89,7 @@ Scotte automatiche costano il 2% di velocità, manovre automatiche l'1%, pilota 
 
 Usano la stessa barca e le stesse leve di chi gioca. Tre livelli, che cambiano velocità di conduzione, partenza e tattica.
 
-Le precedenze (`src/race/planner.js`) valgono per tutti i livelli. Chi deve dare strada si muove fino a 15 secondi prima e passa di poppa. Chi ha diritto, contro una persona, tiene la rotta fino a 5 secondi dal contatto, 3 se l'altro sta già accostando. Fra computer le intenzioni sono note, quindi basta un piccolo margine. Chi vuole virare ma ha qualcuno accanto si accontenta man mano di meno spazio e dopo 4 secondi rallenta per farlo sfilare.
+Le precedenze (`src/race/planner.js`) valgono per tutti i livelli. Chi deve dare strada si muove fino a 15 secondi prima e passa di poppa. Chi ha diritto, contro una persona, tiene la rotta fino a 7 secondi dal contatto, 3 se l'altro sta già accostando, poi si scosta col timone. Fra computer le intenzioni sono note, quindi basta un piccolo margine. Chi vuole virare ma ha qualcuno accanto si accontenta man mano di meno spazio e dopo 4 secondi rallenta per farlo sfilare.
 
 Gli esperti hanno in più:
 

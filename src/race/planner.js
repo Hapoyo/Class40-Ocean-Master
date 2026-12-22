@@ -10,7 +10,7 @@ const HORIZON = 15;                 // secondi guardati avanti, un punto al seco
 let HALF = 3.8, BEAM = 2.3;         // scafo come capsula: semilunghezza dell'asse e semilarghezza, della classe in regata
 const SEE = 130;                    // m entro cui un'altra barca conta
 const FAN = [7, -7, 14, -14, 22, -22, 32, -32, 45, -45, 62, -62, 85, -85, 110, -110, 140, -140];
-const ACT = 5, HOPE = 3;             // s: chi ha diritto tiene la rotta e si scosta solo se il contatto è più vicino di così (RRS 14); meno se l'altro sta già accostando
+const ACT = 7, HOPE = 3;             // s: chi ha diritto tiene la rotta e si scosta solo se il contatto è più vicino di così (RRS 14); meno se l'altro sta già accostando
 const TRUST = 4;                    // s sotto i quali, fra computer, chi ha diritto smette di contare sull'altro
 const PATIENCE = 4;                 // s di attesa prima di farsi largo per virare
 
@@ -89,7 +89,7 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null, s
   const turning = Math.abs(boat.twa) < 36 && Math.abs(angleDiff(env.twd, want)) > 30;
   const tack = (turning ? Math.sign(angleDiff(env.twd, want)) : Math.sign(boat.twa)) || 1, path = new Float32Array((HORIZON + 1) * 5), wanted = angleDiff(env.twd, want);
   /** Costo in sicurezza di una rotta; smette di contare appena supera `limit`. */
-  const danger = (heading, ease, limit) => {
+  const danger = (heading, ease, limit, escape = true) => {
     roll(boat, heading, ease, env.tws, env.twd, path);
     const turned = Math.sign(angleDiff(env.twd, heading)) !== tack;
     let cost = 0;
@@ -97,7 +97,7 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null, s
       // Chi cambia mure non ha diritti finché non ha finito, e poi deve lasciare all'altro il tempo di scostarsi.
       const yields = o.yields || turned || turning, firm = !yields && o.human;
       // Contro una persona chi ha diritto tiene duro. Fra computer, che si dicono dove vanno, resta un margine per gli imprevisti.
-      const water = firm ? 1.2 : !yields ? 2.5 : turned ? (o.human ? 11 : 9) : 7 + (o.human ? 2 : 0), until = !firm ? HORIZON : Math.abs(o.other.yawRate) > 2.5 ? HOPE : ACT;
+      const water = firm ? (escape ? 2.5 : 1.2) : !yields ? 2.5 : turned ? (o.human ? 11 : 9) : 7 + (o.human ? 2 : 0), until = !firm || escape ? HORIZON : Math.abs(o.other.yawRate) > 2.5 ? HOPE : ACT;
       for (let t = 1, i = 5; t <= until; t++, i += 5) {
         let d = gap(path, o.path, i);
         if (d > water + 8) continue;
@@ -106,7 +106,7 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null, s
           if (ahead > 5 && off < 11) d = Math.max(0.1, d - 7);
         }
         if (d >= water) continue;
-        cost += (d < 0.4 ? 260 : 60 * (1 - d / water) ** 2) * (1 - t / 22) * (yields || t <= TRUST ? 1 : 0.15);
+        cost += (d < 0.4 ? 260 : 60 * (1 - d / water) ** 2) * (1 - t / 22) * (yields || firm || t <= TRUST ? 1 : 0.15);
         if (cost > limit) return cost;
       }
     }
@@ -120,9 +120,9 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null, s
   };
 
   const pinned = Math.sign(wanted) !== tack && !turning, waited = pinned ? last?.waited ?? 0 : 0; // da quanto si vorrebbe virare e non si può
-  const base = danger(want, luff, Infinity);
+  const base = danger(want, luff, Infinity, false);
   if (base < 1) return free;
-  let best = { ...free, risk: base, cost: base };
+  let best = { ...free, risk: base, cost: base < 1 ? base : danger(want, luff, Infinity) }; // chi si deve scostare guarda la via d'uscita fino in fondo
   const test = (heading, ease, price) => {
     if (price >= best.cost) return;
     const risk = danger(heading, ease, best.cost + 5 - price), cost = risk + price - (last && last.luff === ease && Math.abs(angleDiff(last.heading, heading)) < 6 ? 5 : 0);
@@ -142,7 +142,7 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null, s
   test(steady, luff, price(steady));
   for (const off of FAN) { const h = wrap360(want + off); test(h, luff, price(h)); }
   if (Math.sign(wanted) !== tack) for (const off of [12, -12, 24, -24, 40, -40]) { const h = wrap360(steady + off); test(h, luff, price(h)); }
-  if (!luff && !turning) for (const h of [want, steady, wrap360(steady + 15), wrap360(steady - 15)]) test(h, true, 16 + price(h));
+  if (!luff && !turning) for (const h of [want, steady, wrap360(steady + 15), wrap360(steady - 15)]) test(h, true, (holding ? 90 : 16) + price(h)); // chi ha diritto usa il timone, non si ferma
   if (pinned && Math.sign(angleDiff(env.twd, best.heading)) === tack) {
     best.waited = waited + (span ?? 0.2);
     // Bloccati da chi naviga accanto, sopravento: si rallenta un poco per farlo sfilare e virare dietro la sua poppa.

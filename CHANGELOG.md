@@ -4,7 +4,7 @@
 
 ### Avversari
 
-- Chi ha la precedenza su di te tiene la rotta. Prima, mure a dritta, poggiava fino a 39 gradi già 16 secondi prima dell'incrocio. Ora si scosta solo se il contatto è a circa 5 secondi, 3 se stai già accostando, e lo fa orzando.
+- Chi ha la precedenza su di te tiene la rotta. Prima, mure a dritta, poggiava fino a 39 gradi già 16 secondi prima dell'incrocio. Ora si scosta solo se non accosti e il contatto è a meno di 7 secondi, circa quattro lunghezze. Lo fa col timone, senza mollare le vele.
 - Nessuno resta più bloccato oltre la layline perché tu non viri. Prima gli avversari non trovavano lo spazio per virare e tiravano dritto anche per un chilometro. Ora passano di poppa, oppure rallentano un attimo per farti sfilare.
 - Gli esperti evitano l'angolo del campo: la prima virata arriva prima e in momenti diversi da barca a barca.
 
@@ -12,10 +12,10 @@ Prima bolina con dieci avversari, vento 13 nodi, chi gioca non vira mai:
 
 | | 6.5.0 | 6.5.1 |
 |---|---|---|
-| Massimo oltre la layline, Class40 | 696 m | 77 m |
-| Massimo oltre la layline, TP52 | 1.061 m | 122 m |
-| Prima virata, valore mediano, Class40 | 162 s | 102 s |
-| Prima virata, valore mediano, TP52 | 142 s | 90 s |
+| Massimo oltre la layline, Class40 | 696 m | 131 m |
+| Massimo oltre la layline, TP52 | 1.061 m | 99 m |
+| Prima virata, valore mediano, Class40 | 162 s | 97 s |
+| Prima virata, valore mediano, TP52 | 142 s | 85 s |
 
 ## 6.5.0
 

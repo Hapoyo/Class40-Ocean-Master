@@ -66,7 +66,7 @@ function crossing(boat, miss) {
 
 test('chi ha la precedenza tiene la rotta finché il contatto non è vicino', () => {
   for (const boat of ['class40', 'tp52']) for (const miss of [0, 25]) {
-    const { w, me, rival, best, time } = crossing(boat, miss), until = miss ? time + 5 : time - 7.5;
+    const { w, me, rival, best, time } = crossing(boat, miss), until = miss ? time + 5 : time - 10.5;
     for (let s = 0; s < until; s += STEP) {
       w.helm = steerTo(me.boat, best.twa, 0.08) || 1e-6; w.tick(STEP);
       if (s < 2) continue;
