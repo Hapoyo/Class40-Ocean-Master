@@ -10,7 +10,9 @@ const HORIZON = 15;                 // secondi guardati avanti, un punto al seco
 let HALF = 3.8, BEAM = 2.3;         // scafo come capsula: semilunghezza dell'asse e semilarghezza, della classe in regata
 const SEE = 130;                    // m entro cui un'altra barca conta
 const FAN = [7, -7, 14, -14, 22, -22, 32, -32, 45, -45, 62, -62, 85, -85, 110, -110, 140, -140];
-const TRUST = 4;                    // s sotto i quali chi ha diritto smette di contare sull'altro
+const ACT = 5, HOPE = 3;             // s: chi ha diritto tiene la rotta e si scosta solo se il contatto è più vicino di così (RRS 14); meno se l'altro sta già accostando
+const TRUST = 4;                    // s sotto i quali, fra computer, chi ha diritto smette di contare sull'altro
+const PATIENCE = 4;                 // s di attesa prima di farsi largo per virare
 
 /** Traiettoria prevista: x, z, direzione dello scafo e andatura, secondo per secondo. */
 function roll(boat, heading, luff, tws, twd, out = new Float32Array((HORIZON + 1) * 5)) {
@@ -19,8 +21,8 @@ function roll(boat, heading, luff, tws, twd, out = new Float32Array((HORIZON + 1
   for (let t = 0, i = 0; t <= HORIZON; t++, i += 5) {
     const [fx, fz] = headingVec(h), twa = angleDiff(twd, h);
     out[i] = x; out[i + 1] = z; out[i + 2] = fx; out[i + 3] = fz; out[i + 4] = twa;
-    // Senza un'intenzione nota si prosegue la curva in corso ancora per un paio di secondi.
-    if (free) rate = t < 2 ? rate : 0;
+    // Senza un'intenzione nota si prosegue la curva in corso ancora per tre secondi.
+    if (free) rate = t < 3 ? rate : 0;
     else { const most = 1.2 + 1.15 * v, err = angleDiff(heading, h); rate = clamp(err * 0.6, -most, most); }
     const goal = luff || boat.irons ? 0 : boat.spec.polar.speed(tws, twa) * boat.skill;
     v = Math.max(0, v + (goal > v ? 0.011 : 0.0085) * (goal * goal - v * v));
@@ -68,7 +70,7 @@ function stuck({ boat }, near) {
  * Rotta da tenere davvero, volendo andare per `want`. Ritorna { heading, luff, urgent, risk }.
  * `hold`: rotta scelta l'ultima volta, per non cambiare idea a ogni istante.
  */
-export function lookAhead(entry, race, env, want, { luff = false, last = null } = {}) {
+export function lookAhead(entry, race, env, want, { luff = false, last = null, span = 0.2 } = {}) {
   const { boat } = entry, near = [], early = -race.clock, { ship, nose } = race;
   BEAM = ship.contour.widest + 0.07; HALF = nose - BEAM;
   for (const o of race.entries) {
@@ -93,8 +95,10 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null } 
     let cost = 0;
     for (const o of near) {
       // Chi cambia mure non ha diritti finché non ha finito, e poi deve lasciare all'altro il tempo di scostarsi.
-      const yields = o.yields || turned || turning, water = (turned ? 11 : yields ? 7 : 2.5) + (o.human ? 3 : 0);
-      for (let t = 1, i = 5; t <= HORIZON; t++, i += 5) {
+      const yields = o.yields || turned || turning, firm = !yields && o.human;
+      // Contro una persona chi ha diritto tiene duro. Fra computer, che si dicono dove vanno, resta un margine per gli imprevisti.
+      const water = firm ? 1.2 : !yields ? 2.5 : turned ? (o.human ? 11 : 9) : 7 + (o.human ? 2 : 0), until = !firm ? HORIZON : Math.abs(o.other.yawRate) > 2.5 ? HOPE : ACT;
+      for (let t = 1, i = 5; t <= until; t++, i += 5) {
         let d = gap(path, o.path, i);
         if (d > water + 8) continue;
         if (yields && d > 0) { // davanti alla prua dell'altra serve molta più acqua che dietro
@@ -102,8 +106,7 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null } 
           if (ahead > 5 && off < 11) d = Math.max(0.1, d - 7);
         }
         if (d >= water) continue;
-        const trust = yields || t <= TRUST ? 1 : 0.15;
-        cost += (d < 0.4 ? 260 : 60 * (1 - d / water) ** 2) * (1 - t / 22) * trust;
+        cost += (d < 0.4 ? 260 : 60 * (1 - d / water) ** 2) * (1 - t / 22) * (yields || t <= TRUST ? 1 : 0.15);
         if (cost > limit) return cost;
       }
     }
@@ -116,6 +119,7 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null } 
     return cost;
   };
 
+  const pinned = Math.sign(wanted) !== tack && !turning, waited = pinned ? last?.waited ?? 0 : 0; // da quanto si vorrebbe virare e non si può
   const base = danger(want, luff, Infinity);
   if (base < 1) return free;
   let best = { ...free, risk: base, cost: base };
@@ -128,13 +132,27 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null } 
   const price = (heading) => {
     const twa = angleDiff(env.twd, heading), off = Math.abs(angleDiff(heading, want)), other = Math.sign(twa) !== tack;
     if (Math.abs(twa) < 34) return 60 + off;
-    if (!other && Math.sign(wanted) !== tack) return 14 + Math.abs(angleDiff(heading, boat.heading)) * 0.4; // si rimanda la manovra
-    return off * 0.45 + (other && Math.sign(wanted) === tack ? flip : 0);
+    if (!other && Math.sign(wanted) !== tack) return 14 + Math.min(30, waited * 1.5) + Math.abs(angleDiff(heading, boat.heading)) * 0.4; // si rimanda la manovra, ma non all'infinito
+    // Chi ha diritto, se deve scostarsi, orza: poggiando andrebbe addosso a chi gli passa di poppa.
+    const down = holding && !other && Math.abs(twa) > Math.abs(wanted) + 1 ? 30 : 0;
+    return off * 0.45 + down + (other && Math.sign(wanted) === tack ? flip : 0);
   };
+  const holding = !turning && !near.some((o) => o.yields);
   const steady = wrap360(Math.abs(boat.twa) < 36 ? env.twd - tack * 42 : boat.heading);
   test(steady, luff, price(steady));
   for (const off of FAN) { const h = wrap360(want + off); test(h, luff, price(h)); }
   if (Math.sign(wanted) !== tack) for (const off of [12, -12, 24, -24, 40, -40]) { const h = wrap360(steady + off); test(h, luff, price(h)); }
   if (!luff && !turning) for (const h of [want, steady, wrap360(steady + 15), wrap360(steady - 15)]) test(h, true, 16 + price(h));
+  if (pinned && Math.sign(angleDiff(env.twd, best.heading)) === tack) {
+    best.waited = waited + (span ?? 0.2);
+    // Bloccati da chi naviga accanto, sopravento: si rallenta un poco per farlo sfilare e virare dietro la sua poppa.
+    if (best.waited > PATIENCE && !best.luff && early < 0 && boat.speed > 0.62 * boat.spec.polar.speed(env.tws, boat.twa)) {
+      const [fx, fz] = headingVec(boat.heading), L = 2 * nose;
+      best.luff = near.some(({ other: o }) => {
+        const dx = o.x - boat.x, dz = o.z - boat.z, ahead = dx * fx + dz * fz, abeam = (-dx * fz + dz * fx) * tack; // positivo dal lato del vento
+        return Math.sign(o.twa) === tack && abeam > 0 && abeam < 6 * L && ahead > -3.5 * L && ahead < 1.5 * L;
+      });
+    }
+  }
   return best;
 }

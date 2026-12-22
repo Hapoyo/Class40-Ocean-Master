@@ -11,10 +11,12 @@ const EVERY = 2.5;                       // s fra un esame e l'altro
 const SIGHT = 90, STEP = 6;              // s guardati avanti e passo
 const WAIT = [0, 15, 30, 50, 75, Infinity]; // s dopo cui si cambia bordo nelle prove
 const COST = { up: 7, down: 8 };         // s persi in una virata e in una strambata
+const CORNER = 6;                                               // s di rischio a finire nell'angolo del campo: lì non si sfruttano più i salti e non c'è spazio per virare
 const NEAR = 260;                        // m entro cui la scia di un'altra barca conta
 
 export class Tactician {
-  constructor(turn = 0) { this.clock = -turn * EVERY; this.gain = 0; }
+  /** `side`: lato del campo preferito, da -1 a 1, diverso da barca a barca. */
+  constructor(turn = 0, side = 0) { this.clock = -turn * EVERY; this.gain = 0; this.side = side; }
 
   /** Vero se conviene cambiare bordo subito. `nav` è il navigatore, `target` il punto da raggiungere. */
   advise(dt, entry, race, env, nav, target) {
@@ -33,7 +35,7 @@ export class Tactician {
   /** Secondi stimati per arrivare al punto cambiando bordo dopo `wait` secondi. */
   #sail(boat, race, env, nav, target, others, wait) {
     const up = nav.mode === 'up', { polar } = boat.spec, { current } = race, drift = up ? 3 : 1;
-    let { x, z } = boat, tack = nav.tack, lost = 0, done = false;
+    let { x, z } = boat, tack = nav.tack, lost = 0, done = false, corner = 0;
     for (let t = 0; t < SIGHT; t += STEP) {
       const air = race.forecast(x, z, t);
       let { tws } = air;
@@ -41,7 +43,8 @@ export class Tactician {
       if (!done && t >= wait) { tack = -tack; done = true; lost += COST[nav.mode]; }
       const best = polar.targets(tws)[nav.mode], brg = bearing(x, z, target.x, target.z), rel = angleDiff(air.twd, brg), limit = best.twa + (up ? drift : 0);
       const range = Math.hypot(target.x - x, target.z - z);
-      if (range < 40) return t + lost + range / (Math.max(2, best.vmg) * KN);
+      if (range < 40) return t + lost + corner * CORNER + range / (Math.max(2, best.vmg) * KN);
+      corner = Math.max(corner, lean(rel, limit, range, this.side));
       const across = up ? tack * rel <= -limit : tack * rel < 0 && Math.abs(rel) <= limit;
       if (across) { tack = -tack; lost += COST[nav.mode]; done = true; }
       const direct = up ? tack * rel >= limit : Math.abs(rel) <= limit && tack * rel > 0; // oltre la layline si va dritti
@@ -49,9 +52,12 @@ export class Tactician {
       const v = (direct ? polar.speed(tws, twa) : best.speed) * boat.skill * KN * STEP, [cx, cz] = headingVec(course), [wx, wz] = headingVec(current.dir), w = current.speed * KN * STEP;
       x += cx * v + wx * w; z += cz * v + wz * w;
     }
-    return SIGHT + lost + remaining(boat, target, x, z, nav.meanTwd ?? env.twd, env.tws, nav.mode);
+    return SIGHT + lost + corner * CORNER + remaining(boat, target, x, z, nav.meanTwd ?? env.twd, env.tws, nav.mode);
   }
 }
+
+/** Quanto si è vicini all'angolo del campo: zero fino a due terzi della layline, uno sopra. Vicino alla boa non conta. */
+const lean = (rel, limit, range, side) => Math.max(0, Math.min(1, (Math.abs(rel / limit - side * 0.25) - 0.62) / 0.38)) * Math.min(1, Math.max(0, range - 120) / 250);
 
 /** Dal punto raggiunto alla boa con il vento medio: somma dei due bordi, oppure dritti se si è oltre la layline. */
 function remaining(boat, target, x, z, twd, tws, mode) {

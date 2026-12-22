@@ -43,7 +43,7 @@ export class Skipper {
     this.slot = slot; this.startDelay = startDelay;
     this.patrol = patrol; this.reach = slot > 0 ? -1 : 1; this.phase = 'attesa'; // prima del via
     this.nav = new Navigator({ minHold: expert ? Infinity : minHold }); // l'esperto cambia bordo quando lo dice il tattico
-    this.tactician = expert ? new Tactician(turn) : null;
+    this.tactician = expert ? new Tactician(turn, slot) : null;
     this.crew = new Crew(); this.twsSmooth = null; this.avoid = 0; this.luff = false;
   }
 

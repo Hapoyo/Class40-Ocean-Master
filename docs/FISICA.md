@@ -89,9 +89,11 @@ Scotte automatiche costano il 2% di velocità, manovre automatiche l'1%, pilota 
 
 Usano la stessa barca e le stesse leve di chi gioca. Tre livelli, che cambiano velocità di conduzione, partenza e tattica.
 
+Le precedenze (`src/race/planner.js`) valgono per tutti i livelli. Chi deve dare strada si muove fino a 15 secondi prima e passa di poppa. Chi ha diritto, contro una persona, tiene la rotta fino a 5 secondi dal contatto, 3 se l'altro sta già accostando. Fra computer le intenzioni sono note, quindi basta un piccolo margine. Chi vuole virare ma ha qualcuno accanto si accontenta man mano di meno spazio e dopo 4 secondi rallenta per farlo sfilare.
+
 Gli esperti hanno in più:
 
-- **Tattico** (`src/race/tactics.js`). Ogni 2,5 secondi naviga sulla carta sei bordi possibili per un minuto e mezzo: virare subito, dopo 15, 30, 50 o 75 secondi, oppure solo sulla layline. Conta il vento che le raffiche in viaggio porteranno in quel punto, le scie di vento sporco delle altre barche, la corrente e il tempo perso in manovra (7 secondi per una virata, 8 per una strambata). Vira solo se il guadagno è netto.
+- **Tattico** (`src/race/tactics.js`). Ogni 2,5 secondi naviga sulla carta sei bordi possibili per un minuto e mezzo: virare subito, dopo 15, 30, 50 o 75 secondi, oppure solo sulla layline. Conta il vento che le raffiche in viaggio porteranno in quel punto, le scie di vento sporco delle altre barche, la corrente e il tempo perso in manovra (7 secondi per una virata, 8 per una strambata). Vira solo se il guadagno è netto. Finire nell'angolo del campo costa fino a 6 secondi, con un lato preferito diverso per ogni barca.
 - **Partenza**. Simula l'accelerazione vera, comprese le scotte da ricazzare, per sapere quando lanciare. Lasca se taglierebbe prima dello sparo e sceglie un punto di lancio più vicino se è in ritardo.
 
 Non vedono nulla che non veda anche chi gioca: le raffiche sono disegnate sull'acqua. Le rotazioni lente del vento non le conoscono in anticipo.
