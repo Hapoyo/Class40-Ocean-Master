@@ -92,8 +92,10 @@ test('chi perde la linea prosegue col pilota e poi rientra', async () => {
   const { net, all, go, run } = await room(['Anna', 'Bruno'], 2);
   go(); run(300 + 40);
   const b = all[1], seen = () => all[0].world.race.entries.find((e) => e.id === b.pid);
-  vanish(net, b); run(20);
-  assert.equal(seen().fresh, false); assert.ok(seen().boat.speed > 2, 'la barca continua a navigare');
+  vanish(net, b);
+  // La strada fatta, non la velocità di un istante: può capitare proprio in mezzo a una virata.
+  let way = 0; for (let i = 0; i < 20; i++) { const { x, z } = seen().boat; run(1); way += Math.hypot(seen().boat.x - x, seen().boat.z - z); }
+  assert.equal(seen().fresh, false); assert.ok(way > 25, `la barca continua a navigare: ${way.toFixed(0)} m in 20 s`);
   // Ricarica la pagina: nuovo collegamento, stessa persona.
   const again = player(net, 'Bruno', 777); all[1] = again; await enter(net, again, { lead: false }); run(3);
   assert.equal(again.worlds, 1); assert.ok(again.back, 'riprende la sua barca'); assert.equal(seen().fresh, true);
