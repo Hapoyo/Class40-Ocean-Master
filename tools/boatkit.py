@@ -27,10 +27,15 @@ MATERIALS: dict[str, tuple[tuple[int, int, int], float, float]] = {
     "port": ((220, 30, 30), 0.3, 0.0),
     "starboard": ((20, 190, 80), 0.3, 0.0),
     "keel": ((52, 57, 63), 0.45, 0.0),
+    "rope": ((255, 255, 255), 0.90, 0.0),
+    "anod": ((66, 69, 74), 0.36, 1.0),
 }
 # Tinte (lineari) per «paint» e «matte».
 BLACK, DARK, GREY, WHITE = (0.016, 0.018, 0.021), (0.045, 0.05, 0.056), (0.28, 0.30, 0.32), (0.78, 0.79, 0.78)
 RED, BLUE, GREEN, YELLOW, CREAM = (0.52, 0.035, 0.03), (0.03, 0.13, 0.42), (0.04, 0.30, 0.10), (0.85, 0.50, 0.03), (0.66, 0.62, 0.50)
+FLUO, STEEL = (0.95, 0.17, 0.02), (0.13, 0.17, 0.22)
+
+
 def curve(points: list[tuple[float, float]], x: float) -> float:
     """Interpolazione cubica monotona (PCHIP) su punti ordinati."""
     xs, ys = np.array([p[0] for p in points]), np.array([p[1] for p in points])
@@ -67,14 +72,22 @@ def merge(parts: list[trimesh.Trimesh]) -> trimesh.Trimesh:
         t = np.asarray(m.metadata.get("tint", (1.0, 1.0, 1.0)), float)
         tint.append(np.broadcast_to(t, (n, 3)))
     out = trimesh.Trimesh(np.vstack(v), np.vstack(f), process=False)
-    out.metadata.update(uv=np.vstack(uv), tint=np.vstack(tint))
+    out.metadata.update(uv=np.vstack(uv), tint=np.vstack(tint), painted=any(m.metadata.get("painted") for m in parts))
     return out
 
 
 def tinted(color, *meshes: trimesh.Trimesh) -> trimesh.Trimesh:
+    """Dà la tinta ai pezzi che non ne hanno già una."""
     for m in meshes:
-        m.metadata["tint"] = color
+        if not m.metadata.get("painted"):
+            m.metadata.update(tint=color, painted=True)
     return merge(list(meshes))
+
+
+def placed(mesh: trimesh.Trimesh, at=(0, 0, 0), rot=(0, 0, 0)) -> trimesh.Trimesh:
+    """Sposta un pezzo costruito nell'origine: prima ruota, poi trasla."""
+    mesh.apply_transform(trimesh.transformations.translation_matrix(at) @ trimesh.transformations.euler_matrix(*rot))
+    return mesh
 
 
 def box(size, center, rot=None, bevel: float = 0.0) -> trimesh.Trimesh:
@@ -92,13 +105,19 @@ def box(size, center, rot=None, bevel: float = 0.0) -> trimesh.Trimesh:
     return trimesh.Trimesh(m.vertices, m.faces, process=False)
 
 
-def tube(points, r, sections: int = 8, closed: bool = False, smooth: int = 0) -> trimesh.Trimesh:
-    """Tubo lungo una spezzata; `smooth` arrotonda le curve con la regola di Chaikin. r può variare punto per punto."""
+def bend(points, smooth: int = 2) -> np.ndarray:
+    """Spezzata con le curve arrotondate secondo la regola di Chaikin."""
     p = np.array(points, float)
     for _ in range(smooth):
         a, b = p[:-1], p[1:]
         q = np.empty((2 * len(a), 3)); q[0::2] = a * 0.75 + b * 0.25; q[1::2] = a * 0.25 + b * 0.75
         p = np.vstack([p[:1], q, p[-1:]])
+    return p
+
+
+def tube(points, r, sections: int = 8, closed: bool = False, smooth: int = 0) -> trimesh.Trimesh:
+    """Tubo lungo una spezzata; `smooth` arrotonda le curve. r può variare punto per punto."""
+    p = bend(points, smooth)
     if closed:
         p = np.vstack([p, p[:1]])
     d = np.gradient(p, axis=0); d /= np.linalg.norm(d, axis=1)[:, None] + 1e-12
@@ -145,27 +164,47 @@ def panel(corners, y_at, lift: float = 0.004, n: int = 10, round_: float = 0.06)
         e = min(z - z0, z1 - z, round_)
         cut = round_ - math.sqrt(max(0.0, round_**2 - (round_ - e) ** 2))  # angoli tondi
         a, b = left(z) + cut, right(z) - cut
-        rows.append([(x, y_at(x, z) + lift, z) for x in np.linspace(a, b, 9)])
-    return grid(np.array(rows))
+        rows.append([(a, z), (b, z)])
+    cols = int(np.clip(max(r[1][0] - r[0][0] for r in rows) / 0.15, 4, 34)) + 1
+    return grid(np.array([[(x, y_at(x, z) + lift, z) for x in np.linspace(a, b, cols)] for (a, z), (b, _) in rows]))
 
 
-WINCH = [(0.0, 0.0), (1.02, 0.0), (1.02, 0.10), (0.86, 0.14), (0.72, 0.30), (0.70, 0.62), (0.78, 0.86), (0.98, 0.92), (1.0, 0.99), (0.84, 1.02), (0.84, 1.08),
-         (1.0, 1.10), (1.0, 1.20), (0.62, 1.27), (0.30, 1.29), (0.28, 1.20), (0.0, 1.20)]
-def winch(x, y, z, r) -> tuple[trimesh.Trimesh, trimesh.Trimesh]:
-    """Verricello self-tailing: tamburo in metallo e piattello scuro con le scotte avvolte."""
-    body = lathe([(a * r, h * r * 1.15) for a, h in WINCH], x, y, z, 26)
-    turns = [(x + 0.80 * r * math.cos(a), y + r * (0.42 + 0.052 * a / math.pi), z + 0.80 * r * math.sin(a)) for a in np.linspace(0, 6 * math.pi, 46)]
-    return body, tube(turns, 0.0065, 6)
+def winch(m, x, y, z, r, color=None, lead=None, node="DETAIL") -> None:
+    """Verricello self-tailing nero: basetta, tamburo zigrinato, griffa, tappo in lega con la sede della maniglia, scotta avvolta e coda."""
+    h = 1.9 * r
+    m.add(node, "deck", lathe([(0, -0.03), (r * 1.42, -0.03), (r * 1.36, 0.006), (0, 0.006)], x, y, z, 26))
+    m.add(node, "anod", lathe([(0, 0.004), (r * 1.16, 0.004), (r * 1.18, 0.10 * h), (r * 1.08, 0.15 * h), (r * 0.84, 0.20 * h), (r * 0.76, 0.32 * h), (r * 0.74, 0.50 * h), (r * 0.80, 0.62 * h), (r * 0.96, 0.67 * h), (r * 1.02, 0.72 * h), (r * 0.86, 0.755 * h)], x, y, z, 26),
+          lathe([(r * 0.86, 0.775 * h), (r * 1.03, 0.81 * h), (r * 1.0, 0.86 * h), (r * 0.80, 0.90 * h), (r * 0.44, 0.915 * h)], x, y, z, 26))
+    m.add(node, "metal", lathe([(r * 0.46, 0.905 * h), (r * 0.42, 0.94 * h), (r * 0.30, 0.95 * h), (r * 0.27, 0.93 * h), (r * 0.20, 0.93 * h), (r * 0.19, 0.80 * h), (0, 0.80 * h)], x, y, z, 18))
+    if color is None:
+        return
+    a = np.linspace(0, 7 * math.pi, 50)
+    turns = np.stack([x + 0.84 * r * np.cos(a), y + h * (0.24 + 0.052 * a / math.pi), z + 0.84 * r * np.sin(a)], 1)
+    m.add(node, "rope", tinted(color, tube(turns, 0.0062, 4)))
+    if lead is not None:  # dal self-tailer la coda scende verso il punto indicato
+        s = turns[-1]
+        m.add(node, "rope", tinted(color, tube([s, (x - 0.9 * r, y + 0.79 * h, z - 0.5 * r), (0.45 * x + 0.55 * lead[0], max(y, lead[1]) + 0.05, 0.45 * z + 0.55 * lead[2]), lead], 0.0062, 6, smooth=2)))
+
+
+def pile(x, y, z, r, color, seed=0, loops=9, rope=0.0062, flat=0.62) -> trimesh.Trimesh:
+    """Cima buttata alla rinfusa: anse di misura e verso sempre diversi, una sull'altra."""
+    rnd, pts = np.random.default_rng(seed), []
+    for i in range(loops):
+        c, k, t0, w = rnd.uniform(-0.45, 0.45, 2) * r, rnd.uniform(0.35, 0.85) * r, rnd.uniform(0, 6.28), rnd.choice((-1, 1))
+        for t in np.linspace(0, 1, 10)[:-1]:
+            a = t0 + w * t * 5.2
+            pts.append((x + c[0] + k * math.cos(a), y + rope + rope * 1.7 * (i * 0.55 + rnd.uniform(0, 1.0)), z + (c[1] + k * math.sin(a)) * flat))
+    return tinted(color, tube(pts, rope, 4, smooth=1))
 
 
 def coil(x, y, z, r, turns=5, rope=0.007, axis="y", seed=0) -> trimesh.Trimesh:
     """Cima raccolta a doglia, un po' irregolare."""
     rnd = np.random.default_rng(seed)
-    a = np.linspace(0, 2 * math.pi * turns, turns * 18)
+    a = np.linspace(0, 2 * math.pi * turns, turns * 15)
     wob = np.interp(a, np.linspace(0, a[-1], turns * 3), rnd.uniform(-1, 1, turns * 3))
     rr, hh = r * (1 + 0.10 * wob), rope * 1.2 * (a / (2 * math.pi)) * 0.8 + 0.01 * np.interp(a, np.linspace(0, a[-1], turns * 4), rnd.uniform(-1, 1, turns * 4))
     p = np.stack([rr * np.cos(a), hh, rr * 0.62 * np.sin(a)], 1) if axis == "y" else np.stack([hh, rr * 1.35 * np.sin(a), rr * 0.6 * np.cos(a)], 1)
-    return tube(p + np.array((x, y, z)), rope, 5)
+    return tube(p + np.array((x, y, z)), rope, 4)
 
 
 def foil(root, tip, chord_root, chord_tip, thickness, rows=10) -> trimesh.Trimesh:
@@ -181,6 +220,40 @@ def foil(root, tip, chord_root, chord_tip, thickness, rows=10) -> trimesh.Trimes
     n = len(loop)
     cap = grid(np.array([[pts[-1][i], pts[-1][n - 1 - i]] for i in range(n // 2)]), flip=True)
     return merge([body, cap])
+
+
+def swept_foil(path, chords, thickness: float = 0.10, up=None, blunt: float = 0.3) -> trimesh.Trimesh:
+    """Ala lungo una curva nello spazio: `path` è la linea a un terzo della corda, il bordo d'attacco guarda a prua."""
+    p, chords = np.array(path, float), np.broadcast_to(np.asarray(chords, float), (len(path),))
+    u = (1 - np.cos(np.linspace(0, math.pi, 13))) / 2
+    half = 5 * thickness * (0.2969 * np.sqrt(u) - 0.126 * u - 0.3516 * u**2 + 0.2843 * u**3 - 0.1036 * u**4)
+    loop = np.concatenate([np.stack([half, blunt - u], 1), np.stack([-half, blunt - u], 1)[::-1]])
+    d = np.gradient(p, axis=0); d /= np.linalg.norm(d, axis=1)[:, None]
+    ahead = np.array((0, 0, 1.0)); rows = []
+    for q, t, c in zip(p, d, chords):
+        f = ahead - t * ahead.dot(t); f /= np.linalg.norm(f); side = np.cross(f, t)
+        rows.append(q + c * (loop[:, :1] * side + loop[:, 1:] * f))
+    n = len(loop); rows = np.array(rows)
+    caps = [grid(np.array([[r[i], r[n - 1 - i]] for i in range(n // 2)]), flip=k) for r, k in ((rows[0], False), (rows[-1], True))]
+    return merge([grid(rows), *caps])
+
+
+def arc(center, radius: float, a0: float, a1: float, n: int = 28, side: int = 1) -> np.ndarray:
+    """Arco di cerchio nel piano trasversale: angoli in gradi, 0 = punto più basso, positivi verso fuori bordo."""
+    a = np.radians(np.linspace(a0, a1, n)); c = np.array(center, float)
+    return np.stack([side * (c[0] + radius * np.sin(a)), c[1] - radius * np.cos(a), np.full(n, c[2])], 1)
+
+
+def wing_spar(height: float, chord: float, thick: float, taper: float = 0.72, rows: int = 24) -> trimesh.Trimesh:
+    """Albero alare: sezione a goccia con il perno a un terzo della corda, origine al piede."""
+    u = np.linspace(0, 2 * math.pi, 33)
+    x, z = np.sin(u) * (0.62 + 0.38 * np.cos(u * 0.5) ** 2) * 1.21, np.cos(u)
+    pts = []
+    for y in np.linspace(0, height, rows):
+        k = 1 - (1 - taper) * max(0.0, (y / height - 0.55) / 0.45)
+        pts.append(np.stack([x * thick / 2 * k, np.full(33, y), (z * 0.5 - 0.16) * chord * k], 1))
+    top = pts[-1]
+    return merge([grid(np.array(pts), flip=True), grid(np.array([top, top * (0.02, 1, 0.02) + (0, 0.002, -0.16 * chord * taper)]), flip=True)])
 
 
 def bulb(center, length, radius) -> trimesh.Trimesh:
@@ -201,12 +274,27 @@ def spar(y0, y1, rx, rz, z, taper=0.62) -> trimesh.Trimesh:
     return grid(np.array(pts))
 
 
+def reduce(mesh: trimesh.Trimesh, faces: int) -> trimesh.Trimesh:
+    if len(mesh.faces) <= faces:
+        return mesh
+    a, b = fast_simplification.simplify(mesh.vertices.astype(np.float32), mesh.faces, target_count=faces, agg=8)
+    return trimesh.Trimesh(a, b, process=True)
+
+
 def lighten(v, tint, ao, index, faces: int, lift: float = 0.0, normals=None):
     """Versione con meno facce di una superficie: colore e luce si leggono dal vertice originale più vicino."""
-    solid = trimesh.Trimesh(v, index.reshape(-1, 3), process=True)
-    if len(solid.faces) > faces:
-        a, b = fast_simplification.simplify(solid.vertices.astype(np.float32), solid.faces, target_count=faces, agg=8)
-        solid = trimesh.Trimesh(a, b, process=True)
+    whole = trimesh.Trimesh(v, index.reshape(-1, 3), process=True)
+    solid = reduce(whole, faces)
+    if len(solid.faces) > faces * 1.3:
+        # Alberi e derive: i triangoli lunghi e stretti non si fondono, quindi ogni pezzo si schiaccia prima in un cubo.
+        slim, total = [], len(whole.faces)
+        for part in whole.split(only_watertight=False):
+            size, middle = np.maximum(part.extents, 1e-3), part.bounds.mean(axis=0)
+            part.vertices = (part.vertices - middle) / size
+            part = reduce(part, max(16, faces * len(part.faces) // total))
+            part.vertices = part.vertices * size + middle
+            slim.append(part)
+        solid = trimesh.util.concatenate(slim)
     near = trimesh.proximity.cKDTree(v).query(solid.vertices)[1]
     solid.metadata["tint"], solid.metadata["ao"] = tint[near], ao[near]
     if lift:
@@ -279,14 +367,15 @@ class Model:
         self.parts.setdefault((node, material), []).extend(meshes)
 
     def far(self, merged, light) -> None:
-        """Nodo FAR: tutta la barca in circa tremila facce, per quando è lontana e per il riflesso nell'acqua."""
+        """Nodo FAR: tutta la barca in circa seimila facce, per quando è lontana e per il riflesso nell'acqua."""
         budget = {"deck": (900, 0), "accent": (400, 0), "matte": (90, 0), "glass": (180, 0), "keel": (110, 0), "carbon": (380, 0), "nonskid": (420, 0.03), "paint": (140, 0.01)}
+        share = lambda node, material: budget[material][0] if node in ("BASE", "DETAIL", "KEEL", "MAST") else max(60, budget[material][0] // 3)
         groups = {}
         for (node, material), (v, n, _, tint, index) in merged.items():
-            if material not in budget or not (node == "DETAIL" if budget[material][1] else node == "BASE" or (node.startswith("RUDDER") and material == "keel")):
+            if material not in budget or not (node == "DETAIL" if budget[material][1] else node in ("BASE", "MAST", "KEEL") or node.startswith(("RUDDER", "FOIL", "BOARD"))):
                 continue
             m = self.nodes[node]
-            groups.setdefault(material, []).append(lighten(trimesh.transform_points(v, m), tint, light[node, material], index, budget[material][0], budget[material][1], n @ m[:3, :3].T))
+            groups.setdefault(material, []).append(lighten(trimesh.transform_points(v, m), tint, light[node, material], index, share(node, material), budget[material][1], n @ m[:3, :3].T))
         self.nodes["FAR"] = np.eye(4)
         ready = {k: (merge(g), np.concatenate([x.metadata["ao"] for x in g])) for k, g in groups.items()}
         coarse = merge(self.coarse_hull)
@@ -374,12 +463,15 @@ def padeye(x, y, z, size=0.035) -> trimesh.Trimesh:
 
 
 def block(x, y, z, r=0.04, tilt=0.0) -> trimesh.Trimesh:
-    """Bozzello: due guance scure."""
+    """Bozzello: guance scure con la spalla tonda, puleggia chiara, testa."""
     parts = []
-    for s in (1, -1):
-        m = lathe([(0, -0.006), (r, -0.006), (r, 0.006), (0, 0.006)], 0, 0, 0, 16)
-        m.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 0, 1])); m.apply_translation((s * 0.014, 0, 0))
-        parts.append(m)
+    for d, w, c in ((0.012, 0.007, BLACK), (-0.012, 0.007, BLACK), (0.0, 0.011, (0.10, 0.10, 0.11))):
+        k = 1.0 if d else 0.82
+        m = lathe([(0, -w / 2), (r * k * 0.80, -w / 2), (r * k, -w / 5), (r * k, w / 5), (r * k * 0.80, w / 2), (0, w / 2)], 0, 0, 0, 16)
+        m.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 0, 1])); m.apply_translation((d, 0, 0))
+        m.metadata["tint"] = c; parts.append(m)
+    parts.append(tinted((0.20, 0.21, 0.22), rod((-0.020, 0, 0), (0.020, 0, 0), r * 0.22, 8)))
+    parts.append(tinted(BLACK, box((0.034, r * 0.55, r * 0.7), (0, r * 0.98, 0), bevel=0.006)))
     out = merge(parts)
     if tilt:
         out.apply_transform(trimesh.transformations.rotation_matrix(tilt, [0, 1, 0]))
@@ -390,19 +482,28 @@ def block(x, y, z, r=0.04, tilt=0.0) -> trimesh.Trimesh:
 class Lines:
     """Linee di uno scafo: tabelle lungo la barca (z, valore), z positiva verso prua, e le superfici che ne derivano."""
 
-    def __init__(self, length, half_beam, sheer, bottom, fullness, chine, knuckle, cockpit, camber=0.07) -> None:
+    def __init__(self, length, half_beam, sheer, bottom, fullness, chine, knuckle, cockpit, camber=0.07, crown=2.0, fore=None, blunt=False, aft=None, round_=0.0, side=(-0.5, 2.0), panel=(4.6, -0.05, 1.3), paint=None) -> None:
+        """`crown`: esponente del bolzone, alto = coperta piatta col bordo che scende tondo. `blunt`: prua larga, sezioni più fitte verso la punta.
+        `round_`: raggio dello spigolo fra coperta e fianco, che sporge di altrettanto oltre `half_beam`.
+        `aft`: fondo del pozzetto chiuso, altrimenti è aperto a poppa. `side`: quota di partenza e altezza della fiancata nella livrea.
+        `panel`: larghezza, quota di partenza e altezza dello specchio nella livrea. `paint`: da qui a prua la coperta è colorata."""
         self.length, self.bow, self.stern = length, length / 2, -length / 2
         self.tables = dict(half_beam=half_beam, sheer=sheer, bottom=bottom, fullness=fullness, chine=chine, knuckle=knuckle)
         self.cockpit_z, self.cockpit_half, self.cockpit_floor = cockpit
-        self.camber = camber
-        self.fore = 4.0 if length < 13 else 5.2  # da qui a prua le sezioni si infittiscono
+        self.camber, self.crown, self.blunt, self.aft, self.round, self.side, self.panel, self.paint = camber, crown, blunt, aft, round_, side, panel, paint
+        self.fore = fore if fore is not None else 4.0 if length < 13 else 5.2  # da qui a prua le sezioni si infittiscono
+
+    def nose(self, n: int) -> np.ndarray:
+        """Posizioni delle ultime `n` sezioni di prua."""
+        t = np.linspace(0, 1, n)
+        return self.fore + (self.bow - self.fore) * (np.sin(t * math.pi / 2) if self.blunt else t)
 
     def at(self, name: str, z: float) -> float: return curve(self.tables[name], z)
     def half_beam(self, z: float) -> float: return self.at("half_beam", z)
     def sheer(self, z: float) -> float: return self.at("sheer", z)
 
     def deck_at(self, x: float, z: float) -> float:
-        return self.sheer(z) + self.camber * (1 - min(1.0, abs(x) / self.half_beam(z)) ** 2)
+        return self.sheer(z) + self.camber * min(1.0, self.half_beam(z) / 0.6) * (1 - min(1.0, abs(x) / self.half_beam(z)) ** self.crown)
 
     def edge(self, z: float, inset: float = 0.07) -> tuple[float, float]:
         """Posizione (x, y) sul bordo di coperta."""
@@ -424,45 +525,87 @@ class Lines:
         high_soft = np.stack([b * np.sin(t) ** (2 / n), s - (s - k) * np.cos(t) ** (2 / n)], 1)
         v = np.linspace(0, 1, n_high)
         high_hard = np.stack([chine_x + (b - chine_x) * v, knuckle + (s - knuckle) * v], 1)
-        return low_soft * (1 - hard) + low_hard * hard, high_soft * (1 - hard) + high_hard * hard
+        low, high = low_soft * (1 - hard) + low_hard * hard, high_soft * (1 - hard) + high_hard * hard
+        if self.round:
+            # Il fianco si allarga del raggio, sale fino a sotto il bordo e si chiude con un quarto di tondo sulla coperta.
+            r = min(self.round, b * 0.8); wide = lambda q: q + np.stack([r * np.clip(q[:, 0] / b, 0, 1) ** 1.5, np.zeros(len(q))], 1)
+            low, high = wide(low), wide(high); f = np.clip((high[:, 1] - low[-1, 1]) / (s - low[-1, 1]), 0, 1)
+            high[:, 1] = low[-1, 1] + (s - r - low[-1, 1]) * f
+            a = np.linspace(0, math.pi / 2, 3 if n_high < 5 else 7)[1:]
+            high = np.vstack([high, np.stack([high[-1, 0] - r * (1 - np.cos(a)), s - r + r * np.sin(a)], 1)])
+        return low, high
 
     def hull(self, coarse: bool = False) -> list[trimesh.Trimesh]:
         """Fianchi e carena; UV = profilo laterale. Nella texture, dall'alto: fianco sinistro, fianco dritto, specchio di poppa."""
-        zs = np.concatenate([np.linspace(self.stern, self.fore, 46), np.linspace(self.fore, self.bow, 22)[1:]])
+        zs = np.concatenate([np.linspace(self.stern, self.fore, 46), self.nose(26 if self.blunt else 22)[1:]])
+        low, tall = self.side
         if coarse:
             zs = np.concatenate([zs[:46:5], zs[46::3], zs[-1:]])
         parts = []
         for side in (1, -1):
             for k in (0, 1):
                 pts = np.array([[(side * x, y, z) for x, y in (self.section(z, 7, 3) if coarse else self.section(z))[k]] for z in zs])
-                v = np.clip((pts[..., 1] + 0.5) / 2.0, 0, 1) * 0.398 + (0.601 if side > 0 else 0.201)
+                pts = np.concatenate([pts, pts[-1:] * (0, 1, 1)])  # il tagliamare si chiude sull'asse
+                v = np.clip((pts[..., 1] - low) / tall, 0, 1) * 0.398 + (0.601 if side > 0 else 0.201)
                 m = grid(pts, flip=side > 0)
                 m.metadata["uv"] = np.stack([(pts[..., 2] - self.stern) / self.length, v], -1).reshape(-1, 2)
                 parts.append(m)
         return parts
 
     def transom(self) -> trimesh.Trimesh:
-        outline = np.vstack(self.section(self.stern))
-        xs = np.unique(np.concatenate([np.linspace(-self.half_beam(self.stern), self.half_beam(self.stern), 49), [-self.cockpit_half, self.cockpit_half]]))
-        rows = []
+        outline = np.vstack(self.section(self.stern)); widest = int(np.argmax(outline[:, 0])); b = self.half_beam(self.stern)
+        out = outline[widest, 0]
+        half = np.concatenate([np.linspace(0, b, 25), np.linspace(b, out, 7)[1:]]) if self.round else np.linspace(0, b, 25)
+        xs = np.unique(np.concatenate([-half, half, [-self.cockpit_half, self.cockpit_half]]))
+        rows, (wide, base, tall) = [], self.panel
         for x in xs:
-            low = float(np.interp(abs(x), outline[:, 0], outline[:, 1]))
-            top = self.cockpit_floor if abs(x) < self.cockpit_half - 1e-6 else self.deck_at(x, self.stern)
+            low = float(np.interp(abs(x), outline[:widest + 1, 0], outline[:widest + 1, 1]))
+            if self.round and abs(x) > b:
+                top = float(np.interp(-abs(x), -outline[widest:, 0], outline[widest:, 1]))
+            else:
+                top = self.cockpit_floor if self.aft is None and abs(x) < self.cockpit_half - 1e-6 else self.deck_at(x, self.stern)
             rows.append([(x, low + (max(top, low) - low) * f, self.stern) for f in (0, 0.5, 1)])
         rows = np.array(rows)
         m = grid(rows, flip=True)
-        m.metadata["uv"] = np.stack([0.5 - rows[..., 0] / 4.6, np.clip((rows[..., 1] + 0.05) / 1.3, 0, 1) * 0.196 + 0.002], -1).reshape(-1, 2)
+        m.metadata["uv"] = np.stack([0.25 - rows[..., 0] / wide / 2, np.clip((rows[..., 1] - base) / tall, 0, 1) * 0.196 + 0.002], -1).reshape(-1, 2)
+        return m
+
+    def emblem(self, z0: float, z1: float, half: float, surface=None, lift: float = 0.004, n: int = 14) -> trimesh.Trimesh:
+        """Riquadro della livrea dipinto in coperta o sulla tuga: numero velico o nome. Si legge guardando verso prua."""
+        surface = surface or self.deck_at
+        pts = np.array([[(x, surface(x, z) + lift, z) for x in np.linspace(-half, half, n)] for z in np.linspace(z0, z1, n)])
+        m = grid(pts)
+        m.metadata["uv"] = np.stack([0.752 - pts[..., 0] / half * 0.244, 0.002 + (pts[..., 2] - z0) / (z1 - z0) * 0.196], -1).reshape(-1, 2)
         return m
 
     def deck(self) -> list[trimesh.Trimesh]:
-        """Coperta con pozzetto aperto a poppa: passavanti, pareti del pozzetto e prodiero."""
+        """Coperta con il pozzetto, aperto o chiuso a poppa: passavanti, pareti e prodiero."""
         def strip(zs, x0, x1, n=13):
-            return grid(np.array([[(x, self.deck_at(x, z), z) for x in np.linspace(x0(z), x1(z), n)] for z in zs]))
-        aft, fore = np.linspace(self.stern, self.cockpit_z, 34), np.concatenate([np.linspace(self.cockpit_z, self.fore, 48), np.linspace(self.fore, self.bow, 16)[1:]])
+            # Verso il bordo i punti si infittiscono: se la coperta scende tonda, la curva resta liscia.
+            soft = lambda a, b: a + (b - a) * (np.linspace(0, 1, n) if self.crown < 3 else np.sin(np.linspace(-math.pi / 2, math.pi / 2, n)) / 2 + 0.5)
+            return grid(np.array([[(x, self.deck_at(x, z), z) for x in soft(x0(z), x1(z))] for z in zs]))
+        start = self.stern if self.aft is None else self.aft
+        aft, fore = np.linspace(start, self.cockpit_z, 34), np.concatenate([np.linspace(self.cockpit_z, self.fore, 48), self.nose(36 if self.blunt else 20)[1:]])
+        if self.paint is not None:
+            fore = np.sort(np.append(fore[abs(fore - self.paint) > 0.02], self.paint))
+            self.bow_deck = strip(fore[fore >= self.paint], lambda z: -self.half_beam(z), self.half_beam, 31)
+            fore = fore[fore <= self.paint]
         parts = [strip(aft, lambda z: self.cockpit_half, self.half_beam), strip(aft, lambda z: -self.half_beam(z), lambda z: -self.cockpit_half),
                  strip(fore, lambda z: -self.half_beam(z), self.half_beam, 31)]
         for s in (1, -1):
             parts.append(grid(np.array([[(s * self.cockpit_half, self.cockpit_floor + (self.deck_at(self.cockpit_half, z) - self.cockpit_floor) * f, z) for f in np.linspace(0, 1, 5)] for z in aft]), flip=s < 0))
         xs = np.linspace(-self.cockpit_half, self.cockpit_half, 17)
-        parts.append(grid(np.array([[(x, self.cockpit_floor + (self.deck_at(x, self.cockpit_z) - self.cockpit_floor) * f, self.cockpit_z) for f in np.linspace(0, 1, 5)] for x in xs]), flip=True))
+        wall = lambda z: np.array([[(x, self.cockpit_floor + (self.deck_at(x, z) - self.cockpit_floor) * f, z) for f in np.linspace(0, 1, 5)] for x in xs])
+        parts.append(grid(wall(self.cockpit_z), flip=True))
+        if self.aft is not None:
+            parts += [grid(wall(self.aft)), strip(np.linspace(self.stern, self.aft, 22), lambda z: -self.half_beam(z), self.half_beam, 31)]
         return parts
+
+    def immersed(self) -> float:
+        """Volume di carena sotto il galleggiamento, in metri cubi."""
+        zs, areas = np.linspace(self.stern, self.bow, 160), []
+        for z in zs:
+            p = np.vstack(self.section(z)); x, y = p[:, 0], p[:, 1]
+            ys = np.linspace(min(y.min(), 0), 0, 60)
+            areas.append(2 * np.trapezoid(np.interp(ys, y, x, left=0), ys) if y.min() < 0 else 0)
+        return float(np.trapezoid(areas, zs))

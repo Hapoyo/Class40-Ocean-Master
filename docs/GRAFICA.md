@@ -8,7 +8,8 @@
 | `src/render/ocean.js` | Superficie del mare: riflessi, corpo dell'acqua, luccichio, schiuma |
 | `src/core/pack.js` | Formato compatto dei modelli: lo scrive Vite, lo riapre il gioco |
 | `src/render/model.js` | Carica il modello e fonde i pezzi rigidi di ogni nodo in una mesh |
-| `src/render/yacht.js` | Barca visibile: livrea, equipaggio, livelli di dettaglio |
+| `src/render/yacht.js` | Barca visibile: equipaggio, pezzi che si muovono, livelli di dettaglio |
+| `src/render/livery.js` | Livree: cinque disegni, nomi, numeri, segni del tempo |
 | `src/render/marks.js` | Boe e barca comitato |
 | `src/render/foam.js` | Mappa dall'alto di scie, baffi di prua e onde di scafo |
 | `src/render/mirror.js` | Immagine riflessa di barche e boe |
@@ -17,7 +18,7 @@
 | `src/render/ropes.js` | Scotte con peso e vento |
 | `src/render/effects.js` | Spruzzi e veli di raffica |
 | `src/render/looks.js` | Aspetto di ogni barca: forma delle vele, posti a bordo, coperta, luci, scotte |
-| `tools/build_class40_glb.py`, `tools/build_tp52_glb.py` | Generano le barche |
+| `tools/build_*_glb.py` | Generano le barche, un programma ciascuna |
 | `tools/boatkit.py`, `tools/crew.py` | Attrezzi comuni ed equipaggio |
 
 ## Scala della luce
@@ -39,15 +40,19 @@ Se il dispositivo non tiene il ritmo, il gioco riduce prima la risoluzione e poi
 
 ```
 pip install -r tools/requirements.txt
+python tools/build_mini650_glb.py
 python tools/build_class40_glb.py
 python tools/build_tp52_glb.py
+python tools/build_imoca60_glb.py
 ```
 
 Nel GLB il colore dei vertici contiene la tinta (RGB) e la luce diffusa che arriva in quel punto (A).
 
 Il gioco non legge il GLB: Vite lo trasforma in un file circa dieci volte più piccolo. Le posizioni si arrotondano al millimetro, normali e tinte restano a 8 bit, la luce ambiente passa a 6. I triangoli si riordinano da vicino a vicino, che aiuta anche la scheda grafica.
 
-La ferramenta comune alle due barche sta in `tools/fittings.py`, l'equipaggio in `tools/crew.py`. La livrea è una texture a tre fasce: fianco sinistro, fianco dritto, specchio di poppa.
+La ferramenta comune sta in `tools/fittings.py`, l'equipaggio in `tools/crew.py`. La livrea è una texture sola: fianco sinistro, fianco dritto, specchio di poppa e riquadro col numero in coperta.
+
+I pezzi che si muovono sono nodi a parte, con l'origine sul loro perno: boma, timoni, ruote e volanti per tutti, `KEEL` (chiglia basculante) su Mini e IMOCA, `BOARD_*` (derive) e `TILLER` (barra) sul Mini, `FOIL_*` e `MAST` (albero alare) sull'IMOCA.
 
 ## Livelli di dettaglio
 
@@ -57,9 +62,8 @@ Contano i metri coperti da un pixel, non la distanza: su uno schermo più defini
 |---|---|
 | fino a 0,017 | tutto, anche la minuteria (`TRIM`, `BOOM_TRIM`): arridatoi, bulloni, fasce, legature |
 | fino a 0,03 | equipaggio fine e filetti |
-| fino a 0,042 | barca intera, equipaggio semplificato |
-| fino a 0,052 | senza ferramenta di coperta (`DETAIL`) |
-| oltre | modello leggero (`FAR`), circa tremila facce |
+| fino a 0,048 | barca intera, equipaggio semplificato |
+| oltre | modello leggero (`FAR`), circa seimila facce |
 
 Per chi gioca le soglie sono 2,2 volte più alte. Il riflesso usa sempre il modello leggero. I nodi `FAR` e `*_FAR` li genera `Model.far` in `tools/boatkit.py`.
 

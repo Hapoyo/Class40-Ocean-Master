@@ -1,5 +1,43 @@
 # Modifiche
 
+## 6.8.0
+
+### Due barche nuove
+
+- **Mini 6.50**: 6,50 m, una persona sola, prua a cucchiaio, chiglia basculante, due derive, barra. Polare e misure da un certificato ORC di un prototipo della classe.
+- **IMOCA 60**: 18,28 m, foil, chiglia basculante, albero alare che ruota. Con 20 nodi di vento supera i 27 al lasco. Misure da un certificato ORC, velocità sui foil da uno studio pubblicato dalla classe.
+- La chiglia si porta sopravento come la zavorra, a mano o con le manovre automatiche. In automatico, in virata si muove prima della prua.
+- I foil cominciano a lavorare a 9 nodi: alzano lo scafo e lo tengono dritto.
+- Tutte e quattro le barche valgono per chi gioca, per gli avversari e online.
+
+### Modelli 3D di tutte le barche
+
+- Bordo di coperta arrotondato, prua piena, tuga più bassa sul Class40 con i timoni appesi allo specchio.
+- Verricelli neri, stopper, cime bicolori raccolte in coperta, sacchi delle vele, più vele avvolte a prua, paranco della randa a più passaggi.
+- Cinque disegni di livrea. Ogni avversario ha il suo, con i propri colori, il nome, il numero in coperta, il disco di classe e il sale sullo scafo.
+- Vele con campi di colore e nome della barca su randa e gennaker.
+- Equipaggi diversi uno dall'altro: cerata in due, maglia e pantaloncini sul TP52.
+- Si muovono chiglia, foil, derive, barra e albero alare. L'IMOCA solleva spruzzi dal foil.
+- Corretti pezzi che in certe inquadrature risultavano neri o trasparenti: crocette e sacchi.
+- Al lasco la randa gira larga attorno alle sartie, senza spigoli.
+- Le barche a media distanza non perdono più i dettagli di coperta prima di passare al modello leggero.
+
+| | 6.7.0 | 6.8.0 |
+|---|---|---|
+| Modello Class40 | 304 kB | 380 kB |
+| Modello TP52 | 254 kB | 342 kB |
+| Modelli Mini 6.50 e IMOCA 60 | | 245 e 408 kB |
+| Triangoli a fotogramma, undici Class40, qualità Alta | 449 mila | 487 mila |
+| Primo caricamento della pagina | 0,64 MB | 0,73 MB |
+| File unico | 1,74 MB | 2,85 MB |
+
+Nel menu le altre barche si scaricano dopo, una alla volta.
+
+### Avversari
+
+- Tagliato il traguardo liberano la linea e si fermano più lontano, senza finire addosso a chi arriva.
+- Vedono più lontano quando la barca è veloce.
+
 ## 6.7.0
 
 ### Menu

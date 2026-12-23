@@ -1,6 +1,10 @@
 /** Consigli in tempo reale, in ordine di urgenza. Ritorna null se va tutto bene. */
 import { angleDiff } from '../core/math.js';
 
+const SHIFT = { acqua: 'Riempi la zavorra sopravento', equipaggio: 'Manda l’equipaggio in falchetta sopravento', chiglia: 'Porta la chiglia sopravento' };
+/** Il nome della vela con il suo articolo, a metà frase. */
+const the = ({ call: [name] }) => name[0].toLowerCase() + name.slice(1);
+
 /** Prima del via: lato favorito della linea e anticipo o ritardo. */
 function startTip(world, entry) {
   const { race, air } = world, left = -race.clock;
@@ -38,9 +42,9 @@ export function advice(world) {
     const plan = sails.recommend(world.twsSmooth, b.twa, { reef: b.reefTarget, headsail: b.headsailTarget });
     if (plan.reef > b.reefTarget && heel > 25) return 'Troppa tela: prendi una mano di terzaroli';
     if (plan.reef < b.reefTarget) return 'Puoi togliere una mano di terzaroli';
-    if (heads[plan.headsail].flying && b.headsailTarget !== plan.headsail && !b.lost[plan.headsail]) return `Angolo buono per il ${heads[plan.headsail].name.toLowerCase()}`;
-    if (!heads[plan.headsail].flying && heads[b.headsailTarget].flying) return `Troppo stretto o troppo vento per il ${heads[b.headsailTarget].name.toLowerCase()}`;
-    if (heel > 20 && plan.ballast && b.ballastTarget !== plan.ballast) return trimWeight.kind === 'acqua' ? 'Riempi la zavorra sopravento' : 'Manda l’equipaggio in falchetta sopravento';
+    if (heads[plan.headsail].flying && b.headsailTarget !== plan.headsail && !b.lost[plan.headsail]) return `Angolo buono: issa ${the(heads[plan.headsail])}`;
+    if (!heads[plan.headsail].flying && heads[b.headsailTarget].flying) return `Troppo stretto o troppo vento: ammaina ${the(heads[b.headsailTarget])}`;
+    if (heel > 20 && plan.ballast && b.ballastTarget !== plan.ballast) return SHIFT[trimWeight.kind];
   }
   const opposite = Math.abs(angleDiff(b.cog, b.heading)) > 160;
   return opposite ? 'La corrente ti porta indietro' : null;

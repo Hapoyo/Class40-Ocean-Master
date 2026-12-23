@@ -8,7 +8,7 @@ import { lineSide } from './course.js';
 
 const HORIZON = 15;                 // secondi guardati avanti, un punto al secondo
 let HALF = 3.8, BEAM = 2.3;         // scafo come capsula: semilunghezza dell'asse e semilarghezza, della classe in regata
-const SEE = 130;                    // m entro cui un'altra barca conta
+const SEE = 130;                    // m entro cui un'altra barca conta; di più per chi va molto forte
 const FAN = [7, -7, 14, -14, 22, -22, 32, -32, 45, -45, 62, -62, 85, -85, 110, -110, 140, -140];
 const ACT = 7, HOPE = 3;             // s: chi ha diritto tiene la rotta e si scosta solo se il contatto è più vicino di così (RRS 14); meno se l'altro sta già accostando
 const TRUST = 4;                    // s sotto i quali, fra computer, chi ha diritto smette di contare sull'altro
@@ -17,15 +17,15 @@ const PATIENCE = 4;                 // s di attesa prima di farsi largo per vira
 /** Traiettoria prevista: x, z, direzione dello scafo e andatura, secondo per secondo. */
 function roll(boat, heading, luff, tws, twd, out = new Float32Array((HORIZON + 1) * 5)) {
   let { x, z, heading: h, speed: v } = boat, rate = boat.yawRate;
-  const drift = boat.sog > 1 ? angleDiff(boat.cog, boat.heading) : 0, free = heading === null || boat.irons; // presa nel vento non governa
+  const { turn, turnMax, gain = 0.011 } = boat.spec.handling, drift = boat.sog > 1 ? angleDiff(boat.cog, boat.heading) : 0, free = heading === null || boat.irons; // presa nel vento non governa
   for (let t = 0, i = 0; t <= HORIZON; t++, i += 5) {
     const [fx, fz] = headingVec(h), twa = angleDiff(twd, h);
     out[i] = x; out[i + 1] = z; out[i + 2] = fx; out[i + 3] = fz; out[i + 4] = twa;
     // Senza un'intenzione nota si prosegue la curva in corso ancora per tre secondi.
     if (free) rate = t < 3 ? rate : 0;
-    else { const most = 1.2 + 1.15 * v, err = angleDiff(heading, h); rate = clamp(err * 0.6, -most, most); }
+    else { const most = Math.min(turnMax, 1.2 + 0.79 * turn * v), err = angleDiff(heading, h); rate = clamp(err * 0.6, -most, most); }
     const goal = luff || boat.irons ? 0 : boat.spec.polar.speed(tws, twa) * boat.skill;
-    v = Math.max(0, v + (goal > v ? 0.011 : 0.0085) * (goal * goal - v * v));
+    v = Math.max(0, v + (goal > v ? gain : 0.0085) * (goal * goal - v * v));
     const [cx, cz] = headingVec(h + rate / 2 + drift), run = (v + (boat.sog - boat.speed) * 0.5) * KN;
     x += cx * run; z += cz * run; h = wrap360(h + rate);
   }
@@ -95,10 +95,10 @@ function part(entry, near, env) {
  * `last`: scelta precedente, per non cambiare idea a ogni istante. `ask`: basta sapere quanto rischia `want`.
  */
 export function lookAhead(entry, race, env, want, { luff = false, last = null, span = 0.2, ask = false } = {}) {
-  const { boat } = entry, near = [], early = -race.clock, { ship, nose } = race;
+  const { boat } = entry, near = [], early = -race.clock, { ship, nose } = race, see = Math.max(SEE, boat.speed * KN * 16);
   BEAM = ship.contour.widest + 0.07; HALF = nose - BEAM;
   for (const o of race.entries) {
-    if (o === entry || Math.abs(o.boat.x - boat.x) > SEE || Math.abs(o.boat.z - boat.z) > SEE) continue;
+    if (o === entry || Math.abs(o.boat.x - boat.x) > see || Math.abs(o.boat.z - boat.z) > see) continue;
     const yields = race.umpire.duty(entry, o).entry === entry || o.finished, human = !!o.human;
     near.push({ other: o.boat, path: foresee(o, race, env), straight: ask || entry.human ? undecided(o, env) : null, yields, human });
   }

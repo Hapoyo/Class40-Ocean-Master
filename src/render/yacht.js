@@ -2,94 +2,25 @@
 import * as THREE from 'three';
 import { clamp, rad } from '../core/math.js';
 import { DeckWater } from './deckwater.js';
+import { hullTexture } from './livery.js';
 import { hullMaterial, pixelSize, skinMaterial, wireMaterial } from './materials.js';
 import { MIRROR_LAYER } from './mirror.js';
 import { SailSet } from './sails.js';
 import { origin } from './space.js';
 
-/** Livrea. Dall'alto della texture: fianco sinistro, fianco dritto e, nell'ultimo quinto, lo specchio di poppa. */
-function hullTexture({ color, name, number, livery, length, width = 2048 }) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width; canvas.height = width * 0.625;
-  const g = canvas.getContext('2d'), k = width / 2048, h = 512, slim = (2 / h) / (length / 2048); // un pixel è più lungo che alto
-  const base = new THREE.Color(color), css = (c) => `#${c.getHexString()}`;
-  g.scale(k, k);
-  for (const portSide of [true, false]) {
-    g.save();
-    g.translate(0, portSide ? 0 : h);
-    g.beginPath(); g.rect(0, 0, 2048, h); g.clip();
-    const y = (m) => h - ((m + 0.5) / 2) * h; // quota in metri -> pixel
-    if (livery === 'onda') {
-      // Scafo tutto colorato, due onde più chiare che salgono verso prua e bordo scuro.
-      g.fillStyle = css(base.clone().lerp(new THREE.Color(0x0b1218), 0.28)); g.fillRect(0, 0, 2048, h);
-      const wave = (from, to, fill) => { g.fillStyle = fill; g.beginPath(); g.moveTo(0, y(from[0])); g.bezierCurveTo(700, y(from[0]), 1250, y(from[1]), 2048, y(from[2])); g.lineTo(2048, y(to[2])); g.bezierCurveTo(1250, y(to[1]), 700, y(to[0]), 0, y(to[0])); g.fill(); };
-      wave([0.16, 0.16, 0.95], [0.34, 0.30, 1.50], css(base)); wave([0.16, 0.12, 0.70], [0.22, 0.20, 0.90], '#eef0ee');
-      g.fillStyle = '#12181d'; g.fillRect(0, 0, 2048, h - ((1.5 - 0.40) / 2) * h > 0 ? y(1.42) : 0);
-    } else {
-      g.fillStyle = '#f1f1ed'; g.fillRect(0, 0, 2048, h);
-      g.fillStyle = css(base);
-      g.beginPath(); g.moveTo(0, y(0.2)); g.lineTo(0, y(1.6)); g.lineTo(560, y(1.6)); g.lineTo(900, y(0.2)); g.fill();
-      g.globalAlpha = 0.45;
-      g.beginPath(); g.moveTo(930, y(0.2)); g.lineTo(590, y(1.6)); g.lineTo(640, y(1.6)); g.lineTo(980, y(0.2)); g.fill();
-      g.globalAlpha = 1;
-      g.fillStyle = css(base.clone().multiplyScalar(0.55)); g.fillRect(1900, 0, 148, h);
-    }
-    g.fillStyle = '#20262c'; g.fillRect(0, y(0.16), 2048, y(0.10) - y(0.16));
-    g.fillStyle = '#39424a'; g.fillRect(0, y(0.10), 2048, h);
-    const text = (label, x, size, fill, spacing) => {
-      g.save(); g.translate(x, y(0.72));
-      // Sul fianco sinistro la poppa è a sinistra nella texture ma a destra per chi guarda.
-      g.scale(portSide ? -slim : slim, 1);
-      g.fillStyle = fill; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = `700 ${size}px "Barlow Condensed", Arial, sans-serif`;
-      if ('letterSpacing' in g) g.letterSpacing = spacing;
-      g.fillText(label, 0, 0); g.restore();
-    };
-    if (livery === 'onda') { text(name.toUpperCase(), 1180, 196, '#f4f5f2', '26px'); text(number, 250, 118, '#ffffff', '6px'); }
-    else { text(name.toUpperCase(), 1330, 150, '#1b242c', '14px'); text(number, 330, 138, '#ffffff', '6px'); }
-    // Doppio filetto sopra il galleggiamento e tacche d'immersione a prua e a poppa.
-    g.fillStyle = 'rgba(32,38,44,.55)'; g.fillRect(0, y(0.215), 2048, 4);
-    g.fillStyle = '#e9ebe8'; for (const x of [60, 1960]) for (let i = 0; i < 5; i++) g.fillRect(x, y(0.08 - i * 0.1), i % 2 ? 10 : 18, 6);
-    // Marchio di classe a prua, in un disco.
-    g.save(); g.translate(1760, y(0.86)); g.scale(portSide ? -slim : slim, 1);
-    g.fillStyle = livery === 'onda' ? '#f4f5f2' : css(base); g.beginPath(); g.arc(0, 0, 46, 0, 7); g.fill();
-    g.fillStyle = livery === 'onda' ? '#12181d' : '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 62px "Barlow Condensed", Arial, sans-serif'; g.fillText(livery === 'onda' ? '52' : '40', 0, 4); g.restore();
-    g.restore();
-  }
-  transom(g, { base, css, name, number, livery });
-  const t = new THREE.CanvasTexture(canvas);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.flipY = false;
-  // Il GLB ha v verso il basso: la metà alta della tela corrisponde a v < 0.5.
-  return t;
-}
-
-/** Specchio di poppa: 4,6 m di larghezza per 1,3 di altezza, visto da dietro. */
-function transom(g, { base, css, name, number, livery }) {
-  const top = 1024, h = 256, y = (m) => top + h - ((m + 0.05) / 1.3) * 251 - 2.5, slim = (h / 1.3) / (2048 / 4.6);
-  g.save(); g.beginPath(); g.rect(0, top, 2048, h); g.clip();
-  g.fillStyle = css(base); g.fillRect(0, top, 2048, h);
-  const shade = g.createLinearGradient(0, y(1.2), 0, y(0)); shade.addColorStop(0, 'rgba(255,255,255,.05)'); shade.addColorStop(1, 'rgba(0,0,0,.16)');
-  g.fillStyle = shade; g.fillRect(0, top, 2048, h);
-  g.fillStyle = '#39424a'; g.fillRect(0, y(0.06), 2048, h); g.fillStyle = livery === 'onda' ? '#eef0ee' : '#f1f1ed'; g.fillRect(0, y(0.115), 2048, y(0.075) - y(0.115));
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff';
-  const text = (label, x, m, size) => { g.save(); g.translate(1024 + x * (2048 / 4.6), y(m)); g.scale(1 / slim, 1); g.font = `700 ${size}px "Barlow Condensed", Arial, sans-serif`; g.fillText(label, 0, 0); g.restore(); };
-  if (livery === 'onda') { text(name.toUpperCase(), 0, 0.46, 46); text(number, 0, 0.23, 25); }
-  else { text(name.toUpperCase(), 0.36, 0.38, 38); text(number, -1.72, 0.80, 25); text(number, 1.72, 0.72, 25); }
-  g.restore();
-}
-
 /** Schermi in pozzetto: mostrano i dati veri della barca. */
 class Displays {
-  constructor(mesh, { size, at, z }) {
+  /** `screens`: posto, larghezza e altezza di ognuno, ed eventuale distanza sua dal pannello. */
+  constructor(mesh, { screens, z }) {
     this.canvas = document.createElement('canvas'); this.canvas.width = 768; this.canvas.height = 160;
     this.texture = new THREE.CanvasTexture(this.canvas); this.texture.colorSpace = THREE.SRGBColorSpace; this.texture.anisotropy = 4;
     this.panels = new THREE.Group(); this.timer = 0;
-    for (let i = 0; i < 3; i++) {
-      const g = new THREE.PlaneGeometry(...size), uv = g.attributes.uv;
+    screens.forEach(([x, y, w, h, near = z], i) => {
+      const g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv;
       for (let k = 0; k < 4; k++) uv.setX(k, (i + uv.getX(k)) / 3);
       const p = new THREE.Mesh(g, Displays.material(this.texture));
-      p.position.set(...at[i], z); p.rotation.y = Math.PI; this.panels.add(p);
-    }
+      p.position.set(x, y, near); p.rotation.y = Math.PI; this.panels.add(p);
+    });
     mesh.add(this.panels);
   }
   static material(map) { return new THREE.MeshStandardMaterial({ color: 0x050708, emissive: 0xffffff, emissiveMap: map, roughness: 0.12 }); }
@@ -110,6 +41,9 @@ class Displays {
 }
 
 export class Yacht {
+  static axis = new THREE.Vector3(0, 1, 0);
+  static z = new THREE.Vector3(0, 0, 1);
+  static q = new THREE.Quaternion();
   constructor(scene, model, look, { color = 0xe8743b, name = 'Ocean Master', sail = 'ITA 40', player = false, detail = null } = {}) {
     this.player = player; this.look = look;
     this.root = new THREE.Group();
@@ -117,7 +51,7 @@ export class Yacht {
     this.model = model.clone(true);
     this.water = player && detail ? new DeckWater(detail, look.deck) : null;
     this.root.add(this.model);
-    const texture = hullTexture({ color, name, number: sail, livery: look.livery, length: look.size.z, width: player ? 2048 : 1024 });
+    const texture = hullTexture({ color, name, number: sail, look, player, width: player ? 2048 : 1024 });
     // Tinta e vento della barca, comuni a tutti i suoi pezzi. Su quella di chi gioca le superfici fisse si bagnano.
     this.paint = { uAccent: { value: new THREE.Color(color) }, uSuit: { value: new THREE.Color(player ? 0xd9482b : 0x2f6f8f) }, uAir: { value: new THREE.Vector3() }, uVane: { value: new THREE.Vector3(...look.vane) } };
     const dry = skinMaterial(this.paint), wet = this.water ? skinMaterial(this.paint, this.water.uniforms) : dry;
@@ -131,13 +65,14 @@ export class Yacht {
       if ((!player && home === 'DETAIL') || home.endsWith('TRIM')) o.castShadow = false;
     });
     this.texture = texture;
-    this.detail = this.model.getObjectByName('DETAIL');
     const node = (n) => this.model.getObjectByName(n);
     this.far = node('FAR'); this.isFar = false;
-    this.fine = ['BASE', 'DISPLAY', ...look.rudders, ...(look.wheels ?? []), ...(look.runners ?? [])].map(node);
+    const { rudders, wheels = [], runners, foils, boards, keel = [], tiller = [], wing = [] } = look;
+    this.fine = ['BASE', 'DETAIL', 'DISPLAY', ...rudders, ...wheels, ...(runners?.nodes ?? []), ...(foils?.nodes ?? []), ...(boards?.nodes ?? []), ...[keel, tiller, wing].flat()].map(node);
+    this.#gear(look, node);
     this.rudders = look.rudders.map((n) => this.model.getObjectByName(n));
     this.rudderRest = this.rudders.map((r) => r.quaternion.clone());
-    this.sails = new SailSet(this.root, this.model.getObjectByName('BOOM'), look, { color: `#${new THREE.Color(color).getHexString()}`, number: sail, detail: player });
+    this.sails = new SailSet(this.root, this.model.getObjectByName('BOOM'), look, { color: `#${new THREE.Color(color).getHexString()}`, number: sail, name, detail: player });
     this.#muster(look);
     if (player) this.displays = new Displays(node('DISPLAY'), look.displays);
     this.helmSide = 1;
@@ -199,22 +134,23 @@ export class Yacht {
   /** Urto: tutti a bordo lo sentono. */
   knock(force) { for (const s of this.bodies) { s.va += force * 2.2; s.vb += (Math.random() - 0.5) * force * 3; } this.dipRate += force * 0.6; }
 
-  /** Due a bordo: timoniere seduto sopravento e compagno al verricello. */
+  /** Uno o due a bordo: timoniere seduto sopravento e, se c'è, compagno al verricello. */
   #pair(boat, { s, one, two, upright, sway }, time) {
+    const { helm: [hx, hy, hz, hyaw], mate } = this.look.seats, high = this.look.scale;
     // In raffica il timoniere si butta fuori e segue la barra con le spalle.
-    const hike = this.sails.gust * 0.10 * s, steerLean = boat.rudder * 0.16;
-    const d = this.dummy; d.rotation.order = 'XYZ';
-    d.position.set(s * (1.50 + this.sails.gust * 0.06), 1.17 + (1 - Math.abs(s)) * -0.45 - this.dip * 0.2, -5.05);
-    d.rotation.set(sway + one.a, -s * 0.28 - steerLean, upright + one.b - hike); d.scale.set(s < 0 ? -1 : 1, 1, 1); this.#seat(this.helmsman, 0);
+    const hike = this.sails.gust * 0.10 * s, steerLean = boat.rudder * 0.16, d = this.dummy; d.rotation.order = 'XYZ';
+    d.position.set(s * (hx + this.sails.gust * 0.06), hy + (1 - Math.abs(s)) * -0.45 * Math.min(1, high) - this.dip * 0.2, hz);
+    d.rotation.set(sway + one.a, -s * hyaw - steerLean, upright + one.b - hike); d.scale.set(s < 0 ? -1 : 1, 1, 1); this.#seat(this.helmsman, 0);
+    if (!mate) return;
     // Il secondo lavora al verricello sopravento, in piedi nel pozzetto.
-    const turn = Math.sin(time * 8.5) * this.grind;
-    d.position.set(s * 1.02, 0.61 - this.dip - Math.abs(turn) * 0.02, -3.45); d.rotation.set(sway + two.a + Math.cos(time * 8.5) * 0.06 * this.grind, s * 0.95 + turn * 0.16, upright + two.b); this.#seat(this.mate, 0);
+    const [mx, my, mz, myaw] = mate, turn = Math.sin(time * 8.5) * this.grind;
+    d.position.set(s * mx, my - this.dip - Math.abs(turn) * 0.02, mz); d.rotation.set(sway + two.a + Math.cos(time * 8.5) * 0.06 * this.grind, s * myaw + turn * 0.16, upright + two.b); this.#seat(this.mate, 0);
   }
   /**
    * Persone a bordo. Chi ha la stessa posa è una sagoma ripetuta, un disegno solo per tutti, in due versioni: quella fine per la vista
    * ravvicinata, quella leggera per lontananza e riflesso.
    */
-  #muster({ crew }) {
+  #muster({ crew, seats }) {
     const troop = (name, n) => {
       const [fine, light] = [name, `${name}_FAR`].map((k, i) => {
         const node = this.model.getObjectByName(k), [source] = node.children;
@@ -229,11 +165,12 @@ export class Yacht {
       if (n > 1) light.instanceMatrix = fine.instanceMatrix; // stesse posizioni per tutte e due
       return { fine, light };
     };
-    this.helmsman = troop('HELM', 1); this.mate = troop('CREW', crew?.grind.length ?? 1);
-    this.hands = [this.helmsman, this.mate]; this.dummy = new THREE.Object3D();
+    this.helmsman = troop('HELM', 1); this.hands = [this.helmsman]; this.dummy = new THREE.Object3D();
+    if (crew || seats.mate) { this.mate = troop('CREW', crew?.grind.length ?? 1); this.hands.push(this.mate); }
     if (!crew) return;
-    this.rail = troop('RAIL', crew.rail.length); this.hands.push(this.rail);
-    this.hikers = crew.rail.map((z, i) => ({ z, at: i % 2 ? 1 : -1, phase: i * 1.7, size: 0.96 + ((i * 37) % 9) / 100 }));
+    // In falchetta due sagome diverse, una sì e una no.
+    const half = crew.rail.length / 2, rows = [troop('RAIL', Math.ceil(half)), troop('MATE', Math.floor(half))]; this.hands.push(...rows);
+    this.hikers = crew.rail.map((z, i) => ({ z, at: i % 2 ? 1 : -1, phase: i * 1.7, size: 0.96 + ((i * 37) % 9) / 100, row: rows[i % 2], seat: i >> 1 }));
   }
   /** Mette la persona `i` di un gruppo dove dice `dummy`. */
   #seat(troop, i) {
@@ -265,20 +202,28 @@ export class Yacht {
       // Seduti guardano fuori bordo; nel passaggio restano bassi e vanno verso il nuovo lato.
       const facing = cross > 0 && goal !== side ? goal : side, breath = Math.sin(time * 0.8 + h.phase) * 0.025;
       dummy.rotation.set(seated * (clamp(rad(boat.heel) * -side * 0.15, -0.1, 0.1) + breath + this.sails.gust * 0.10 + one.b * -side * 0.4), facing * Math.PI / 2 + sway * 0.6 * facing + Math.sin(h.phase) * 0.10, two.a * 0.4 * facing);
-      dummy.rotation.order = 'YXZ'; dummy.scale.setScalar(h.size); this.#seat(this.rail, i);
+      dummy.rotation.order = 'YXZ'; dummy.scale.setScalar(h.size); this.#seat(h.row, h.seat);
     });
     this.rode = true;
   }
-  /** Ruote che girano con il timone, volante sottovento in bando. */
+  /** Pezzi che si muovono: ruote, volanti, chiglia, foil, derive, barra e albero alare. */
+  #gear({ wheels = [], runners, foils, boards, keel, tiller, wing }, node) {
+    const both = (names) => names.map((n, i) => { const o = node(n); return { node: o, side: i ? -1 : 1, rest: o.quaternion.clone(), home: o.position.clone(), axis: new THREE.Vector3(0, 1, 0).applyQuaternion(o.quaternion), out: 0 }; });
+    this.wheels = wheels.map(node); this.runners = both(runners?.nodes ?? []); this.foils = both(foils?.nodes ?? []); this.boards = both(boards?.nodes ?? []);
+    this.keel = keel && node(keel); this.tiller = tiller && node(tiller); this.wing = wing && both([wing])[0];
+  }
   #tackle(boat, steer, windward, dt) {
-    const { wheels, runners } = this.look;
-    if (wheels) { this.wheels ??= wheels.map((n) => this.model.getObjectByName(n)); for (const w of this.wheels) w.rotation.z = steer * 5; }
-    if (!runners) return;
-    this.runners ??= runners.map((n, i) => ({ node: this.model.getObjectByName(n), side: i ? -1 : 1, slack: 0 }));
-    for (const r of this.runners) {
-      r.slack += ((r.side === windward ? 0 : 1) - r.slack) * (dt ? Math.min(1, dt * 1.8) : 1);
-      r.node.rotation.x = -0.335 * r.slack; r.node.scale.y = 1 - 0.065 * r.slack; // portata avanti, accanto alle sartie
-    }
+    const { look } = this, q = Yacht.q, ease = (goal, now, rate) => (dt ? now + clamp(goal - now, -dt * rate, dt * rate) : goal), off = Math.abs(boat.twa);
+    for (const w of this.wheels) w.rotation.z = steer * 5;
+    if (this.tiller) this.tiller.rotation.y = steer;
+    // La volante sottovento si porta avanti, accanto alle sartie, perché il boma possa uscire.
+    for (const r of this.runners) { r.out += ((r.side === windward ? 0 : 1) - r.out) * (dt ? Math.min(1, dt * 1.8) : 1); r.node.rotation.x = look.runners.turn * r.out; r.node.scale.y = 1 - look.runners.short * r.out; }
+    if (this.keel) this.keel.rotation.z = -boat.ballast * rad(boat.spec.trimWeight.cant); // il bulbo va dalla parte del vento
+    // Foil: fuori quello sottovento appena c'è velocità, rientrato l'altro. Ogni arco scorre girando attorno al suo centro.
+    for (const f of this.foils) { f.out = ease(f.side === windward ? look.foils.half : boat.speed > 7 ? 1 : 0.55, f.out, 0.22); f.node.quaternion.copy(f.rest).multiply(q.setFromAxisAngle(Yacht.z, -f.side * (1 - f.out) * look.foils.in)); }
+    // Derive: giù quella sottovento; in poppa si alzano tutte e due.
+    for (const b of this.boards) { b.out = ease(b.side !== windward && off < 128 ? 1 : 0, b.out, 0.5); b.node.position.copy(b.home).addScaledVector(b.axis, look.boards.lift * (1 - b.out)); }
+    if (this.wing) this.wing.node.quaternion.copy(this.wing.rest).multiply(q.setFromAxisAngle(Yacht.axis, -this.sails.wing));
   }
 
   /**
@@ -286,8 +231,8 @@ export class Yacht {
    * Sotto i 5 cm si disegna la barca intera, oltre basta il modello leggero.
    */
   #level(distance) {
-    const grain = pixelSize.value * distance, ease = this.player ? 2.2 : 1, far = grain > (this.isFar ? 0.046 : 0.052) * ease;
-    this.detail.visible = grain < 0.042 * ease; this.close = grain < 0.03 * ease;
+    const grain = pixelSize.value * distance, ease = this.player ? 2.2 : 1, far = grain > (this.isFar ? 0.043 : 0.048) * ease;
+    this.close = grain < 0.03 * ease;
     for (const n of this.trim) n.visible = grain < 0.017 * ease;
     if (far !== this.isFar || !this.sorted) {
       this.isFar = far; this.sorted = true;
@@ -304,7 +249,7 @@ export class Yacht {
     this.root.position.set(boat.x - origin.x, pose.heave, boat.z - origin.z);
     this.root.rotation.set(-rad(pose.pitch), Math.PI - rad(boat.heading), -rad(boat.heel));
     const steer = boat.rudder * rad(24);
-    const axis = Yacht.axis ??= new THREE.Vector3(0, 1, 0), q = Yacht.q ??= new THREE.Quaternion();
+    const { axis, q } = Yacht;
     this.rudders.forEach((r, i) => r.quaternion.copy(this.rudderRest[i]).multiply(q.setFromAxisAngle(axis, steer)));
     this.range = cameraDistance;
     this.root.visible = seen; this.rest = Math.min(0.5, (this.rest ?? 0) + dt);

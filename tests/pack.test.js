@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { BOATS } from '../src/boats/index.js';
 import { pack, unpack } from '../src/core/pack.js';
 
 /** Lettura diretta del GLB, indipendente da quella del formato compatto. */
@@ -14,7 +15,7 @@ function open(glb) {
 /** Un triangolo come testo, uguale da qualunque vertice si cominci. Vuoto se al millimetro due vertici coincidono. */
 const place = (point) => point.split(',', 3).join(), face = ([a, b, c]) => (new Set([a, b, c].map(place)).size < 3 ? '' : [[a, b, c], [b, c, a], [c, a, b]].map((t) => t.join(' ')).sort()[0]);
 
-for (const name of ['class40', 'tp52']) test(`${name}: tornano gli stessi triangoli in un decimo dello spazio`, () => {
+for (const name of Object.keys(BOATS)) test(`${name}: tornano gli stessi triangoli in un decimo dello spazio`, () => {
   const glb = readFileSync(new URL(`../src/assets/${name}.glb`, import.meta.url)), packed = pack(new Uint8Array(glb)), { nodes, materials } = unpack(packed), source = open(glb);
   assert.deepEqual(nodes.map((n) => [n.name, n.parts.map((p) => p.material)]), source.map((n) => [n.name, n.parts.map((p) => p.material)]));
   assert.equal(JSON.stringify(nodes.map((n) => n.place.matrix)), JSON.stringify(source.map((n) => n.matrix)), 'boma, timoni e ruote stanno dove li mette il modello');

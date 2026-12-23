@@ -103,6 +103,9 @@ export class Spray {
         this.#spawn(boat, y + 0.05, along, side * (beam + 0.1), 0.7 + v * 0.11, 0.5 + v * 0.085, 0.16 + v * 0.016, 0.55, Math.random() < 0.18);
       }
     }
+    // Il foil che buca l'acqua sottovento alza una lama di spruzzi tutta sua.
+    const { foil } = boat.spec.hull, fly = boat.spec.hull.foiling(v);
+    if (fly > 0.02) for (this.lift = (this.lift ?? 0) + dt * fly * 95; this.lift > 1; this.lift--) this.#spawn(boat, y - 0.1, foil.at - Math.random() * 0.5, lee * (foil.out + Math.random() * 0.25), 0.8 + v * 0.05, 0.8 + v * 0.11, 0.22 + v * 0.013, 0.6, Math.random() < 0.3);
     const p = this.position.array, info = this.info.array;
     this.drops.forEach((d, i) => {
       if (d.life > 0) {

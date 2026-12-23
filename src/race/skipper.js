@@ -82,7 +82,7 @@ export class Skipper {
     this.twsSmooth = this.twsSmooth === null ? env.tws : this.twsSmooth + (env.tws - this.twsSmooth) * Math.min(1, dt / 20);
     const racing = race.clock >= 0;
     // Le decisioni si prendono cinque volte al secondo, la barra si muove sempre.
-    this.crew.update(dt, boat, this.twsSmooth, planningTwa(entry, race, env.twd), { allowFlying: racing && !this.penance.dousing, ballast: race.clock > -40 ? null : 0 });
+    this.crew.update(dt, boat, this.twsSmooth, planningTwa(entry, race, env.twd), { allowFlying: racing && !this.penance.dousing, ballast: race.clock > -40 || boat.spec.trimWeight.cant ? null : 0 });
     const spin = this.penance.update(dt, entry, race);
     if (spin !== null) { this.luff = false; this.choice = null; this.nav.reset(); entry.intent = null; entry.easing = false; boat.rudderCmd = spin; this.trim(dt, boat); return; }
     const { heading, urgent } = this.#decide(dt, entry, race, env, race.clock < 0);

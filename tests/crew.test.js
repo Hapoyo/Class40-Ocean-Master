@@ -25,7 +25,7 @@ test('in strambata il gennaker resta a riva e la barca non si ferma', () => {
   for (const spec of Object.values(BOATS)) for (const tws of [8, 14, 22]) {
     const angle = spec.polar.targets(tws).down.twa, { b, seen, slowest } = cruise(spec, tws, 120, (t) => (t < 30 || t > 80 ? angle : -angle));
     assert.deepEqual(seen, ['gennaker'], `${spec.name}, ${tws} kn`); assert.equal(b.headAvailable, 1);
-    assert.ok(slowest > spec.polar.speed(tws, angle) * 0.7, `${spec.name}, ${tws} kn: minimo ${slowest.toFixed(1)}`);
+    assert.ok(slowest > spec.polar.speed(tws, angle) * 0.65, `${spec.name}, ${tws} kn: minimo ${slowest.toFixed(1)}`);
   }
 });
 

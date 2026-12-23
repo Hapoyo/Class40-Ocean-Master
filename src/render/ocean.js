@@ -359,7 +359,7 @@ export class Ocean {
     const y = (z) => sheer + slope * z, g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-half, y(aft), aft, half, y(aft), aft, half, y(fore), fore, -half, y(fore), fore], 3)); g.setIndex([0, 2, 1, 0, 3, 2]);
     this.lid = new THREE.InstancedMesh(g, Ocean.mask ??= lidMaterial(), n);
-    Ocean.mask.uniforms.uWell.value.set(aft, half, deck.floorAt(0, aft + 0.5));
+    Ocean.mask.uniforms.uWell.value.set(aft, deck.closed ? 0 : half, deck.floorAt(0, aft + 0.5)); // chiuso a poppa: niente uscita da scoprire
     this.lid.frustumCulled = false; this.lid.renderOrder = 4; this.mesh.parent.add(this.lid);
   }
   /** `focus` è il punto più dettagliato della griglia, in coordinate di scena. */

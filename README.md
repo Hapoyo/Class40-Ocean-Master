@@ -1,6 +1,6 @@
-# Class40 Ocean Master 6.7
+# Class40 Ocean Master 6.8
 
-Simulatore di regata 3D su Class40 e TP52, per computer e telefono. Da solo contro dieci avversari o online con gli amici.
+Simulatore di regata 3D per computer e telefono, con Mini 6.50, Class40, TP52 e IMOCA 60. Da solo contro dieci avversari o online con gli amici.
 
 ## Giocare subito
 
@@ -10,14 +10,19 @@ Il file non sta nel codice: si scarica da <https://hapoyo.github.io/Class40-Ocea
 
 ## Barche
 
-| | Class40 | TP52 |
-|---|---|---|
-| Lunghezza, baglio, pescaggio | 12,19 × 4,47 × 2,97 m | 15,85 × 4,42 × 3,49 m |
-| Dislocamento | 4,6 t | 6,8 t |
-| Equipaggio | 2 | 12 |
-| Peso mobile | 750 l d'acqua per lato | 900 kg di persone in falchetta |
-| Randa, fiocco, gennaker | 63, 50, 195 m² | 98, 66, 270 m² |
-| Bolina a 12 nodi di vento | 7,7 kn | 8,8 kn |
+| | Mini 6.50 | Class40 | TP52 | IMOCA 60 |
+|---|---|---|---|---|
+| Lunghezza (m) | 6,50 | 12,19 | 15,85 | 18,28 |
+| Baglio (m) | 3,00 | 4,47 | 4,42 | 5,68 |
+| Pescaggio (m) | 1,98 | 2,97 | 3,49 | 4,46 |
+| Dislocamento | 0,9 t | 4,6 t | 6,8 t | 9,1 t |
+| Equipaggio | 1 | 2 | 12 | 2 |
+| Peso mobile | chiglia, 40° per lato | 750 l d'acqua per lato | 900 kg di persone | chiglia, 38° per lato |
+| Randa, fiocco, gennaker (m²) | 31, 17, 88 | 63, 50, 195 | 98, 66, 270 | 168, 98, 400 |
+| Bolina con 12 nodi | 6,2 kn | 7,7 kn | 8,8 kn | 10,9 kn |
+| Lasco (120°) con 20 nodi | 14,7 kn | 14,8 kn | 16,1 kn | 27,3 kn |
+
+L'IMOCA ha anche i foil, che dai 9 nodi in su alzano lo scafo e lo raddrizzano.
 
 Si sceglie toccando il suo nome nel menu e vale per tutta la flotta. Per aggiungerne una servono una scheda in `src/boats`, una in `src/render/looks.js` e un modello.
 
@@ -64,14 +69,16 @@ npm run dev
 | `docs/ONLINE.md` | Come funzionano le regate fra amici |
 | `docs/FISICA.md` | Come funziona il modello velico, con formule, fonti e limiti |
 
-## Modello 3D
+## Modelli 3D
 
-`src/assets/class40.glb` e `src/assets/tp52.glb` nascono dai programmi in `tools`, che controllano i limiti di stazza a ogni esportazione:
+I quattro modelli in `src/assets` nascono dai programmi in `tools`, che controllano i limiti di stazza a ogni esportazione:
 
 ```powershell
 python -m pip install -r tools/requirements.txt
+python tools/build_mini650_glb.py
 python tools/build_class40_glb.py
 python tools/build_tp52_glb.py
+python tools/build_imoca60_glb.py
 ```
 
 Quando si compila il gioco, `src/core/pack.js` li riduce a circa un decimo.
@@ -81,11 +88,12 @@ Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori d
 ## Limiti
 
 - Le polari sono certificate fra 6 e 20 nodi. Sotto e sopra sono estrapolate.
-- Del TP52 sono stimate la stabilità, le superfici di J4 e code 0 e le mani di terzaroli: il certificato non le riporta.
+- Del TP52 sono stimate la stabilità, le superfici di J4 e code 0 e le mani di terzaroli: il certificato non le riporta. Di Mini e IMOCA anche quelle delle vele di prua.
+- Il calcolo ORC non vede i foil: al lasco le velocità dell'IMOCA vengono da uno studio pubblicato dalla classe e valgono per mare regolare.
 - Gli scow più recenti sono più veloci del Mach 40.3 al lasco.
 - Le precedenze seguono le regole da 10 a 18 in forma ridotta. Lo spazio a un ostacolo vale solo per una barca mure a dritta. Mancano le proteste e i casi più rari.
 - Le penalità si scelgono nel menu. In secondi: 30 per un contatto, 15 per una boa. A giri: due e uno. La partenza anticipata costa sempre 20 secondi più 2 per ogni secondo di anticipo.
-- Gli avversari evitano quasi tutti i contatti, non tutti: nelle prove con undici barche ne resta circa uno ogni dieci regate dopo il via.
+- Gli avversari evitano quasi tutti i contatti, non tutti: nelle prove con undici barche ne resta circa uno ogni quattro regate con 14 nodi di vento, uno a regata con 24.
 - Le sale passano da due servizi pubblici gratuiti, senza garanzie di funzionamento.
 - Non ci sono coste né fondali.
 - Online non c'è un arbitro contro chi bara.

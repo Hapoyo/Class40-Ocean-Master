@@ -127,7 +127,7 @@ export class World {
         if (ahead) { boat.x -= ahead.x; boat.z -= ahead.z; boat.heading = wrap360(boat.heading - ahead.h); span += ahead.dt; entry.ahead = null; }
         const air = this.windFor(entry);
         entry.air = smoothWind(entry.air, air, span);
-        if (entry.finished && !(entry.remote && entry.fresh)) this.#heaveTo(boat, span);
+        if (entry.finished && !(entry.remote && entry.fresh)) this.#heaveTo(entry, span, i);
         else if (entry.remote && entry.fresh) this.#follow(span, entry);
         else entry.skipper.update(span, entry, this.race, { ...entry.air, shade: air.shade });
         boat.step(span, this.#env(air));
@@ -156,12 +156,14 @@ export class World {
     fix.x -= fix.x * k; fix.z -= fix.z * k; fix.h -= fix.h * k;
   }
 
-  /** Dopo l'arrivo gli avversari si allontanano e si fermano con le vele lasche. */
-  #heaveTo(boat, dt) {
+  /** Dopo l'arrivo gli avversari liberano la linea, ognuno su una rotta un poco diversa, poi si fermano con le vele lasche. */
+  #heaveTo(entry, dt, i) {
+    const { boat } = entry, leaving = (entry.resting = (entry.resting ?? 0) + dt) < 45 + i * 3;
     boat.setHeadsail('solent');
-    boat.rudderCmd = steerTo(boat, wrap360(boat.twd - (Math.sign(boat.twa) || 1) * 75));
+    if ((entry.looked = (entry.looked ?? 1) + dt) >= 0.25) { entry.looked = 0; entry.way = entry.skipper.clear(entry, this.race, entry.air, wrap360(boat.twd - (Math.sign(boat.twa) || 1) * (leaving ? 88 + (i % 5) * 9 : 75))); }
+    boat.rudderCmd = steerTo(boat, entry.way.heading);
     autoTrim(boat, dt);
-    if (Math.abs(boat.twa) < 95) { boat.mainSheet = Math.min(85, boat.mainSheet + 40 * dt); boat.headSheet = Math.min(80, boat.headSheet + 40 * dt); }
+    if (!leaving && !entry.way.urgent && Math.abs(boat.twa) < 95) { boat.mainSheet = Math.min(85, boat.mainSheet + 40 * dt); boat.headSheet = Math.min(80, boat.headSheet + 40 * dt); }
   }
 
   #stepPlayer(dt, entry) {
@@ -173,8 +175,8 @@ export class World {
     if (this.assist.crew) {
       // In virata si comincia subito a travasare verso il nuovo lato sopravento.
       const m = this.pilot.manoeuvre, racing = this.race.free || this.race.clock > -40;
-      // Prima del via si gira spesso: niente vele volanti e zavorra vuota fino al lancio.
-      const ballast = !racing ? 0 : m?.type === 'tack' && boat.ballastTarget ? Math.sign(m.twa) : null;
+      // Prima del via si gira spesso: niente vele volanti e zavorra vuota fino al lancio. La chiglia invece bascula in fretta.
+      const ballast = !racing && !boat.spec.trimWeight.cant ? 0 : m?.type === 'tack' && boat.ballastTarget ? Math.sign(m.twa) : null;
       this.crew.update(dt, boat, this.twsSmooth, planningTwa(entry, this.race, this.air.twd), { ballast, allowFlying: (this.race.free || this.race.clock >= 0) && !entry.skipper.penance.dousing });
     }
     if (this.helm) { this.steered = true; this.pilot.manoeuvre = null; }

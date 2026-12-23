@@ -38,9 +38,9 @@ test('ogni percorso ha il suo disegno, con tutte le boe e dentro il riquadro', (
 });
 
 test('le sagome delle barche hanno le proporzioni vere', () => {
-  const [a, b] = Object.values(BOATS).map(({ id }) => boatGlyph(id));
-  assert.ok(b.box[2] / a.box[2] > 1.25 && b.box[3] / a.box[3] > 1.2, 'il TP52 è più lungo e più alto');
-  for (const g of [a, b]) assert.doesNotMatch(Object.values(g).join(), /NaN|undefined/);
+  const all = Object.values(BOATS).map(({ id }) => boatGlyph(id));
+  all.slice(1).forEach((b, i) => assert.ok(b.box[2] / all[i].box[2] > 1.12 && b.box[3] / all[i].box[3] > 1.12, 'dalla più piccola alla più grande'));
+  for (const g of all) assert.doesNotMatch(Object.values(g).join(), /NaN|undefined/);
 });
 
 test('scala Beaufort', () => {

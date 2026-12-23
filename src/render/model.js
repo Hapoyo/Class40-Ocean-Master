@@ -6,12 +6,14 @@
 import * as THREE from 'three';
 import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 import { unpack } from '../core/pack.js';
+import mini650 from '../assets/mini650.glb?pack';
 import class40 from '../assets/class40.glb?pack';
 import tp52 from '../assets/tp52.glb?pack';
+import imoca60 from '../assets/imoca60.glb?pack';
 
-const MODELS = { class40, tp52 };
+const MODELS = { mini650, class40, tp52, imoca60 };
 /** Tipo di superficie: lo legge lo shader in `materials.js`. */
-const KIND = { nonskid: 1, suit: 2, matte: 2, carbon: 3, accent: 4 };
+const KIND = { nonskid: 1, suit: 2, matte: 2, carbon: 3, accent: 4, rope: 5, deck: 6 };
 /** Tinta decisa barca per barca invece che dal modello. */
 const PAINT = { accent: 128, suit: 255 };
 /** Pezzi con un materiale tutto loro. */

@@ -35,7 +35,7 @@ const GLOW = /* glsl */ `#include <lights_fragment_end>
 /**
  * Nel modello il colore dei vertici porta la tinta (RGB) e quanta luce diffusa arriva in quel punto (A).
  * L'occlusione tocca quasi solo la luce del cielo: il sole ha già le sue ombre.
- * `aSkin` = rugosità, metallo, tipo di superficie (1 antisdrucciolo, 2 tessuto, 3 carbonio), tinta della barca.
+ * `aSkin` = rugosità, metallo, tipo di superficie (1 antisdrucciolo, 2 tessuto, 3 carbonio, 5 cima, 6 coperta), tinta della barca.
  */
 export function skinMaterial(paint, water = null) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
@@ -45,7 +45,7 @@ export function skinMaterial(paint, water = null) {
     if (water) wetten(shader, false);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aSkin; varying vec4 vSkin; varying vec3 vLocal; uniform vec3 uAccent, uSuit, uAir, uVane;')
-      .replace('#include <color_vertex>', '#include <color_vertex>\nvSkin = vec4(aSkin.xy / 255.0, aSkin.zw); vColor.rgb *= aSkin.w > 200.0 ? uSuit : aSkin.w > 100.0 ? uAccent : vec3(1.0);')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvSkin = vec4(aSkin.xy / 255.0, aSkin.zw); vColor.rgb *= aSkin.w > 200.0 ? uSuit : aSkin.w > 100.0 ? uAccent : vec3(1.0);\n#ifdef USE_INSTANCING\nvColor.rgb *= 0.84 + 0.30 * fract(sin(float(gl_InstanceID) * 12.9898 + 1.7) * 43758.5453); // ognuno ha la sua divisa più o meno stinta\n#endif')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLocal = position;\nif (aSkin.z == 4.0) {\n${FLYING}\n}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec4 vSkin; varying vec3 vLocal;${COMMON}`)
@@ -53,12 +53,18 @@ export function skinMaterial(paint, water = null) {
         float boatLight = vColor.a; diffuseColor.rgb *= vColor.rgb;
         float close = 1.0 - smoothstep(2.0, 9.0, length(vViewPosition));
         if (close > 0.0) {
-          if (vSkin.z > 2.5) { if (vSkin.z < 3.5) { vec2 tow = floor(vLocal.yz * 220.0 + vLocal.x * 120.0); diffuseColor.rgb *= 1.0 + (mod(tow.x + tow.y, 2.0) - 0.5) * 0.45 * close; } }
+          if (vSkin.z > 4.5) { if (vSkin.z < 5.5) diffuseColor.rgb *= 1.0 - 0.45 * close * step(0.60, grit(floor(vLocal * 170.0))); } // calza a due colori
+          else if (vSkin.z > 2.5) { if (vSkin.z < 3.5) { vec2 tow = floor(vLocal.yz * 220.0 + vLocal.x * 120.0); diffuseColor.rgb *= 1.0 + (mod(tow.x + tow.y, 2.0) - 0.5) * 0.45 * close; } }
           else if (vSkin.z > 1.5) diffuseColor.rgb *= 1.0 + (grit(floor(vLocal * 420.0)) - 0.5) * 0.16 * close;
           else if (vSkin.z > 0.5) diffuseColor.rgb *= 1.0 + (grit(floor(vLocal * 150.0)) - 0.5) * 0.34 * close;
         }
-        if (vSkin.z > 0.5 && vSkin.z < 1.5) diffuseColor.rgb *= 0.94 + 0.10 * grit(floor(vLocal * vec3(3.1, 1.0, 2.3)));`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness;').replace('float roughnessFactor = roughness;', 'float roughnessFactor = vSkin.x;')
+        // Coperta vissuta: aloni di sale e di passaggio, larghi e leggeri.
+        float worn = 0.0;
+        if (vSkin.z > 5.5 || (vSkin.z > 0.5 && vSkin.z < 1.5)) {
+          vec2 w = vLocal.xz; worn = 0.5 + 0.5 * sin(w.x * 5.3 + 2.1 * sin(w.y * 2.3)) * sin(w.y * 3.9 + 1.7 * sin(w.x * 3.7 + 1.0)); worn *= 0.6 + 0.4 * sin(w.y * 17.0 + w.x * 9.0 + 3.0 * worn);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.90, 0.895, 0.87), worn * worn);
+        }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness;').replace('float roughnessFactor = roughness;', 'float roughnessFactor = min(1.0, vSkin.x + worn * 0.14);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSkin.y;')
       .replace('#include <aomap_fragment>', LIGHT);
   });
@@ -150,7 +156,7 @@ export function canvas(material, through, letters) {
     if (letters) shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
       vec2 at = vMapUv, dx = dFdx(at), dy = dFdy(at);
       // Il numero velico si legge da entrambi i lati: sul rovescio il suo riquadro si specchia.
-      if (!gl_FrontFacing && abs(at.y - 0.548) < 0.118 && abs(at.x - 0.5) < 0.26) { at.x = 1.0 - at.x; dx.x = -dx.x; dy.x = -dy.x; }
+      if (!gl_FrontFacing && ((abs(at.y - 0.548) < 0.118 && abs(at.x - 0.5) < 0.26) || (abs(at.y - 0.29) < 0.052 && abs(at.x - 0.5) < 0.43))) { at.x = 1.0 - at.x; dx.x = -dx.x; dy.x = -dy.x; }
       diffuseColor *= textureGrad(map, at, dx, dy);`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0

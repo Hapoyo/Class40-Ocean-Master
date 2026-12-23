@@ -64,7 +64,7 @@ export class Menu {
   /** Apre il comando di una parola e chiude gli altri. `enter`: da tastiera ci si entra subito. */
   show(key, enter = false) {
     this.open = key;
-    for (const f of this.folds) { const on = f.dataset.fold === key; f.classList.toggle('open', on); f.inert = !on; if (on && enter) f.querySelector('input:checked, input')?.focus(); }
+    for (const f of this.folds) { const on = f.dataset.fold === key; f.classList.toggle('open', on); f.inert = !on; if (on && enter) (f.querySelector('input:checked') ?? f.querySelector('input'))?.focus(); }
     for (const b of Object.values(this.words)) { const on = b.dataset.fold === key; b.setAttribute('aria-expanded', String(on)); b.classList.toggle('on', on); }
     $('brief').classList.toggle('choosing', !!key);
     if (key && !this.settings.seenMenu) { this.settings.seenMenu = true; saveSettings(this.settings); $('tap').hidden = true; }

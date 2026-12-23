@@ -4,6 +4,20 @@
 
 Rotte bussola in gradi, vento e onde indicati per provenienza, corrente per direzione verso cui va. TWA e AWA sono positivi con vento da dritta. Nel mondo x è est e z è sud. Il vento è quello a 10 m, come nelle polari ORC.
 
+## Dati del Mini 6.50
+
+"Loukkoum'Mama", prototipo del 2006, certificato internazionale ORC 2022 (GER/MINI614). Limiti di classe: Jauge Mini 2026.
+
+| Dato | Valore | Fonte |
+|---|---|---|
+| Lunghezza, baglio | 6,50, 3,00 m | certificato e regola di classe |
+| Pescaggio | 1,98 m (massimo 2,00) | regola di classe |
+| Dislocamento | 881 kg | certificato |
+| Superficie bagnata | 11,37 m² | certificato |
+| Randa, solent, spi | 30,9, 17,4, 88 m² | certificato |
+
+I 24 nodi usano i rapporti del Mini "Svemar" (certificato 2024, NOR/NOR267). Sono stime mie: stabilità, bulbo da 340 kg, chiglia che bascula di 40°, trinchetta da 8,4 m², code 5 da 34 m² e mani di terzaroli. La prua a cucchiaio del modello è più recente della polare.
+
 ## Dati del Class40
 
 Mach 40.3 "Velocity", USA 145, certificato internazionale ORC US7589 (rif. 04560002S83).
@@ -42,19 +56,39 @@ Sono stime mie: momento raddrizzante (circa 730 kg·m per grado senza equipaggio
 
 La zavorra è l'equipaggio: 900 kg spostati a 2 m dall'asse. È già nel peso della barca, quindi non la appesantisce.
 
+## Dati dell'IMOCA 60
+
+"11th Hour Racing Mālama", progetto Verdier del 2021, certificato internazionale ORC 2022 (FRA/_1). Limiti: regole della classe IMOCA.
+
+| Dato | Valore | Fonte |
+|---|---|---|
+| Lunghezza, baglio, pescaggio | 18,28, 5,68, 4,46 m | limiti di classe: 18,28, 5,85, 4,50 |
+| Dislocamento | 9.100 kg | certificato |
+| Superficie bagnata | 72,67 m² | certificato |
+| Randa | 167,7 m² | certificato |
+| Chiglia | 38° per lato | regola di classe |
+
+Il calcolo ORC non vede i foil. Con poco vento e di bolina stretta valgono le velocità del certificato. Al lasco e al traverso, sopra i 10 nodi di vento, sono portate ai valori dello studio AIM45 pubblicato dalla classe nel 2023.
+
+Sono stime mie: stabilità, bulbo da 3.200 kg, spinta dei foil, vele di prua (J2 98, J3 48, FR0 150, A3 400 m²) e tutto ciò che sta oltre i 20 nodi di vento.
+
 ## Avanzamento
 
 La resistenza somma attrito (formula ITTC 1957) e resistenza d'onda per numero di Froude. La spinta a velatura perfetta è quella che pareggia la resistenza alla velocità certificata. Poi si applicano:
 
 1. velatura e regolazione, in proporzione alla forza;
 2. sbandamento oltre 22°;
-3. vento apparente effettivo alle andature portanti: se la barca corre più della polare la spinta cala;
+3. vento apparente effettivo alle andature portanti: se la barca corre più della polare la spinta cala. Non vale per l'IMOCA, che va più forte del vento e l'apparente se lo crea da sola;
 4. gravità lungo l'onda e velocità orbitale dell'acqua: da qui nascono le surfate;
 5. resistenza aggiunta dal mare di prua rispetto al mare tipico di quel vento.
 
 ## Sbandamento
 
-Momento delle vele contro raddrizzamento e peso mobile (750 l d'acqua sul Class40, l'equipaggio sul TP52). Il raddrizzamento è riferito alla superficie inclinata dell'onda. Con il rinforzo le vele si smagriscono. Il vento apparente è calcolato al centro velico, che si muove con rollio e beccheggio.
+Momento delle vele contro raddrizzamento e peso mobile: 750 l d'acqua sul Class40, l'equipaggio sul TP52, il bulbo su Mini e IMOCA. La chiglia bascula fino a 40° sul Mini e 38° sull'IMOCA. Il bulbo è già nel peso della barca e ci mette qualche secondo a cambiare lato, quindi in virata si muove prima della prua. Il raddrizzamento è riferito alla superficie inclinata dell'onda. Con il rinforzo le vele si smagriscono. Il vento apparente è calcolato al centro velico, che si muove con rollio e beccheggio.
+
+## Foil
+
+Solo sull'IMOCA. Cominciano a portare a 9 nodi e a 24 danno tutta la loro spinta: 11.500 kg·m di raddrizzamento, 75 cm di alzata e circa 2,5° di prua in su. La resistenza in meno è già nella polare, quindi qui non si conta due volte. Il foil è sempre quello sottovento.
 
 ## Moto sulle onde
 
@@ -107,6 +141,9 @@ Non vedono nulla che non veda anche chi gioca: le raffiche sono disegnate sull'a
 - https://data.orc.org/public/WPub.dll/CC/04560003VJ6
 - https://data.orc.org/public/WPub.dll/CC/044200027HJ
 - TP52 Rule 2026, TP52 Class Association
+- Certificati ORC di Mini 6.50 e IMOCA 60: https://github.com/jieter/orc-data
+- Studio AIM45 sulle prestazioni degli IMOCA con i foil: https://www.sail-world.com/news/268052/
+- Jauge Mini 2026, Classe Mini
 - https://media.sailing.org/sailing/wp-content/uploads/2025/03/27093829/CLASS40-CLASS-RULES-2026-V1.pdf
 - https://airsea.ucsd.edu/wp-content/uploads/sites/10/2019/10/Jonswap-Hasselmann1973.pdf
 - https://open-meteo.com/en/docs/marine-weather-api

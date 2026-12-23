@@ -1,5 +1,5 @@
 /** Comandi durante la navigazione: tastiera, timone a schermo e pannello vele. */
-import { clamp, pad3 } from '../core/math.js';
+import { clamp, interp, pad3 } from '../core/math.js';
 import { PILOT_MODES } from '../sim/nav.js';
 import { HEADS } from '../sim/sails.js';
 import { $, put, segmented } from './dom.js';
@@ -7,9 +7,12 @@ import { $, put, segmented } from './dom.js';
 const PILOT_NAMES = { off: 'A mano', heading: 'Prua', wind: 'Vento', route: 'Rotta' };
 export const KEYS = [
   ['A D / ← →', 'Timone'], ['W S', 'Cazza e lasca la randa'], ['E Q', 'Cazza e lasca la vela di prua'], ['T', 'Vira o stramba'], ['P', 'Cambia modo del pilota'], [', .', 'Pilota: 1° a sinistra o a dritta (10° con Maiusc)'],
-  ['R', 'Prendi una mano'], ['Maiusc R', 'Molla una mano'], ['G', 'Issa o ammaina la vela volante adatta'], ['Z', 'Peso sopravento o al centro: zavorra o equipaggio'],
+  ['R', 'Prendi una mano'], ['Maiusc R', 'Molla una mano'], ['G', 'Issa o ammaina la vela volante adatta'], ['Z', 'Peso sopravento o al centro: zavorra, equipaggio o chiglia'],
   ['C', 'Cambia vista'], ['X', 'Velocità del tempo'], ['M', 'Audio'], ['F', 'Schermo intero'], ['V', 'Carta'], ['B', 'Pannello delle vele'], ['Spazio', 'Pausa'],
 ];
+
+/** Il peso che si sposta sopravento, barca per barca: nome del comando, posizione di mezzo, titolo del pannello. */
+const WEIGHTS = { acqua: ['Zavorra', 'Vuota', 'Vele e zavorra'], equipaggio: ['Equipaggio', 'Al centro', 'Vele ed equipaggio'], chiglia: ['Chiglia', 'Al centro', 'Vele e chiglia'] };
 
 export class Controls {
   /** `game` espone world, active e le azioni generali. */
@@ -51,7 +54,7 @@ export class Controls {
       const actions = {
         Space: () => game.pause(), KeyT: () => this.turn(), KeyP: () => this.setPilot(PILOT_MODES[(PILOT_MODES.indexOf(game.world.pilot.mode) + 1) % PILOT_MODES.length]), Comma: () => this.nudge(e.shiftKey ? -10 : -1), Period: () => this.nudge(e.shiftKey ? 10 : 1), KeyC: () => game.nextView(), KeyX: () => game.nextWarp(),
         KeyM: () => game.toggleSound(), KeyF: () => game.fullscreen(), Escape: () => (game.chart.open ? game.chart.hide() : game.pause()), KeyV: () => (game.chart.open ? game.chart.hide() : game.chart.show()), KeyB: () => this.toggleSails(),
-        KeyR: () => this.setReef(boat.reefTarget + (e.shiftKey ? -1 : 1)), KeyG: () => this.setHeadsail(boat.spec.sails.heads[boat.headsailTarget].flying ? 'solent' : Math.abs(boat.twa) < 108 || boat.lost.gennaker ? 'code0' : 'gennaker'),
+        KeyR: () => this.setReef(boat.reefTarget + (e.shiftKey ? -1 : 1)), KeyG: () => this.setHeadsail(boat.spec.sails.heads[boat.headsailTarget].flying ? 'solent' : Math.abs(boat.twa) < interp(boat.spec.sails.kite.from, boat.tws) || boat.lost.gennaker ? 'code0' : 'gennaker'),
         KeyZ: () => this.setBallast(boat.ballastTarget ? 0 : Math.sign(boat.twa) || 1),
       };
       const action = actions[e.code];
@@ -90,9 +93,9 @@ export class Controls {
     this.heads = sails.heads; this.reefs = Array.from({ length: sails.reefs + 1 }, (_, i) => i);
     this.reefSeg = segmented('reef', Object.fromEntries(this.reefs.map((i) => [i, i ? `${i}ª` : 'Piena'])), (v) => this.setReef(+v));
     this.headSeg = segmented('headsail', HEADS.map((k) => [k, sails.heads[k].short]), (v) => this.setHeadsail(v));
-    const water = trimWeight.kind === 'acqua';
-    this.ballastSeg = segmented('ballast', [[-1, 'Sinistra'], [0, water ? 'Vuota' : 'Al centro'], [1, 'Dritta']], (v) => this.setBallast(+v));
-    put($('ballastLabel'), water ? 'Zavorra' : 'Equipaggio'); put($('sailsTitle'), water ? 'Vele e zavorra' : 'Vele ed equipaggio');
+    const [label, middle, title] = WEIGHTS[trimWeight.kind];
+    this.ballastSeg = segmented('ballast', [[-1, 'Sinistra'], [0, middle], [1, 'Dritta']], (v) => this.setBallast(+v));
+    put($('ballastLabel'), label); put($('sailsTitle'), title);
   }
   #crewOff() { if (this.game.world.assist.crew) { this.setAssist('crew', false); this.game.say('Manovre in manuale'); } }
   setAssist(key, on) { this.game.world.assist[key] = on; $(key).checked = on; this.game.settings[key] = on; this.game.save(); }
@@ -169,8 +172,8 @@ export class Controls {
     for (const v of this.reefs) busy(this.reefSeg, v, v === b.reefTarget && b.reef !== b.reefTarget);
     for (const v of HEADS) busy(this.headSeg, v, v === b.headsailTarget && (b.headsail !== v || b.headTimer > 0));
     for (const v of [-1, 0, 1]) busy(this.ballastSeg, v, v === b.ballastTarget && Math.abs(b.ballast - b.ballastTarget) > 0.02);
-    const { trimWeight } = b.spec, litres = trimWeight.kind === 'acqua' ? Math.round(Math.abs(b.ballast) * trimWeight.max / 10) * 10 : 0;
-    put($('wear'), [litres ? `Zavorra ${litres} l a ${b.ballast < 0 ? 'sinistra' : 'dritta'}` : '', b.damage > 0.01 ? `Attrezzatura danneggiata ${Math.round(b.damage * 100)}%` : '', ...Object.keys(b.lost).map((k) => `${this.heads[k].name} rotto`)].filter(Boolean).join(' · '));
+    const { trimWeight: w } = b.spec, side = b.ballast < 0 ? 'sinistra' : 'dritta', litres = w.kind === 'acqua' ? Math.round(Math.abs(b.ballast) * w.max / 10) * 10 : 0, cant = Math.round(Math.abs(b.ballast) * (w.cant ?? 0));
+    put($('wear'), [litres ? `Zavorra ${litres} l a ${side}` : '', cant ? `Chiglia ${cant}° a ${side}` : '', b.damage > 0.01 ? `Attrezzatura danneggiata ${Math.round(b.damage * 100)}%` : '', ...Object.keys(b.lost).map((k) => `${this.heads[k].name} rotto`)].filter(Boolean).join(' · '));
     pad.style.setProperty('--x', `${(b.rudder * (pad.clientWidth / 2 - 27)).toFixed(1)}px`);
     pad.setAttribute('aria-valuenow', Math.round(b.rudder * 100));
     put($('turn'), Math.abs(b.twa) < 90 ? 'Vira' : 'Stramba');

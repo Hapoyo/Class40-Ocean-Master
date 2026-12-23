@@ -187,3 +187,62 @@ def transom_trim(shape, color=WHITE, r=0.011) -> trimesh.Trimesh:
     top = [(x, shape.deck_at(x, shape.stern), z) for x in np.linspace(p[-1][0], c, 7)] + [(c, floor, z), (0.0, floor, z)]
     half = low + top[1:]
     return tinted(color, *[tube([(s * x, y, zz) for x, y, zz in half], r, 6) for s in (1, -1)])
+
+
+def clutch(m, x, y, z, color=GREY, yaw: float = 0.0, node="DETAIL") -> None:
+    """Stopper: corpo nero smussato, leva tonda col filetto del colore della cima."""
+    put = lambda tint, mesh: tinted(tint, placed(mesh, (x, y, z), (0, yaw, 0)))
+    m.add(node, "matte", put(BLACK, box((0.034, 0.052, 0.150), (0, 0.026, 0), bevel=0.010)), put(BLACK, box((0.040, 0.030, 0.050), (0, 0.030, -0.052), bevel=0.008)),
+          put((0.05, 0.053, 0.058), tube([(0, 0.052, 0.050), (0, 0.068, 0.028), (0, 0.072, -0.035), (0, 0.060, -0.070)], [0.010, 0.0145, 0.0150, 0.011], 9, smooth=1)),
+          put(color, box((0.017, 0.004, 0.052), (0, 0.0865, 0.0), bevel=0.0015)))
+
+
+def bag(path, r, color=STEEL, straps=3, seed=0, strap_color=BLACK) -> trimesh.Trimesh:
+    """Vela nel suo sacco lungo, stretta dalle legature: la tela gonfia fra una e l'altra e fa pieghe."""
+    p = np.array(path, float)
+    for _ in range(2):
+        a, b = p[:-1], p[1:]; q = np.empty((2 * len(a), 3)); q[0::2] = a * 0.75 + b * 0.25; q[1::2] = a * 0.25 + b * 0.75; p = np.vstack([p[:1], q, p[-1:]])
+    at = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; n = max(26, int(at[-1] / 0.07)); s = np.linspace(0, at[-1], n)
+    p = np.stack([np.interp(s, at, p[:, k]) for k in range(3)], 1); u = s / at[-1]
+    pinch = 1 - 0.26 * np.exp(-((((u * straps) % 1) - 0.5) / 0.09) ** 2); ends = np.clip(np.minimum(u, 1 - u) / 0.045, 0.12, 1) ** 0.5
+    d = np.gradient(p, axis=0); d /= np.linalg.norm(d, axis=1)[:, None]; side = np.cross(d, (0, 1.0, 0)); side /= np.linalg.norm(side, axis=1)[:, None]; up = np.cross(side, d)
+    ang, rnd = np.linspace(0, 2 * math.pi, 25), np.random.default_rng(seed); ph = rnd.uniform(0, 6.28, 6)
+    rows = []
+    for i in range(n):
+        crease = 1 + 0.045 * np.sin(5 * ang + ph[0] + 9 * u[i] * straps) + 0.03 * np.sin(9 * ang + ph[1] - 23 * u[i] * straps) + 0.025 * np.sin(3 * ang + ph[2] + 31 * u[i])
+        k = r * pinch[i] * ends[i] * crease; rows.append(p[i] + (k * np.cos(ang) * 1.18)[:, None] * side[i] + (k * np.sin(ang) * 0.80)[:, None] * up[i])
+    body = tinted(color, grid(np.array(rows))); bands = []
+    for j in range(straps):
+        i = min(n - 2, max(1, int(round((j + 0.5) / straps * (n - 1))))); ring = rows[i] + (rows[i] - p[i]) * 0.03
+        bands.append(tinted(strap_color, grid(np.array([ring[:] + d[i] * w for w in (-0.014, 0.014)]))))
+    return merge([body, *bands])
+
+
+def solar_panel(m, center, size, cells, tilt=(0, 0, 0), node="DETAIL") -> None:
+    """Pannello solare con cornice e celle. `size`: larghezza e lunghezza."""
+    w, l = size; put = lambda mesh: placed(mesh, center, tilt)
+    m.add(node, "paint", tinted(GREY, put(box((w, 0.014, l), (0, 0, 0), bevel=0.005))))
+    nx, nz = cells; cw, cl = (w - 0.03) / nx, (l - 0.03) / nz
+    m.add(node, "solar", *[put(box((cw - 0.006, 0.004, cl - 0.006), ((i - (nx - 1) / 2) * cw, 0.0088, (k - (nz - 1) / 2) * cl))) for i in range(nx) for k in range(nz)])
+
+
+def horseshoe(m, x, y, z, yaw=0.0, color=FLUO) -> None:
+    """Salvagente a ferro di cavallo nella sua custodia, appeso al balcone, con la sagola."""
+    a = np.linspace(math.radians(-55), math.radians(235), 22); r = trimesh.transformations.rotation_matrix(yaw, [0, 1, 0])
+    path = np.stack([np.zeros(22), 0.21 * np.sin(a), 0.19 * np.cos(a)], 1) @ r[:3, :3].T + (x, y, z)
+    m.add("DETAIL", "matte", tinted(color, tube(path, 0.056, 12)), *[tinted(WHITE, tube(path[i:i + 3], 0.0575, 12)) for i in (4, 15)])
+
+
+def guardrail(m, shape, posts, ends, height=0.62, wires=(0.5, 1.0), inset=0.07, radius=0.0135) -> None:
+    """Candelieri e draglie sui due lati. `ends`: quote z dei due estremi, dove le draglie si legano ai pulpiti."""
+    for s in (1, -1):
+        tops = [(s * shape.edge(ends[0], inset)[0], shape.edge(ends[0], inset)[1], ends[0])]
+        for z in posts:
+            x, y = shape.edge(z, inset); stanchion(m, x, y, z, s, height, radius); tops.append((s * (x + 0.006), y, z))
+        x, y = shape.edge(ends[1], inset); tops.append((s * x, y, ends[1]))
+        for k in wires:
+            m.add("DETAIL", "wire", tube([(x, y + height * k - 0.01, z) for x, y, z in tops], 0.0042, 5))
+
+
+def outline(points, r=0.008, color=BLACK) -> trimesh.Trimesh:
+    return tinted(color, tube(points, r, 6, closed=True))

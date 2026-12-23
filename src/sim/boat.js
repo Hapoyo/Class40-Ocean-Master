@@ -10,6 +10,7 @@ import { Seakeeping, addedResistance } from './hull.js';
 
 const G = 9.81, RHO = 1025;
 const NO_WAY = 42;              // dentro questo angolo la barca ferma abbatte da sola
+export const TOP_SPEED = 45;    // nodi
 
 export class Boat {
   constructor(init = {}) {
@@ -125,8 +126,11 @@ export class Boat {
   #roll(dt, plan, mass, side) {
     const phi = rad(this.heel), { hull, sails, trimWeight } = this.spec;
     const hm = sails.heeling({ ...plan, aws: this.aws }) * Math.cos(phi) ** 2 * side * (1 - this.damage * 0.4);
-    const water = this.ballast * trimWeight.max * G * trimWeight.arm * Math.cos(phi);
-    const rm = mass * G * hull.righting(this.heel - deg(this.sea.across) * 0.75);
+    // Zavorra ed equipaggio pesano di lato; la chiglia basculante gira attorno al fondo, quindi conta di quanto si alza il bulbo.
+    const swing = trimWeight.cant ? Math.sin(rad(this.ballast * trimWeight.cant) + phi) - Math.sin(phi) : this.ballast * Math.cos(phi);
+    const water = trimWeight.max * G * trimWeight.arm * swing;
+    let rm = mass * G * hull.righting(this.heel - deg(this.sea.across) * 0.75);
+    if (hull.foil) rm += hull.foil.moment * G * hull.foiling(this.speed) * Math.sin(clamp(this.heel / 12, -1, 1) * Math.PI / 2); // il foil sottovento spinge in su
     this.heelRate += ((hm - water - rm - this.heelRate * hull.rollDamping) / hull.rollInertia) * dt;
     this.heel = clamp(this.heel + deg(this.heelRate) * dt, -85, 85);
     return hm;
@@ -145,27 +149,28 @@ export class Boat {
     // Alle andature portanti la spinta segue il quadrato dell'apparente: cala se la barca corre più della polare.
     const [fx, fz] = headingVec(this.heading);
     const awsTarget = Math.hypot(rx - fx * target, rz - fz * target);
-    const follow = clamp((this.aws / Math.max(1, awsTarget)) ** 2, 0.2, 3.2);
+    // Una barca con i foil corre più del vento e l'apparente se lo crea da sola: lì la spinta è già quella della polare.
+    const follow = hull.foil ? 1 : clamp((this.aws / Math.max(1, awsTarget)) ** 2, 0.2, 3.2);
     const heelFactor = interp([[0, 1], [22, 1], [28, 0.9], [35, 0.68], [45, 0.36], [60, 0.12]], heelAbs);
     let drive = hull.resistance(target, mass) * power.factor * heelFactor * lerp(1, follow, smoothstep(65, 125, twa))
       * (this.reefTimer > 0 ? 0.82 : 1) * (1 - this.damage * 0.5);
     this.vt = target * power.factor * heelFactor;
     // Prua al vento: vele che sbattono e alberatura frenano.
-    drive -= 0.5 * 1.225 * (this.aws * KN) ** 2 * 6 * (1 - smoothstep(polar.noGo - 3, 38, twa)) * Math.min(1, this.speed);
+    drive -= 0.5 * 1.225 * (this.aws * KN) ** 2 * hull.windage * (1 - smoothstep(polar.noGo - 3, 38, twa)) * Math.min(1, this.speed);
 
     let drag = hull.resistance(this.speed - this.sea.orbital, mass);
-    drag += 0.5 * RHO * 0.9 * (this.speed * KN) ** 2 * 0.07 * this.rudder ** 2;
+    drag += 0.5 * RHO * hull.rudder * (this.speed * KN) ** 2 * 0.07 * this.rudder ** 2;
     if (sea && base) {
       const head = (from) => Math.max(0, Math.cos(rad(angleDiff(this.heading, from))));
-      drag += addedResistance(sea.hs, sea.tp, base.hs, base.tp, head(sea.from));
-      if (sea.swell) drag += addedResistance(sea.swell.hs, sea.swell.tp, 0, 5, head(sea.swell.from));
+      drag += hull.waveDrag * addedResistance(sea.hs, sea.tp, base.hs, base.tp, head(sea.from));
+      if (sea.swell) drag += hull.waveDrag * addedResistance(sea.swell.hs, sea.swell.tp, 0, 5, head(sea.swell.from));
     }
     const slope = -mass * G * Math.sin(this.sea.along); // giù dall'onda si accelera, in salita si frena
-    this.speed = clamp(this.speed + ((drive - drag + slope) / (mass * 1.06) / KN) * dt, 0, 32);
+    this.speed = clamp(this.speed + ((drive - drag + slope) / (mass * 1.06) / KN) * dt, 0, TOP_SPEED);
 
-    const fast = this.speed > Math.max(11, this.polar * 1.18) && this.sea.along < -0.02;
+    const fast = this.speed > Math.max(hull.surf, this.polar * 1.18) && this.sea.along < -0.02;
     if (fast && !this.surfing) this.emit('surf', { speed: this.speed });
-    this.surfing = fast || (this.surfing && this.speed > Math.max(10, this.polar * 1.06));
+    this.surfing = fast || (this.surfing && this.speed > Math.max(hull.surf - 1, this.polar * 1.06));
   }
 
   #yaw(dt, side, heelAbs, sea) {
@@ -208,7 +213,7 @@ export class Boat {
   #wear(dt, heelAbs) {
     const head = this.spec.sails.heads[this.headsail];
     if (head.flying && this.headAvailable > 0.5) {
-      const overload = Math.max(0, this.aws - head.burst) / 8 + (Math.abs(this.awa) < 45 && this.headsail === 'gennaker' ? Math.max(0, this.aws - 14) / 14 : 0);
+      const overload = Math.max(0, this.aws - head.burst) / 8 + (Math.abs(this.awa) < (head.tight ?? 45) && this.headsail === 'gennaker' ? Math.max(0, this.aws - 14) / 14 : 0);
       this.kiteStress = clamp(this.kiteStress + (overload > 0 ? overload * 0.06 : -0.02) * dt, 0, 1);
       if (this.kiteStress >= 1) {
         this.emit('sailLost', { headsail: this.headsail });

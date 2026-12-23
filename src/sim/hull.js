@@ -1,23 +1,26 @@
 /**
  * Scafo: pesi, stabilità, resistenza e moto sulle onde. I numeri di ogni barca stanno nella sua scheda, in src/boats.
  */
-import { KN, clamp, headingVec, interp, smoothInterp } from '../core/math.js';
+import { KN, clamp, headingVec, interp, smoothInterp, smoothstep } from '../core/math.js';
 
 const RHO = 1025, G = 9.81;
 /** Resistenza residua (frazione del peso) per numero di Froude: carena larga e leggera che entra in planata. */
 const RESIDUARY = [[0, 0], [0.15, 0.0003], [0.2, 0.0009], [0.3, 0.0052], [0.35, 0.0102], [0.4, 0.0195], [0.45, 0.0315], [0.5, 0.0405], [0.6, 0.0495], [0.8, 0.0585], [1.0, 0.067], [1.3, 0.083], [1.7, 0.11]];
 
-
 const STRIP = 1.72; // m di scafo rappresentati da ogni sezione, prima della correzione di area
+/** Valori che cambiano solo per barche molto più piccole o più grandi del Class40. */
+const USUAL = { heaveDamping: 5200, windage: 6, rudder: 0.9, waveDrag: 1, surf: 11, foil: null };
 
 export class Hull {
   constructor(data) {
-    Object.assign(this, data);
+    Object.assign(this, USUAL, data);
     this.mass = data.displacement + data.people;
     this.areaScale = data.waterplane / data.stations.reduce((s, [, b]) => s + 2 * b * STRIP, 0);
     this.heaveMass = this.mass * 2.1; this.pitchInertia = this.mass * (0.25 * data.length) ** 2 * 1.95;
     this.bowAt = data.stations.at(-1)[0];
   }
+  /** Quanto lavorano i foil a questa velocità, da 0 a 1. */
+  foiling(knots) { return this.foil ? smoothstep(this.foil.from, this.foil.full, knots) : 0; }
   righting(heel) { return Math.sign(heel) * smoothInterp(this.gz, Math.abs(heel)); }
   /** Resistenza all'avanzamento in newton per velocità in nodi. */
   resistance(knots, mass = this.mass) {
@@ -45,18 +48,20 @@ export class Seakeeping {
     const { hull: shape } = this, { stations, areaScale, bowAt } = shape;
     const list = this.full ? stations : [stations[0], stations[3], stations[6]];
     const share = this.full ? 1 : shape.waterplane / (2 * areaScale * STRIP * list.reduce((s, [, b]) => s + b, 0));
+    // Sui foil la barca cerca un equilibrio più alto, con la prua che si alza.
+    const fly = shape.foiling(boat.speed), up = fly * (shape.foil?.rise ?? 0), nose = fly * (shape.foil?.trim ?? 0), damp = shape.heaveDamping;
     let force = 0, moment = 0, sumXX = 0, sumXY = 0, side = 0, bow = 0, stern = 0, bowGap = 0;
     this.slam = 0;
     for (const [x, b, draft] of list) {
       const area = b * STRIP * areaScale * share;
-      const hull = this.heave + this.pitch * x, hullRate = this.heaveRate + this.pitchRate * x;
+      const hull = this.heave - up + (this.pitch - nose) * x, hullRate = this.heaveRate + this.pitchRate * x;
       for (const s of this.full ? [1, -1] : [0]) {
         const off = b * 0.6 * s;
         const eta = sea.heightAt(boat.x + fx * x + sx * off, boat.z + fz * x + sz * off);
         const gap = eta - hull, a = s ? area : area * 2;
         const wet = clamp((gap + draft) / draft, 0, 1);
-        force += RHO * G * a * Math.max(-draft, gap) - 5200 * a * hullRate * wet;
-        moment += x * (RHO * G * a * Math.max(-draft, gap) - 5200 * a * hullRate * wet);
+        force += RHO * G * a * Math.max(-draft, gap) - damp * a * hullRate * wet;
+        moment += x * (RHO * G * a * Math.max(-draft, gap) - damp * a * hullRate * wet);
         sumXX += x * x; sumXY += x * eta;
         side += (s * eta) / (2 * b * 0.6);
         if (x > bowAt * 0.59) bow += (s * eta) / (2 * b * 0.6); else if (x < -bowAt * 0.59) stern += (s * eta) / (2 * b * 0.6);

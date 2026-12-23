@@ -28,12 +28,13 @@ BOW, STERN = LOA / 2, -LOA / 2
 MAST_Z, MAST_TOP, STAY_Z, TACK_Y = 1.10, 23.90, 7.15, 3.36
 COCKPIT_Z, COCKPIT_HALF, FLOOR = -0.75, 1.40, 0.70
 
-HALF_BEAM = [(STERN, 1.74), (-6.0, 1.98), (-3.5, 2.165), (-1.2, 2.208), (1.0, 2.12), (3.0, 1.85), (5.0, 1.32), (6.5, 0.75), (7.5, 0.26), (BOW, 0.04)]
+ROUND = 0.07  # raggio dello spigolo di coperta, che sporge oltre la mezza larghezza
+HALF_BEAM = [(STERN, 1.67), (-6.0, 1.91), (-3.5, 2.095), (-1.2, 2.138), (1.0, 2.05), (3.0, 1.78), (5.0, 1.25), (6.5, 0.68), (7.5, 0.19), (BOW, 0.012)]
 SHEER = [(STERN, 1.145), (-3.0, 1.18), (1.1, 1.275), (5.0, 1.39), (BOW, 1.47)]
 BOTTOM = [(STERN, 0.10), (-6.2, -0.05), (-3.2, -0.27), (0.0, -0.40), (2.6, -0.37), (5.0, -0.23), (6.8, -0.12), (BOW, -0.04)]
 FULLNESS = [(STERN, 2.9), (-3.0, 2.35), (1.5, 2.0), (5.0, 1.8), (BOW, 1.8)]
 SHAPE = Lines(LOA, HALF_BEAM, SHEER, BOTTOM, FULLNESS, [(STERN, 0.75), (-3.0, 0.45), (0.5, 0.0), (BOW, 0.0)], [(STERN, 0.36), (0.0, 0.42), (BOW, 0.5)],
-              (COCKPIT_Z, COCKPIT_HALF, FLOOR), camber=0.085)
+              (COCKPIT_Z, COCKPIT_HALF, FLOOR), camber=0.085, crown=3.0, round_=ROUND)
 half_beam, deck_at, edge = SHAPE.half_beam, SHAPE.deck_at, SHAPE.edge
 
 ROOF_HALF = [(-0.80, 1.00), (0.6, 0.92), (2.0, 0.62), (3.0, 0.24)]
@@ -50,8 +51,8 @@ def build() -> Model:
     m = Model()
     m.add("BASE", "hull", *SHAPE.hull())
     m.add("BASE", "hull", SHAPE.transom())
-    m.coarse_hull = [*SHAPE.hull(coarse=True), SHAPE.transom()]
-    m.add("DETAIL", "matte", transom_trim(SHAPE, DARK))
+    m.coarse_hull = [*SHAPE.hull(coarse=True), SHAPE.transom(), SHAPE.emblem(4.18, 4.72, 0.60, n=5)]
+    m.add("DETAIL", "matte", transom_trim(SHAPE, DARK)); m.add("BASE", "hull", SHAPE.emblem(4.18, 4.72, 0.60))
     m.add("BASE", "deck", *SHAPE.deck())
     m.add("BASE", "deck", grid(np.array([[(x, FLOOR, z) for x in np.linspace(-COCKPIT_HALF, COCKPIT_HALF, 25)] for z in np.linspace(STERN, COCKPIT_Z, 40)])))
     # Tuga bassa: solo un cuneo attorno all'albero.
@@ -69,13 +70,12 @@ def build() -> Model:
     m.add("RUDDER", "keel", foil((0, 0.0, 0), (0, -2.72, 0.06), 0.56, 0.30, 0.13, 10))
 
     rig(m); rigging(m); cockpit(m); deck_gear(m); stern(m)
-    for name, pose in (("HELM", "wheel"), ("CREW", "grind"), ("RAIL", "rail")):
-        m.node(name)
-        m.node(f"{name}_FAR")
-        for mesh, suit in sailor(pose, 700 if name == "HELM" else 420):
-            m.add(f"{name}_FAR", "suit" if suit else "matte", mesh)
-        for mesh, suit in sailor(pose, {"HELM": 9500, "CREW": 5600, "RAIL": 3800}[name]):
-            m.add(name, "suit" if suit else "matte", mesh)
+    # Divisa da regata: maglia, pantaloncini e salvagente da deriva. In falchetta due pose diverse, così la fila non è di sosia.
+    for name, pose, hat, look, light, fine in (("HELM", "wheel", "berretto", 0.0, 700, 9000), ("CREW", "grind", "zucchetto", 0.0, 420, 5200), ("RAIL", "rail", "berretto", 0.0, 420, 3600), ("MATE", "rail2", "casco", 0.45, 420, 3600)):
+        for node, faces in ((f"{name}_FAR", light), (name, fine)):
+            m.node(node)
+            for mesh, suit in sailor(pose, faces, kit="regata", hat=hat, look=look):
+                m.add(node, "suit" if suit else "matte", mesh)
     return m
 
 
@@ -87,7 +87,7 @@ def rig(m: Model) -> None:
         for s in (1, -1):
             tip, root = np.array((s * w, y + 0.06, MAST_Z - 0.40 * w)), np.array((s * 0.05, y, MAST_Z - 0.02))
             ring = [[root + (tip - root) * f + np.array((0, 0.017 * math.sin(a) * (1 - 0.35 * f), (0.082 - 0.040 * f) * math.cos(a))) for a in np.linspace(0, 2 * math.pi, 13)] for f in np.linspace(0, 1, 5)]
-            m.add("BASE", "carbon", grid(np.array(ring), flip=s > 0))
+            m.add("BASE", "carbon", grid(np.array(ring), flip=s < 0))
             tips.append((s, tuple(tip)))
             spreader_tip(m, tip)
     hound = (0, 20.95, MAST_Z)
@@ -123,14 +123,14 @@ def rig(m: Model) -> None:
         sections.append([(0.085 * math.cos(a), h * math.sin(a), z) for a in np.linspace(0, 2 * math.pi, 23)])
     m.add("BOOM", "carbon", grid(np.array(sections)), grid(np.array([[(p[0] * f, p[1] * f, p[2]) for p in sections[-1]] for f in (1, 0.5, 0.01)])), tube([(0, -1.72, 0.02), (0, -0.14, -2.0)], [0.036, 0.030], 10))
     m.add("BOOM", "metal", rod((0, 0, 0.05), (0, 0, -0.05), 0.06, 12), box((0.11, 0.03, 0.07), (0, -0.11, -6.92), bevel=0.01))
-    m.add("BOOM", "matte", tinted(BLACK, block(0, -0.17, -6.92, 0.055), box((0.18, 0.07, 0.11), (0, 0.0, -7.12), bevel=0.02)), *[tinted(c, tube([(x, 0.05, -7.02), (x, -0.04, -4.0), (x, -0.05, -0.15)], 0.0065, 6, smooth=1)) for x, c in ((0.088, RED), (-0.088, BLUE))])
+    m.add("BOOM", "matte", tinted(BLACK, block(0, -0.17, -6.92, 0.055), box((0.18, 0.07, 0.11), (0, 0.0, -7.12), bevel=0.02))); m.add("BOOM", "rope", *[tinted(c, tube([(x, 0.05, -7.02), (x, -0.04, -4.0), (x, -0.05, -0.15)], 0.0065, 6, smooth=1)) for x, c in ((0.088, RED), (-0.088, BLUE))])
     # Testa d'albero.
     t, z = MAST_TOP, MAST_Z
     m.add("DETAIL", "matte", tinted(BLACK, tube([(0, t, z), (0, t + 0.25, z + 0.35), (0, t + 0.55, z + 0.75)], 0.009, 6, smooth=1)),
           tinted(BLACK, *[lathe([(0, -0.02), (0.022, -0.006), (0.022, 0.006), (0, 0.02)], 0.06 * math.cos(a), t + 0.56, z + 0.72 + 0.06 * math.sin(a), 8) for a in (0, 2.09, 4.19)]))
     m.add("DETAIL", "accent", grid(np.array([[(0, t + 0.12, z + 0.30), (0, t + 0.12, z + 0.02)], [(0, t + 0.14, z + 0.28), (0, t + 0.17, z - 0.02)]])))
     for x, dz, c in ((0.05, 0.17, CREAM), (-0.05, 0.17, RED), (0.076, 0.05, BLUE)):
-        m.add("DETAIL", "matte", tinted(c, tube([(x * 1.4, 1.6, z + dz), (x, 2.6, z + dz), (x * 0.7, 21.0, z + dz * 0.75)], 0.0058, 5)))
+        m.add("DETAIL", "rope", tinted(c, tube([(x * 1.4, 1.6, z + dz), (x, 2.6, z + dz), (x * 0.7, 21.0, z + dz * 0.75)], 0.0058, 5)))
     # Schermi in colonna sull'albero, rivolti a poppa: la faccia accesa è nel nodo DISPLAY.
     m.add("DETAIL", "matte", tinted(BLACK, box((0.34, 0.80, 0.045), (0, 2.56, z - 0.205), bevel=0.015)))
     face = np.eye(4); face[:3, 3] = (0, 2.56, z - 0.228)
@@ -153,21 +153,22 @@ def cockpit(m: Model) -> None:
         m.add("DETAIL", "carbon", tube([(x, f, z + 0.16), (x, f + 0.45, z + 0.13), (x, y, z + 0.06)], [0.085, 0.060, 0.045], 12, smooth=1))
         # Puntapiedi del timoniere, verricelli, scotte.
         m.add("DETAIL", "matte", tinted((0.11, 0.115, 0.12), box((0.60, 0.07, 0.06), (s * 1.0, f + 0.035, z - 0.40), (0, 0, s * 0.10), bevel=0.015)))
-        for wx, wz, r2, c in ((1.70, -2.15, 0.135, CREAM), (1.72, -3.75, 0.115, BLUE), (1.66, -5.00, 0.100, RED)):
-            body, turns = winch(s * wx, deck_at(wx, wz), wz, r2)
-            m.add("DETAIL", "metal", body); m.add("DETAIL", "matte", tinted(c, turns))
-            m.add("DETAIL", "deck", lathe([(0, 0), (r2 * 1.35, 0), (r2 * 1.30, 0.03), (0, 0.03)], s * wx, deck_at(wx, wz) - 0.02, wz, 24))
+        for wx, wz, r2, c in ((1.70, -2.15, 0.130, CREAM), (1.72, -3.75, 0.110, BLUE), (1.66, -5.00, 0.095, RED)):
+            winch(m, s * wx, deck_at(wx, wz) + 0.004, wz, r2, c, (s * 1.48, deck_at(1.48, wz - 0.40) + 0.02, wz - 0.42))
+            m.add("DETAIL", "rope", tinted(c, tube([(s * 1.48, deck_at(1.48, wz - 0.40) + 0.02, wz - 0.42), (s * 1.405, deck_at(1.41, wz) + 0.012, wz - 0.46), (s * 1.382, f + 0.28, wz - 0.44), (s * 1.31, f + 0.012, wz - 0.32), (s * 1.10, f + 0.010, wz - 0.18)], 0.0062, 6, smooth=1)))
+        m.add("DETAIL", "rope", pile(s * 1.06, f + 0.003, -2.10, 0.22, CREAM, 71 + s, 9), pile(s * 1.08, f + 0.003, -3.72, 0.19, BLUE, 81 + s, 8), pile(s * 0.72, f + 0.003, -1.22, 0.18, RED if s > 0 else GREEN, 91 + s, 9))
         dy = lambda a, b: deck_at(a, b) + 0.035
-        m.add("DETAIL", "matte", tinted(CREAM, tube([(s * 1.24, dy(1.24, 0.05) + 0.03, 0.05), (s * 1.50, dy(1.5, -0.85), -0.85), (s * 1.80, dy(1.8, -1.9) + 0.02, -1.95), (s * 1.80, dy(1.8, -2.1) + 0.05, -2.12)], 0.0070, 6, smooth=2)),
+        m.add("DETAIL", "rope", tinted(CREAM, tube([(s * 1.24, dy(1.24, 0.05) + 0.03, 0.05), (s * 1.50, dy(1.5, -0.85), -0.85), (s * 1.80, dy(1.8, -1.9) + 0.02, -1.95), (s * 1.80, dy(1.8, -2.1) + 0.05, -2.12)], 0.0070, 6, smooth=2)),
               tinted(BLUE, tube([(s * 1.86, dy(1.86, -6.2) + 0.03, -6.2), (s * 1.86, dy(1.86, -4.6), -4.6), (s * 1.80, dy(1.8, -3.8) + 0.04, -3.80)], 0.0070, 6, smooth=2)))
         m.add("DETAIL", "matte", tinted(BLACK, block(s * 1.86, deck_at(1.86, -6.2) + 0.05, -6.2, 0.055)))
-        m.add("DETAIL", "matte", tinted(DARK, box((0.06, 0.28, 0.80), (s * 1.355, f + 0.25, -3.10), bevel=0.03), box((0.06, 0.28, 0.80), (s * 1.355, f + 0.25, -1.55), bevel=0.03)),
-              tinted(RED if s > 0 else GREEN, coil(s * 1.10, f + 0.02, -1.35, 0.18, 6, seed=21 + s)), tinted(CREAM, coil(s * 1.28, f + 0.40, -3.10, 0.11, 4, axis="x", seed=31 + s)))
+        m.add("DETAIL", "matte", tinted((0.030, 0.034, 0.040), box((0.05, 0.26, 0.72), (s * 1.365, f + 0.28, -3.05), bevel=0.025), box((0.05, 0.26, 0.72), (s * 1.365, f + 0.28, -1.50), bevel=0.025)))
+        m.add("DETAIL", "rope", tinted(CREAM, coil(s * 1.32, f + 0.40, -3.05, 0.11, 5, axis="x", seed=31 + s)), tinted(YELLOW, coil(s * 1.32, f + 0.39, -1.52, 0.10, 4, axis="x", seed=36 + s)))
         rail_track(m, s * 1.24, -0.62, 0.95, lambda x, z: deck_at(abs(x), z) + 0.004, 0.10)
         arm, grip = winch_handle(s * 1.70, deck_at(1.70, -2.15) + 0.175, -2.15, 2.5 if s > 0 else 0.6)
-        m.add("DETAIL", "metal", arm); m.add("DETAIL", "matte", grip)
-    # Colonnette dei verricelli con le maniglie.
+        m.add("DETAIL", "anod", arm); m.add("DETAIL", "matte", grip)
+    # Colonnette dei verricelli con le maniglie, pulsanti a piede e alberi di trasmissione nel fondo.
     for z in (-2.35, -3.95):
+        m.add("DETAIL", "anod", *[lathe([(0, 0), (0.045, 0), (0.045, 0.012), (0.030, 0.022), (0, 0.024)], s * 0.27, f + 0.002, z + d, 14) for s in (1, -1) for d in (0.16, -0.16)])
         m.add("DETAIL", "carbon", tube([(0, f, z), (0, f + 0.10, z), (0, f + 0.80, z)], [0.135, 0.075, 0.060], 14, smooth=1), box((0.30, 0.11, 0.13), (0, f + 0.84, z), bevel=0.03))
         for s in (1, -1):
             m.add("DETAIL", "metal", rod((s * 0.12, f + 0.84, z), (s * 0.22, f + 0.84, z), 0.018, 8), box((0.018, 0.30, 0.035), (s * 0.23, f + 0.84 + s * 0.11, z), bevel=0.006))
@@ -178,36 +179,30 @@ def cockpit(m: Model) -> None:
     # Tambuccio e centro manovre a dritta.
     m.add("DETAIL", "matte", tinted((0.006, 0.007, 0.008), box((0.66, 0.50, 0.015), (0, deck_at(0, COCKPIT_Z) - 0.14, COCKPIT_Z - 0.066))), tinted(BLACK, *[box((0.04, 0.56, 0.04), (s * 0.35, deck_at(0, COCKPIT_Z) - 0.13, COCKPIT_Z - 0.075), bevel=0.008) for s in (1, -1)]))
     m.add("DETAIL", "glass", grid(np.array([[(x, roof_y(x, zz) + 0.015, zz) for x in np.linspace(-0.32, 0.32, 7)] for zz in np.linspace(-0.76, 0.10, 8)])))
-    body, turns = winch(-0.80, roof_y(0.80, -0.62), -0.62, 0.085)
-    m.add("DETAIL", "metal", body); m.add("DETAIL", "matte", tinted(RED, turns))
-    for i, c in enumerate((RED, BLUE, GREEN, CREAM, YELLOW, WHITE)):
-        x = -(0.42 + i * 0.075)
-        m.add("DETAIL", "matte", tinted(BLACK, box((0.048, 0.06, 0.20), (x, roof_y(x, -0.20) + 0.025, -0.20), bevel=0.010)), tinted(c, box((0.030, 0.016, 0.12), (x, roof_y(x, -0.20) + 0.062, -0.22), (0.10, 0, 0), bevel=0.005)),
-              tinted(c, tube([(x, roof_y(x, -0.10) + 0.02, -0.10), (x * 0.8, roof_y(x * 0.8, 0.5) + 0.018, 0.5), (x * 0.25, roof_y(x * 0.25, 0.92) + 0.05, 0.94)], 0.0058, 6, smooth=1)))
+    winch(m, -0.80, roof_y(0.80, -0.62) + 0.004, -0.62, 0.080, RED, (-0.98, roof_y(0.98, -0.76) + 0.03, -0.80)); winch(m, 0.80, roof_y(0.80, -0.62) + 0.004, -0.62, 0.080, CREAM, (0.98, roof_y(0.98, -0.76) + 0.03, -0.80))
+    for s, colors in ((-1, (RED, BLUE, GREEN, CREAM, YELLOW, WHITE)), (1, (GREEN, CREAM, BLUE))):
+        for i, c in enumerate(colors):
+            x = s * (0.42 + i * 0.062)
+            clutch(m, x, roof_y(x, -0.20) - 0.002, -0.20, c)
+            m.add("DETAIL", "rope", tinted(c, tube([(x, roof_y(x, -0.12) + 0.026, -0.12), (x * 0.8, roof_y(x * 0.8, 0.5) + 0.018, 0.5), (x * 0.25, roof_y(x * 0.25, 0.92) + 0.05, 0.94)], 0.0056, 6, smooth=1)))
+            if i in (1, 2, 4):  # code lasche dalla tuga al fondo del pozzetto
+                m.add("DETAIL", "rope", tinted(c, tube([(x, roof_y(x, -0.28) + 0.026, -0.27), (x * 1.02, roof_y(x, -0.60) + 0.012, -0.60), (x * 1.04, roof_y(x, -0.80) + 0.010, -0.825), (x * 1.06, FLOOR + 0.30, -0.850), (x * 1.10, FLOOR + 0.012, -0.95), (x * 1.3, FLOOR + 0.010, -1.10)], 0.0056, 6, smooth=1)))
 
 
 def deck_gear(m: Model) -> None:
     """Coperta: antisdrucciolo, draglie, pulpito, boccaporti."""
     for s in (1, -1):
-        outer = lambda z: half_beam(z) - 0.16
-        for z0, z1, inner in ((-7.6, -5.2, lambda z: 1.46), (-5.1, -2.6, lambda z: 1.46), (-2.5, -0.80, lambda z: 1.46), (-0.70, 1.0, lambda z: 1.08), (1.1, 2.9, lambda z: curve(ROOF_HALF, z) + 0.14), (3.15, 4.6, lambda z: 0.62), (4.7, 6.2, lambda z: 0.05)):
+        outer = lambda z: half_beam(z) - 0.10
+        for z0, z1, inner in ((-7.6, -5.2, lambda z: 1.46), (-5.1, -2.6, lambda z: 1.46), (-2.5, -0.80, lambda z: 1.46), (-0.70, 1.0, lambda z: 1.08), (1.1, 2.9, lambda z: curve(ROOF_HALF, z) + 0.14), (3.15, 4.6, lambda z: 0.66), (5.98, 6.75, lambda z: 0.05)):
             left, right = (inner, outer) if s > 0 else (lambda z, o=outer: -o(z), lambda z, i=inner: -i(z))
             m.add("DETAIL", "nonskid", panel((z0, z1, left, right), deck_at, n=20))
-        posts = [-6.3, -4.6, -2.9, -1.2, 0.5, 2.3, 4.1, 5.7]
-        ax, ay = edge(-7.5)
-        tops = [(s * ax, ay, -7.5)]
-        for z in posts:
-            x, y = edge(z)
-            stanchion(m, x, y, z, s)
-            tops.append((s * (x + 0.006), y, z))
-        bx, by = edge(6.9)
-        tops.append((s * bx, by, 6.9))
-        for dy in (0.31, 0.61):
-            m.add("DETAIL", "wire", tube([(x, y + dy, z) for x, y, z in tops], 0.0045, 5))
+        ax, ay = edge(-7.5, 0.04); bx, by = edge(6.9, 0.04)
         m.add("DETAIL", "metal", tube([(s * bx, by, 6.9), (s * bx, by + 0.55, 6.9), (s * (bx - 0.04), by + 0.64, 7.0), (s * 0.20, 2.06, BOW - 0.22), (s * 0.08, 2.07, BOW - 0.10), (0, 2.07, BOW - 0.08)], 0.0145, 9, smooth=2), tube([(s * 0.20, deck_at(0.2, 7.5), 7.5), (s * 0.17, 2.05, 7.62)], 0.012, 8),
               tube([(s * ax, ay, -7.5), (s * ax, ay + 0.55, -7.5), (s * (ax - 0.02), ay + 0.63, -7.6), (s * (ax - 0.06), ay + 0.63, -7.82), (s * (ax - 0.07), ay, -7.84)], 0.0140, 9, smooth=2))
-        rail = [(s * edge(z, 0.022)[0], edge(z, 0.022)[1] + 0.014, z) for z in np.linspace(-7.85, 7.6, 54)]
-        m.add("DETAIL", "carbon", tube(rail, 0.014, 6))
+        rail = [(s * edge(z, 0.012)[0], edge(z, 0.012)[1] + 0.012, z) for z in np.linspace(-0.6, 7.55, 34)]
+        m.add("DETAIL", "carbon", tube(rail, 0.0115, 6))
+    guardrail(m, SHAPE, [-6.3, -4.6, -2.9, -1.2, 0.5, 2.3, 4.1, 5.7], (-7.5, 6.9), height=0.62, inset=0.05)
+    m.add("DETAIL", "matte", bag([(x, deck_at(abs(x), z) + 0.10, z) for x, z in ((-0.52, 6.35), (-0.95, 5.45), (-1.36, 4.10), (-1.62, 2.75))], 0.125, STEEL, 5, 11))
     # Boccaporto del gennaker a prua e uno più piccolo.
     for z, w, l in ((5.35, 0.92, 1.05), (3.70, 0.62, 0.62)):
         hatch(m, z, w, l, deck_at)
@@ -216,10 +211,10 @@ def deck_gear(m: Model) -> None:
     for s in (1, -1):
         nav_light(m, s, 0.14, 2.115, BOW - 0.22)
         for z in (6.55, -7.05):
-            cleat(m, s * edge(z, 0.15)[0], edge(z, 0.15)[1], z)
-        x, y = edge(-7.5)
-        for dy in (0.31, 0.61):
-            m.add("DETAIL", "matte", lashing((s * x, y + dy, -7.5), (s * edge(-7.2)[0], edge(-7.2)[1] + dy, -7.2)))
+            cleat(m, s * edge(z, 0.12)[0], edge(z, 0.12)[1], z)
+        x, y = edge(-7.5, 0.05)
+        for dy in (0.30, 0.61):
+            m.add("DETAIL", "rope", lashing((s * x, y + dy, -7.5), (s * edge(-7.2, 0.05)[0], edge(-7.2, 0.05)[1] + dy, -7.2)))
     deck_padeyes(m, [(s * x, z) for s in (1, -1) for x, z in ((1.88, -5.6), (1.95, -3.1), (1.90, -0.4), (1.62, 1.9), (1.20, 3.6), (0.34, 6.35))], deck_at)
     # Attacco dello strallo a filo di coperta, con il tubo del ferro che scende nel gavone.
     y = deck_at(0, STAY_Z)

@@ -34,7 +34,12 @@ export class SailPlan {
   static ZERO = [[32, 0], [42, 0.55], [52, 0.95], [65, 1.05], [95, 1], [120, 0.7], [150, 0.42], [180, 0.3]];
   static KITE = [[55, 0], [68, 0.35], [80, 0.7], [95, 0.85], [120, 0.9], [150, 0.85], [180, 0.7]];
 
-  constructor(data) { Object.assign(this, data); this.reefs = data.main.length - 1; }
+  /**
+   * `early`: quanto prima di un Class40 la barca ha già tutta la potenza che le serve.
+   * `enough`: tela di prua oltre la quale non corre di più. Conta per chi va più forte del vento: ferma, con l'apparente al traverso,
+   * le basta la vela piatta per partire. `shiftTo`: angolo al vento fino a cui conviene il peso sopravento.
+   */
+  constructor(data) { Object.assign(this, { early: 1, enough: Infinity, shiftTo: 125 }, data); this.reefs = data.main.length - 1; }
 
   /** Angolo di scotta ideale per l'angolo di vento apparente. */
   ideal(awa, headsail) {
@@ -48,8 +53,8 @@ export class SailPlan {
     const ideal = this.ideal(awa, headsail);
     const mainEff = trimEfficiency(mainSheet, ideal.main), headEff = trimEfficiency(headSheet, ideal.head);
     const drive = this.main[reef] * mainEff + this.#drive(headsail, awa) * headEff * headAvailable;
-    const best = this.main[0] + Math.max(this.#drive('solent', awa), this.#drive('code0', awa), this.#drive('gennaker', awa));
-    return { factor: clamp(drive / (best * neededArea(tws, awa)), 0, 1), mainEff, headEff, ideal };
+    const best = this.main[0] + Math.min(this.enough, Math.max(this.#drive('solent', awa), this.#drive('code0', awa), this.#drive('gennaker', awa)));
+    return { factor: clamp(drive / (best * neededArea(tws * this.early, awa)), 0, 1), mainEff, headEff, ideal };
   }
 
   /** Momento sbandante in N·m a barca dritta. `aws` in nodi. */
@@ -76,7 +81,7 @@ export class SailPlan {
     const limits = a < 80 ? reefAt.up : a < 118 ? reefAt.reach : reefAt.run;
     let reef = 0;
     limits.forEach((l, i) => { if (tws > l + (current && current.reef > i ? -2.5 : 0.5)) reef = i + 1; });
-    return { reef, headsail: this.#bestHeadsail(tws, twa, current?.headsail), ballast: a < 125 && tws > 8.5 ? Math.sign(twa) || 1 : 0 };
+    return { reef, headsail: this.#bestHeadsail(tws, twa, current?.headsail), ballast: a < this.shiftTo && tws > 8.5 ? Math.sign(twa) || 1 : 0 };
   }
 }
 
@@ -99,7 +104,9 @@ export class Crew {
     this.hold -= dt; this.settle -= dt;
     const { sails } = boat.spec, { heads } = sails, plan = sails.recommend(tws, twa, { reef: boat.reefTarget, headsail: boat.headsailTarget });
     if (heads[plan.headsail].flying && (!allowFlying || boat.lost[plan.headsail])) plan.headsail = 'solent';
-    boat.setBallast(ballast ?? plan.ballast);
+    // In virata il peso parte prima della prua: aspettare le nuove mure vuol dire trovarsi sbandati con tutto sottovento.
+    const tacking = Math.abs(boat.twa) < 36 && boat.yawRate * Math.sign(boat.twa) > 3.5;
+    boat.setBallast(ballast ?? (tacking && plan.ballast ? -(Math.sign(boat.twa) || 1) : plan.ballast));
     // Strambata: dal momento in cui si va in poppa piena fino a qualche secondo dopo nessuno tocca drizze e terzaroli.
     const side = Math.sign(boat.twa) || 1, off = Math.abs(boat.twa);
     if (off > 162 || (off > 90 && side !== this.side)) this.settle = 5;

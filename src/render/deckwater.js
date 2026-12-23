@@ -17,6 +17,7 @@ export class DeckWater {
     const { xs, zs } = this, { floorAt } = deck;
     this.film = new Float32Array(NX * NZ); this.wet = new Float32Array(NX * NZ); this.flow = new Float32Array(NX * NZ);
     this.floor = Float32Array.from({ length: NX * NZ }, (_, k) => floorAt(xs[k % NX], zs[Math.floor(k / NX)]) ?? -9);
+    if (deck.closed) this.drains = Uint8Array.from({ length: NX * NZ }, (_, k) => (this.floor[k] > -1 && this.floor[k] < deck.contour.sheer(zs[Math.floor(k / NX)]) - 0.4 ? 1 : 0));
     this.level = new Float32Array(NX * NZ); this.next = new Float32Array(NX * NZ);
     this.line = [new Float32Array(NZ).fill(0.12), new Float32Array(NZ).fill(0.12)]; // quota bagnata sui fianchi: sinistra e dritta
     const texture = (w, h) => { const t = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h); t.minFilter = t.magFilter = THREE.LinearFilter; return t; };
@@ -79,6 +80,7 @@ export class DeckWater {
         if (i + 1 < NX) move(k, k + 1, step); else if (floor[k] > -1 && level[k] < level[k - 1]) this.next[k] *= Math.exp(-dt * 4);
         if (j + 1 < NZ) move(k, k + NX, step); else this.next[k] *= Math.exp(-dt * 4);
         if (j === 0) this.next[k] *= Math.exp(-dt * 6);                  // specchio di poppa aperto
+        else if (this.drains?.[k]) this.next[k] *= Math.exp(-dt * 0.7);  // pozzetto chiuso: ombrinali
       }
       film.set(this.next);
       const dry = Math.exp(-dt / 40);

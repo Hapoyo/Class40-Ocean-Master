@@ -54,8 +54,9 @@ class Game {
       setTimeout(() => { $('boot').hidden = true; }, 600);
       requestAnimationFrame((t) => this.#frame(t));
       this.lobby.resume();
-      // L'altra barca si prepara intanto, così la scelta nel menu è immediata.
-      setTimeout(() => { for (const id of Object.keys(BOATS)) this.stage.load(id).catch(() => {}); }, 2500);
+      // Le altre barche si preparano finché si sta nel menu, una alla volta: così la scelta è immediata.
+      const prepare = async ([id, ...rest]) => { if (this.state === 'menu') await this.stage.load(id).catch(() => {}); if (rest.length) setTimeout(prepare, 700, rest); };
+      setTimeout(prepare, 2500, Object.keys(BOATS));
     } catch (error) {
       console.error(error);
       put($('bootText'), `Avvio non riuscito. ${error.message}`);
