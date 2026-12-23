@@ -1,5 +1,12 @@
 # Modifiche
 
+## 6.8.1
+
+- Gennaker ridisegnato su tutte le barche. Il contorno nasce da una curva sola, senza gobbe in balumina. Il piede è tondo e in poppa l'inferitura rotola sopravento.
+- Quello dell'IMOCA è una vela da lasco, più stretta a mezza altezza.
+- Disegno a raggi simmetrico, con una fascia piena per il nome. Prima restavano riquadri bianchi scollegati.
+- In testa gennaker e code 0 non attraversano più la randa.
+
 ## 6.8.0
 
 ### Due barche nuove

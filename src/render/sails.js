@@ -4,7 +4,7 @@
  * Assi barca: prua +Z, sinistra +X.
  */
 import * as THREE from 'three';
-import { clamp, lerp, rad, rng, smoothInterp } from '../core/math.js';
+import { clamp, lerp, rad, rng, smoothInterp, smoothstep } from '../core/math.js';
 import { canvas } from './materials.js';
 import { Rope } from './ropes.js';
 
@@ -65,16 +65,19 @@ function sailTexture({ color, text, title, ink, accent, block, reefs, battens, r
         line([[x0, y(v0)], p(a0)], relief ? 2.6 : 1.3, relief ? 'rgba(255,255,255,.35)' : 'rgba(30,20,15,.30)');
       }
     };
-    g.save(); g.beginPath(); g.rect(0, y(0.46), W, H); g.clip(); fan(0, 0, 0.02, Math.PI / 2, 11, 560); g.restore();
-    g.save(); g.beginPath(); g.moveTo(W, y(0.0)); g.lineTo(W, y(0.46)); g.lineTo(W * 0.5, y(0.46)); g.lineTo(W * 0.5, y(0.22)); g.lineTo(0, y(0)); g.clip(); fan(W, 0, Math.PI / 2, Math.PI - 0.02, 11, 620); g.restore();
-    g.save(); g.beginPath(); g.rect(0, 0, W, y(0.46)); g.clip();
-    for (let i = 0; i < 12; i++) {
-      const x0 = (W * i) / 12, x1 = (W * (i + 1)) / 12;
-      if (!relief) { g.fillStyle = accent && i % 4 === 2 ? accent : tone(0.95 + 0.09 * random()); g.fillRect(x0, 0, x1 - x0, y(0.46)); }
-      line([[x0, 0], [x0, y(0.46)]], relief ? 2.6 : 1.3, relief ? 'rgba(255,255,255,.35)' : 'rgba(30,20,15,.30)');
+    const seam = relief ? 'rgba(255,255,255,.35)' : 'rgba(30,20,15,.30)', [low, high] = [0.19, 0.40];
+    // In basso i raggi di mura e bugna, che si incontrano sulla mezzeria.
+    for (const [x0, from, to] of [[0, 0.02, Math.PI / 2], [W, Math.PI / 2, Math.PI - 0.02]]) { g.save(); g.beginPath(); g.rect(x0 / 2, y(low), W / 2, H); g.clip(); fan(x0, 0, from, to, 11, 560); g.restore(); }
+    line([[W / 2, y(0)], [W / 2, y(low)]], relief ? 2.6 : 1.3, seam);
+    // In mezzo tre ferzi interi, liberi per il nome.
+    for (let i = 0; i < 3; i++) { const v = lerp(low, high, i / 3); if (!relief) { g.fillStyle = tone(0.97 + 0.05 * random()); g.fillRect(0, y(lerp(low, high, (i + 1) / 3)), W, (H * (high - low)) / 3 + 1); } line(sag(v, 0), relief ? 3 : 1.5, seam); }
+    // In alto gli spicchi che scendono dalla penna, uguali ai due lati.
+    for (let i = 0; i < 13; i++) {
+      const x0 = (W * i) / 13, x1 = (W * (i + 1)) / 13;
+      if (!relief) { g.fillStyle = accent && i % 4 === 2 ? accent : tone(0.95 + 0.09 * random()); g.fillRect(x0, 0, x1 - x0, y(high)); }
+      line([[x0, 0], [x0, y(high)]], relief ? 2.6 : 1.3, seam);
     }
-    g.restore();
-    line(sag(0.46, 0), relief ? 3 : 1.6, relief ? 'rgba(255,255,255,.4)' : 'rgba(30,20,15,.35)');
+    line(sag(high, 0), relief ? 3 : 1.6, seam);
   } else {
     if (!relief) {
       for (let i = 0; i < 11; i++) { g.fillStyle = `rgba(${i % 2 ? '120,128,132' : '255,255,250'},${0.05 + random() * 0.05})`; g.fillRect(0, y((i + 1) / 11), W, H / 11); }
@@ -135,7 +138,6 @@ function sailTexture({ color, text, title, ink, accent, block, reefs, battens, r
   }
   if (title && !relief) {
     // Nome della barca al posto dello sponsor: largo quanto la vela, sempre leggibile sul suo fondo.
-    if (radial) { g.fillStyle = color; g.fillRect(0, y(0.352), W, y(0.228) - y(0.352)); }
     g.save(); g.translate(W * (radial ? 0.5 : 0.55), y(0.29)); // sulla randa un po' indietro: all'inferitura la tela gira e nasconde la prima lettera
     g.fillStyle = radial || block !== 'piena' ? ink : light(accent) > 0.42 ? '#141b21' : '#f6f7f4'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 84px "Barlow Condensed", Arial, sans-serif';
     if ('letterSpacing' in g) g.letterSpacing = '5px';
@@ -183,7 +185,7 @@ class Cloth {
         const off = belly + wave;
         const run = u * sec.chord;
         p[i * 3] = sec.x + sa * run + lee * ca * off;
-        p[i * 3 + 1] = sec.y + (sec.rise ?? 0) * u;
+        p[i * 3 + 1] = sec.y + (sec.rise ?? 0) * u - (sec.droop ?? 0) * Math.sin(Math.PI * u);
         const z = sec.z - ca * run + lee * sa * off;
         p[i * 3 + 2] = limit ? limit(p[i * 3] * Math.sign(lee), z, p[i * 3 + 1]) : z;
         uv[i * 2 + 1] = lerp(v0, 1, s);
@@ -299,7 +301,10 @@ export class SailSet {
     this.kite.group.visible = this.kiteLine.mesh.visible = kite && hoist > 0.03;
     this.head.group.visible = this.headLine.mesh.visible = !kite && hoist > 0.03;
     for (const f of this.furled) f.visible = boat.headsail !== f.userData.sail || hoist < 0.6;
-    const ha = rad(limitHead), ht = rad(def.twist);
+    // In poppa l'inferitura del gennaker rotola sopravento; al traverso si tende in avanti.
+    const ha = rad(limitHead), ht = rad(def.twist), roll = spinnaker ? smoothstep(0.35, 1.15, ha) : 0, round0 = spinnaker ? def.chord[0][1] * 0.07 : 0;
+    // Lassù la vela portante resta sottovento alla penna della randa, altrimenti si attraverserebbero.
+    const flare = kite ? Math.max(0, Math.abs(angle) + twist + 0.14 - ha - ht) : 0;
     // Strambata della vela portante: si sgonfia, la bugna gira davanti allo strallo e la vela si riapre dall'altra parte.
     this.kiteLee ??= target;
     if (!kite || hoist < 0.5) this.kiteLee = target;
@@ -309,10 +314,10 @@ export class SailSet {
     const fill = round ? open * open * (3 - 2 * open) : 1;
     if (hoist > 0.03) {
       cloth.write((s) => {
-        const v = s * hoist, b = def.bow * Math.sin(Math.PI * Math.min(1, v * 1.05));
+        const v = s * hoist, b = def.bow * Math.sin(Math.PI * v);
         return {
-          x: lerp(def.tack[0], def.head[0], v) - side * fill * b * 0.55, y: lerp(def.tack[1], def.head[1], v), z: lerp(def.tack[2], def.head[2], v) + b * (0.35 + 0.4 * fill),
-          chord: smoothInterp(def.chord, s) * (0.35 + 0.65 * hoist) * (0.5 + 0.5 * fill), angle: lerp(Math.PI, ha + (ht + this.gust * 0.08) * s, fill) * side, depth: def.depth * (spinnaker ? 1 - s * 0.25 : 1) * (1 + this.gust * (spinnaker ? 0.16 : 0.10)), rise: spinnaker ? 0.5 * (1 - s) : 0.12 * (1 - s),
+          x: lerp(def.tack[0], def.head[0], v) - side * fill * b * (0.5 + 0.6 * roll), y: lerp(def.tack[1], def.head[1], v), z: lerp(def.tack[2], def.head[2], v) + b * (0.35 + (0.4 - 0.3 * roll) * fill), droop: round0 * (1 - s) ** 5,
+          chord: smoothInterp(def.chord, s) * (0.35 + 0.65 * hoist) * (0.5 + 0.5 * fill), angle: lerp(Math.PI, ha + (ht + this.gust * 0.08) * s + flare * s * s, fill) * side, depth: def.depth * (spinnaker ? 1 - s * 0.25 : 1) * (1 + this.gust * (spinnaker ? 0.16 : 0.10)), rise: spinnaker ? 0.5 * (1 - s) : 0.12 * (1 - s),
         };
       }, { lee: side * fill, luffing: Math.max(this.luffHead, (1 - fill) * 0.7), time, flutter: this.gust * (spinnaker ? 1.8 : 1) });
     }

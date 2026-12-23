@@ -76,6 +76,14 @@ test('superfici entro le regole e vele disegnate della stessa misura', () => {
   }
 });
 
+test('il gennaker ha un contorno regolare: una curva sola dal piede alla penna, senza gobbe', () => {
+  for (const { spec, heads: { gennaker: { chord } } } of Object.values(LOOKS)) {
+    const w = chord.map(([, c]) => c), half = w[(w.length - 1) / 2];
+    for (let i = 1; i < w.length - 1; i++) assert.ok(w[i - 1] - 2 * w[i] + w[i + 1] < 0, `${spec.name}: gobba a ${Math.round(chord[i][0] * 100)}% dell'altezza`);
+    assert.ok(half > w[0] * 0.75 && half < w[0] * 1.05, `${spec.name}: larghezza a metà ${(half / w[0]).toFixed(2)}`); // sotto il 75% per la stazza è un fiocco
+  }
+});
+
 test('i modelli 3D hanno i nodi richiesti e la sagoma usata negli urti', async () => {
   assert.deepEqual(Object.keys(LOOKS), Object.keys(BOATS));
   for (const look of Object.values(LOOKS)) {
