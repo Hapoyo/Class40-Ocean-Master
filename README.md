@@ -6,7 +6,7 @@ Simulatore di regata 3D su Class40 e TP52, per computer e telefono. Da solo cont
 
 Apri `Gioca.html` con un doppio clic. È un file unico: non serve installare nulla. La rete serve solo per le regate fra amici e le previsioni reali.
 
-Il file non sta nel codice: si crea con `npm run build:single` (esce in `dist-single/index.html`) oppure si scarica da **Actions**, dentro l'archivio `sito` dell'ultimo controllo riuscito.
+Il file non sta nel codice: si scarica da <https://hapoyo.github.io/Class40-Ocean-Master/Gioca.html> oppure si crea con `npm run build:single` (esce in `dist-single/index.html`).
 
 ## Barche
 
