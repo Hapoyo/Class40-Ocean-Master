@@ -28,8 +28,9 @@
 | Modello TP52 | 805 kB | 254 kB |
 
 - Formato dei modelli riscritto: i triangoli si leggono da vicino a vicino e i vertici si prevedono dai precedenti. Posizioni al millimetro, stesso aspetto. Il lettore di GLB non serve più nel gioco.
-- Il motore 3D sta in un file separato, che fra una versione e l'altra non cambia: chi torna scarica solo il codice nuovo, e la storia della repo cresce di circa 130 kB a versione invece di 330.
+- Il motore 3D sta in un file separato, che fra una versione e l'altra non cambia: chi torna scarica solo il codice nuovo.
 - Caratteri solo in formato woff2. Tolto il codice che nessuno usava.
+- La pagina la compila GitHub a ogni modifica: nel codice non c'è più la copia già pronta in `gioca/`. Il vecchio indirizzo porta a quello principale.
 - Controlli automatici con una compilazione in meno, e gli archivi si conservano 7 giorni invece di 90.
 
 ## 6.6.0

@@ -29,9 +29,7 @@ Nel menu tocca **Con gli amici**. Vedi chi è online, entri in una delle quattro
 
 Il gioco si apre da <https://hapoyo.github.io/Class40-Ocean-Master/>.
 
-A ogni modifica su `main` il gioco viene controllato, compilato e messo online in circa tre minuti.
-
-Nel frattempo GitHub mostra i file del ramo così come sono: per questo la cartella `gioca/` contiene una versione già compilata e la pagina principale vi rimanda. Rigenerala con `npm run build:pagina` prima di caricare una versione nuova. Se in **Settings > Pages** scegli **GitHub Actions** come sorgente, la cartella `gioca/` e questo passaggio non servono più.
+A ogni modifica su `main` GitHub esegue i test, compila il gioco e lo mette online in circa tre minuti. Se un test fallisce resta online la versione di prima. Nel codice non c'è nessuna copia compilata: in **Settings > Pages** la sorgente deve restare **GitHub Actions**.
 
 ## Lavorare sul codice
 
@@ -47,7 +45,6 @@ npm run dev
 | `npm run dev` | Avvia il gioco su http://localhost:5173, visibile solo dal tuo computer |
 | `npm test` | Esegue i test: vela, vento, mare, urti, regate complete, regate online, carta, meteo, modello 3D |
 | `npm run build` | Crea la versione per un sito in `dist/` (percorsi relativi, va bene anche GitHub Pages) |
-| `npm run build:pagina` | Aggiorna la pagina web in `gioca/` |
 | `npm run build:single` | Crea il file unico in `dist-single/index.html` |
 | `npm run check` | Test e tutte e due le build |
 

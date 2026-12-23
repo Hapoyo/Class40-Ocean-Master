@@ -33,9 +33,9 @@ test('il modello 3D contiene i nodi animati e le luci dal lato giusto', async ()
   assert.ok(Math.abs(hull.max[2] - hull.min[2] - 12.19) < 0.01 && hull.max[0] - hull.min[0] <= 4.5);
 });
 
-test('la pagina pubblicata è compilata e non rimanda a sé stessa', async () => {
-  const source = await read('index.html'), built = await read('gioca/index.html');
-  assert.match(source, /location\.replace/);
-  assert.ok(!built.includes('location.replace(') && !built.includes('/src/main.js'));
-  for (const [, path] of built.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)) await readFile(new URL(`../gioca/${path}`, import.meta.url));
+test('il vecchio indirizzo gioca/ porta alla pagina e conserva il codice della sala', async () => {
+  const [, script] = /<script>(.*)<\/script>/.exec(await read('public/gioca/index.html'));
+  const from = new URL('https://hapoyo.github.io/Class40-Ocean-Master/gioca/#sala=ABCDE'); let to = null;
+  new Function('location', script)({ hash: from.hash, replace: (path) => { to = new URL(path, from).href; } });
+  assert.equal(to, 'https://hapoyo.github.io/Class40-Ocean-Master/#sala=ABCDE');
 });

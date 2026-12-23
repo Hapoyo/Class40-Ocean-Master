@@ -45,9 +45,6 @@ const singleFile = {
   },
 };
 
-/** Toglie dalla pagina compilata il rimando che serve solo al sorgente. */
-const stripSource = { name: 'strip-source', apply: 'build', transformIndexHtml: { order: 'pre', handler: (html) => html.replace(/<!--sorgente-->[\s\S]*<!--\/sorgente-->\n/, '') } };
-
 /** Commenti e rientri degli shader restano nel sorgente. */
 const tidyShaders = { name: 'tidy-shaders', apply: 'build', transform: (code, id) => (/src\/render\/\w+\.js$/.test(id) ? { code: code.replace(/\/\* glsl \*\/ `[^`]*`/g, (s) => s.replace(/\/\/[^\n]*/g, '').replace(/[ \t]*\n\s*/g, '\n')), map: null } : null) };
 
@@ -55,15 +52,16 @@ export default defineConfig(({ mode }) => {
   const single = mode === 'single';
   return {
     base: './',
+    publicDir: single ? false : 'public', // nella pagina web, il rimando dal vecchio indirizzo
     build: {
       target: 'es2022',
-      outDir: { single: 'dist-single', pagina: 'gioca' }[mode] ?? 'dist',
+      outDir: single ? 'dist-single' : 'dist',
       assetsInlineLimit: single ? 50_000_000 : 4096,
       chunkSizeWarningLimit: 900,
       modulePreload: { polyfill: false },
       // Il motore 3D sta in un file suo: fra una versione e l'altra non cambia e non si riscarica.
       rollupOptions: { output: single ? { inlineDynamicImports: true } : { manualChunks: (id) => (id.includes('node_modules/three/') ? 'three' : undefined) } },
     },
-    plugins: [packedModels(single), tidyShaders, stripSource, single ? singleFile : early],
+    plugins: [packedModels(single), tidyShaders, single ? singleFile : early],
   };
 });

@@ -9,7 +9,6 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "build:pagina": "vite build --mode pagina",
     "build:single": "vite build --mode single",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test tests/*.test.js",
