@@ -1,5 +1,9 @@
 # Modifiche
 
+## 6.8.2
+
+- Gennaker del Mini 6.50 senza più spalle gonfie fra traverso e lasco. La penna si apre solo in cima, quanto basta per non toccare la randa. La stessa correzione vale per le altre barche.
+
 ## 6.8.1
 
 - Gennaker ridisegnato su tutte le barche. Il contorno nasce da una curva sola, senza gobbe in balumina. Il piede è tondo e in poppa l'inferitura rotola sopravento.

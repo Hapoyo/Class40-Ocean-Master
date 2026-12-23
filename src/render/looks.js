@@ -29,7 +29,7 @@ function deck({ contour }, { half = 2.3, long, camber, crown, round, roofFrom, r
  * Corde di un gennaker dal piede `foot` alla penna `tip`, in metri: una curva sola, senza gobbe in balumina.
  * `wide` e `round`: larghezza a mezza altezza e spalle. Una vela da poppa è larga in mezzo quanto al piede, una da lasco un quinto in meno.
  */
-const asymmetric = (foot, tip = 0.3, wide = 0.4, round = 2.4) => Array.from({ length: 17 }, (_, i) => { const v = i / 16; return [v, foot * (1 + wide * v) * (1 - v ** round) + tip * v]; });
+const asymmetric = (foot, tip = 0.3, wide = 0.2, round = 2.2) => Array.from({ length: 17 }, (_, i) => { const v = i / 16; return [v, foot * (1 + wide * v) * (1 - v ** round) + tip * v]; });
 
 /** Nodi che ogni modello deve avere; gli altri dipendono dalla barca. */
 const ALWAYS = ['BASE', 'DETAIL', 'TRIM', 'BOOM', 'BOOM_TRIM', 'BASE_HULL', 'HELM', 'DISPLAY', 'FAR', 'FAR_HULL', 'HELM_FAR'];
@@ -51,7 +51,7 @@ export const LOOKS = {
       solent: { tack: [0, 1.2, 2.96], head: [0, 9.55, 0.52], chord: [[0, 3.55], [0.3, 2.65], [0.7, 1.28], [1, 0.18]], twist: 12, depth: 0.12, bow: 0 },
       trinchetta: { tack: [0, 1.16, 2.3], head: [0, 6.95, 0.6], chord: [[0, 2.7], [0.5, 1.38], [1, 0.12]], twist: 10, depth: 0.1, bow: 0 },
       code0: { tack: [0, 1.33, 5.5], head: [0, 10.3, 0.52], chord: [[0, 5.6], [0.3, 4.6], [0.65, 2.7], [0.9, 1.0], [1, 0.2]], twist: 14, depth: 0.14, bow: 0.12 },
-      gennaker: { tack: [0, 1.33, 5.5], head: [0, 11.45, 0.52], chord: asymmetric(8.2, 0.2), twist: 18, depth: 0.23, bow: 1.0 },
+      gennaker: { tack: [0, 1.33, 5.5], head: [0, 11.45, 0.52], chord: asymmetric(8.2, 0.2), twist: 16, depth: 0.26, bow: 1.1 },
     },
     cloth: { main: '#d9dad5', head: '#d6d8d4', ink: 'rgba(16,24,32,.94)', through: 0.36, block: 'testa' },
     spreaders: { from: 0.34, sweep: 0.36, tip: 0.78 },
@@ -78,7 +78,7 @@ export const LOOKS = {
       solent: { tack: [0, 1.66, 5.5], head: [0, 17.1, 0.78], chord: [[0, 5.0], [0.3, 3.75], [0.7, 1.75], [1, 0.3]], twist: 12, depth: 0.12, bow: 0 },
       trinchetta: { tack: [0, 1.62, 4.75], head: [0, 13.6, 0.8], chord: [[0, 3.75], [0.5, 2.05], [1, 0.2]], twist: 10, depth: 0.1, bow: 0 },
       code0: { tack: [0, 1.75, 7.9], head: [0, 18.0, 0.9], chord: [[0, 7.9], [0.3, 6.5], [0.65, 3.7], [0.9, 1.3], [1, 0.25]], twist: 13, depth: 0.135, bow: 0.12 },
-      gennaker: { tack: [0, 1.75, 7.9], head: [0, 18.2, 0.9], chord: asymmetric(11.6), twist: 18, depth: 0.22, bow: 1.6 },
+      gennaker: { tack: [0, 1.75, 7.9], head: [0, 18.2, 0.9], chord: asymmetric(11.9), twist: 16, depth: 0.25, bow: 1.7 },
     },
     furls: ['solent'], // resta avvolto sullo strallo
     cloth: { main: '#dedfd9', head: '#dadcd7', ink: 'rgba(16,24,32,.94)', through: 0.34, block: 'testa' },
@@ -103,7 +103,7 @@ export const LOOKS = {
       solent: { tack: [0, 1.62, 7.06], head: [0, 20.5, 1.34], chord: [[0, 6.5], [0.25, 4.9], [0.5, 3.25], [0.75, 1.8], [1, 0.14]], twist: 10, depth: 0.105, bow: 0 },
       trinchetta: { tack: [0, 1.62, 7.06], head: [0, 17.6, 2.22], chord: [[0, 4.9], [0.25, 3.7], [0.5, 2.5], [0.75, 1.35], [1, 0.14]], twist: 9, depth: 0.085, bow: 0 },
       code0: { tack: [0, 1.78, 9.96], head: [0, 21.6, 1.35], chord: [[0, 9.8], [0.3, 7.8], [0.65, 4.2], [0.9, 1.5], [1, 0.25]], twist: 13, depth: 0.125, bow: 0.15 },
-      gennaker: { tack: [0, 1.78, 9.96], head: [0, 23.3, 1.35], chord: asymmetric(12.6), twist: 18, depth: 0.21, bow: 1.9 },
+      gennaker: { tack: [0, 1.78, 9.96], head: [0, 23.3, 1.35], chord: asymmetric(13.1), twist: 16, depth: 0.24, bow: 2.0 },
     },
     cloth: { main: '#80868a', head: '#868c90', ink: 'rgba(240,242,240,.92)', through: 0.16, block: 'fascia' },
     spreaders: { from: 0.98, sweep: 0.40, tip: 1.56 },

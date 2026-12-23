@@ -317,7 +317,7 @@ export class SailSet {
         const v = s * hoist, b = def.bow * Math.sin(Math.PI * v);
         return {
           x: lerp(def.tack[0], def.head[0], v) - side * fill * b * (0.5 + 0.6 * roll), y: lerp(def.tack[1], def.head[1], v), z: lerp(def.tack[2], def.head[2], v) + b * (0.35 + (0.4 - 0.3 * roll) * fill), droop: round0 * (1 - s) ** 5,
-          chord: smoothInterp(def.chord, s) * (0.35 + 0.65 * hoist) * (0.5 + 0.5 * fill), angle: lerp(Math.PI, ha + (ht + this.gust * 0.08) * s + flare * s * s, fill) * side, depth: def.depth * (spinnaker ? 1 - s * 0.25 : 1) * (1 + this.gust * (spinnaker ? 0.16 : 0.10)), rise: spinnaker ? 0.5 * (1 - s) : 0.12 * (1 - s),
+          chord: smoothInterp(def.chord, s) * (1 + 0.16 * roll * Math.sin(Math.PI * s)) * (0.35 + 0.65 * hoist) * (0.5 + 0.5 * fill), angle: lerp(Math.PI, ha + (ht + this.gust * 0.08) * s + flare * s ** 6, fill) * side, depth: def.depth * (spinnaker ? 1 - s * 0.25 : 1) * (1 + this.gust * (spinnaker ? 0.16 : 0.10)), rise: spinnaker ? 0.5 * (1 - s) : 0.12 * (1 - s),
         };
       }, { lee: side * fill, luffing: Math.max(this.luffHead, (1 - fill) * 0.7), time, flutter: this.gust * (spinnaker ? 1.8 : 1) });
     }
