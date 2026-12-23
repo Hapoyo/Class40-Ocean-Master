@@ -25,14 +25,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - name: File unico da scaricare
-        run: cp dist-single/index.html dist/Gioca.html
-      - name: Stesso indirizzo gioca/ anche nella pagina pubblicata da qui
-        run: npm run build:pagina && cp -r gioca dist/gioca
+      - name: Accanto alla pagina il file unico e lo stesso indirizzo gioca/ del ramo
+        run: cp -r dist sito && cp -r dist sito/gioca && cp dist-single/index.html sito/Gioca.html
       - uses: actions/upload-artifact@v4
         with:
           name: sito
-          path: dist
+          path: sito
+          retention-days: 7
 
   # Parte solo se la pagina è attiva in Settings > Pages.
   pagina:

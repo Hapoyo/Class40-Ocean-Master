@@ -12,7 +12,7 @@ import { Contour } from '../sim/contour.js';
 import { SailPlan } from '../sim/sails.js';
 
 export const tp52 = {
-  id: 'tp52', name: 'TP52', note: '15,85 m, dodici persone, peso in falchetta, un timone', length: 15.85, crew: 12,
+  id: 'tp52', name: 'TP52', note: '15,85 m, dodici persone, peso in falchetta, un timone', length: 15.85, draft: 3.49, crew: 12,
   polar: new Polar({
     noGo: 25,
     orc: {

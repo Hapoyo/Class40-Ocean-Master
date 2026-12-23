@@ -13,17 +13,17 @@ export function trimEfficiency(sheet, ideal) {
   return err > 0 ? 0.03 + 0.97 * Math.exp(-((err / 16) ** 2)) : 0.3 + 0.7 * Math.exp(-((err / 28) ** 2));
 }
 /** Quota di forza laterale: lascando diminuisce, cazzando aumenta leggermente. */
-export function sideLoading(sheet, ideal) {
+function sideLoading(sheet, ideal) {
   const err = sheet - ideal;
   return err > 0 ? 0.06 + 0.94 * Math.exp(-((err / 15) ** 2)) : 1 + 0.18 * (1 - Math.exp(-((err / 20) ** 2)));
 }
 /** Forza laterale relativa secondo l'apparente: massima di bolina, quasi nulla in poppa. */
-export const sideCoef = (awa) =>
+const sideCoef = (awa) =>
   interp([[0, 0], [14, 0.6], [22, 1], [50, 1], [90, 0.72], [120, 0.4], [150, 0.18], [180, 0.06]], Math.abs(awa));
 /** Con il rinforzo l'equipaggio smagrisce e svergola le vele: il coefficiente di portanza scende. */
 const flattening = (aws) => clamp(1 - (aws - 16) / 34, 0.56, 1);
 /** Frazione della tela piena che serve davvero con il vento crescente. */
-export const neededArea = (tws, awa = 30) => (1 - 0.32 * smoothstep(22, 32, tws) * smoothstep(75, 125, Math.abs(awa))) * interp([[0, 1], [12, 1], [16, 0.95], [20, 0.85], [25, 0.72], [30, 0.6], [36, 0.47], [45, 0.33]], tws);
+const neededArea = (tws, awa = 30) => (1 - 0.32 * smoothstep(22, 32, tws) * smoothstep(75, 125, Math.abs(awa))) * interp([[0, 1], [12, 1], [16, 0.95], [20, 0.85], [25, 0.72], [30, 0.6], [36, 0.47], [45, 0.33]], tws);
 
 /** Nomi interni delle vele di prua, uguali per tutte le barche: li usano comandi e rete. */
 export const HEADS = ['trinchetta', 'solent', 'code0', 'gennaker'];

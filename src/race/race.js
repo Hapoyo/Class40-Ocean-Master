@@ -26,9 +26,9 @@ export function signalsFor(countdown) {
 /** Barche al massimo in acqua, persone e computer insieme. */
 export const FLEET = 11;
 export const LEVELS = {
-  facile: { name: 'Facile', detail: 'Barca lenta e partenza in ritardo.', skill: [0.84, 0.9] },
-  medio: { name: 'Medio', detail: 'Buona velocità, tattica semplice.', skill: [0.91, 0.965] },
-  esperto: { name: 'Esperto', detail: 'Partenza sul filo, bordi scelti su raffiche, salti di vento e aria pulita.', skill: [0.985, 1] },
+  facile: { name: 'Principianti', one: 'un principiante', detail: 'Barca lenta e partenza in ritardo.', skill: [0.84, 0.9] },
+  medio: { name: 'Intermedi', one: 'un intermedio', detail: 'Buona velocità, tattica semplice.', skill: [0.91, 0.965] },
+  esperto: { name: 'Esperti', one: 'un esperto', detail: 'Partenza sul filo, bordi scelti su raffiche, salti di vento e aria pulita.', skill: [0.985, 1] },
 };
 const RIVALS = [
   { name: 'Maestrale', sail: 'ITA 112', color: 0x1f6f8b }, { name: 'Vent Debout', sail: 'FRA 87', color: 0xc8452f },
@@ -41,6 +41,8 @@ const RIVALS = [
 const MINE = { sail: 'ITA 40', color: 0xe8743b };
 /** Aspetto della barca della persona numero `i`: prende i colori rimasti liberi in fondo alla flotta. */
 export const livery = (i) => (i ? { sail: RIVALS[FLEET - 1 - i].sail, color: RIVALS[FLEET - 1 - i].color } : MINE);
+/** Colore della barca numero `i` del computer. */
+export const rivalColor = (i) => RIVALS[i].color;
 const PENALTY = { contact: 30, mark: 15, early: 20 };
 const EARLY_RATE = 2; // secondi di penalità per ogni secondo di anticipo: rubare il via non conviene mai
 const FEND = 0.9; // m/s di scarto quando ci si respinge da fermi

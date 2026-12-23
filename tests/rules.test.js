@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { angleDiff, headingVec } from '../src/core/math.js';
 import { COUNTDOWNS, signalsFor, spell } from '../src/race/race.js';
-import { clearAstern, hullsTouch, keepClear, overlapped } from '../src/race/rules.js';
+import { clearAstern, keepClear, overlapped } from '../src/race/rules.js';
+import { hullContact } from '../src/sim/bodies.js';
 import { STEP, World } from '../src/sim/world.js';
 
 const boat = (x, z, heading, twa, more) => ({ x, z, heading, twa, cog: heading, sog: 6, ...more });
@@ -104,7 +105,7 @@ test('attesa a scelta: segnali in ordine e barche pronte al via', () => {
     const s = signalsFor(seconds); assert.ok(s[0].at <= seconds && s[0].at > s[1].at && s[1].at > s[2].at && s[2].at > 0);
     const w = new World({ conditions: { tws: 14, twd: 40 }, courseId: 'bastone', rivals: 10, seed: 3, countdown: seconds });
     assert.equal(w.race.clock, -seconds);
-    for (const a of w.race.entries) for (const b of w.race.entries) assert.ok(a === b || !hullsTouch(a.boat, b.boat));
+    for (const a of w.race.entries) for (const b of w.race.entries) assert.ok(a === b || !hullContact(a.boat, b.boat));
   }
   assert.equal(new World({ conditions: { tws: 14, twd: 0 }, courseId: 'bastone', rivals: 0, countdown: 7 }).race.clock, -300);
   assert.deepEqual([60, 45, 300].map(spell), ['un minuto', '45 secondi', 'cinque minuti']);

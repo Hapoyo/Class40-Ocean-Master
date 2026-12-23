@@ -1,6 +1,6 @@
 /** Avvio e ciclo di gioco: menu, navigazione, pausa e risultati. */
 import './style.css';
-import { clamp, distance, formatTime } from './core/math.js';
+import { clamp, distance, formatTime, wrap360 } from './core/math.js';
 import { BOATS } from './boats/index.js';
 import { CAMERAS } from './render/camera.js';
 import { DAYTIMES } from './render/sky.js';
@@ -22,6 +22,7 @@ import { Sound } from './ui/audio.js';
 
 const roomLabel = (code) => HARBOURS[code] ?? code;
 const WARPS = [1, 2, 4, 8];
+const REACH = 115; // angolo al vento della barca dietro al menu: al lasco, con il gennaker finché si può
 
 class Game {
   constructor() {
@@ -43,8 +44,8 @@ class Game {
       return;
     }
     try {
-      await document.fonts?.load('600 40px "Barlow Condensed"').catch(() => {});
-      await this.stage.load(this.settings.boat);
+      // Carattere e modello insieme: le scritte sullo scafo hanno bisogno del primo.
+      await Promise.all([this.stage.load(this.settings.boat), document.fonts?.load('600 40px "Barlow Condensed"').catch(() => {})]);
       this.#wire();
       this.#demo();
       this.#setQuality(this.settings.quality ?? detectQuality(), false);
@@ -69,13 +70,17 @@ class Game {
     const big = new Plotter($('bigplot'), true); big.trail = this.plotter.trail;
     this.chart = new Chart(this, big); $('chart').onclick = () => this.chart.show();
     this.menu = new Menu(this.settings, (options) => this.sail(options));
-    this.menu.onBoat = () => { if (this.state === 'menu') this.#demo(); };
+    this.menu.onBoat = () => { if (this.state === 'menu') this.#cut(() => { this.#demo(); this.#shot(this.menu.open); }); };
+    this.menu.onWind = () => this.#weather();
+    this.menu.onLook = () => this.#cut(() => { this.lightSeg(this.settings.daytime); this.stage.setSky(this.settings.daytime, this.cover); this.#shot(this.menu.open); });
+    this.menu.onView = (key) => { if (this.state === 'menu') this.#shot(key); };
+    this.menu.onLeave = () => $('scene').classList.add('dark');
+    new ResizeObserver(() => this.#compose()).observe($('setup'));
     this.stage.onFail = () => this.say('Non riesco a scaricare la barca. Controlla la connessione', true, 8);
-    this.menu.onLook = () => this.stage.setSky(this.settings.daytime, 0.25);
     this.lobby = this.menu.lobby = new Lobby(this.settings, {
       onRace: (race, session) => this.sailTogether(race, session), onLobby: () => { this.session = null; this.shared = false; $('results').close(); $('paused').close(); this.openMenu(); },
       onEnd: (text) => this.#alone(text || 'Sala chiusa.'), onNotice: (text, alert) => { if (this.state !== 'menu') this.say(text, alert, 4); }, onChange: () => this.menu.refresh(),
-      onOpen: () => { this.settings.mode = 'online'; this.menu.mode('online'); this.menu.refresh(); },
+      onOpen: () => this.menu.setMode('online'),
       onLead: (cfg) => { if (cfg) this.menu.adopt(cfg); if (this.state !== 'menu') this.#dress(); },
     });
     this.menu.refresh();
@@ -91,9 +96,12 @@ class Game {
     this.hudSeg = segmented('hudMode', { auto: 'Dinamici', sempre: 'Sempre', mare: 'Solo mare' }, (v) => { this.settings.hud = v; this.save(); }); this.hudSeg(this.settings.hud);
     $('pause').onclick = () => this.pause();
     $('view').onclick = () => this.nextView();
-    $('sound').onchange = () => this.toggleSound();
+    $('options').onclick = () => this.openOptions();
+    this.soundSeg = segmented('sound', { true: 'Accesi', false: 'Spenti' }, () => this.toggleSound());
+    const aid = (id, key) => segmented(id, { true: 'Automatiche', false: 'A mano' }, (v) => { if (this.state === 'menu') { this.settings[key] = v === 'true'; this.save(); } else this.controls.setAssist(key, v === 'true'); });
+    this.aids = { trim: aid('aidTrim', 'trim'), crew: aid('aidCrew', 'crew') };
     $('warp').onclick = () => this.nextWarp();
-    $('windNow').oninput = (e) => { const tws = +e.target.value; this.world.setConditions({ tws, gust: tws * 1.25, hs: undefined, tp: undefined }); put($('windNowOut'), `${tws} kn`); };
+    $('windNow').oninput = (e) => { const tws = +e.target.value; this.world.setConditions({ tws, gust: tws * 1.25, hs: undefined, tp: undefined }, 5); put($('windNowOut'), `${tws} kn`); };
     $('resume').onclick = () => this.resume();
     $('restart').onclick = () => { $('paused').close(); this.sail(this.options); };
     $('toMenu').onclick = () => { $('paused').close(); this.#leaveRoom(); this.openMenu(); };
@@ -103,7 +111,7 @@ class Game {
     $('resultAgain').onclick = () => { $('results').close(); if (this.online) { if (this.session.hosting) this.session.backToLobby(); } else this.sail(this.options); };
     $('resultStay').onclick = () => $('results').close();
     this.#showSound();
-    addEventListener('resize', () => this.stage.resize());
+    addEventListener('resize', () => { this.#compose(); this.stage.resize(); });
     addEventListener('visibilitychange', () => { if (document.hidden) { this.controls.release(); if (this.active && !this.online) this.pause(); } });
     // Con la pagina in secondo piano la regata online continua: la barca resta collegata.
     every(250, () => { if (document.hidden && this.online) { this.world.helm = 0; this.session.step(); this.#events(); } });
@@ -118,29 +126,73 @@ class Game {
     if (manual) { this.settings.quality = name; this.save(); }
   }
 
-  /** Dietro al menu una barca naviga da sola. */
+  /* ---- dietro al menu ---- */
+  /** Una barca naviga da sola nelle condizioni scelte. */
   #demo() {
-    const tws = 13;
-    this.world = new World({ conditions: { tws, twd: 320, gust: 15, shift: 5, swell: { hs: 0.8, tp: 8, from: 250 } }, courseId: 'libera', level: 'medio', rivals: 0, seed: 5, boat: this.settings.boat });
+    const conditions = this.menu.scene(), { boat } = this.settings, ship = BOATS[boat], { reef, headsail } = ship.sails.recommend(conditions.tws, REACH);
+    this.world = new World({ conditions, courseId: 'libera', rivals: 0, seed: 5, boat });
     this.world.assist = { trim: true, crew: true };
-    this.world.player.setHeadsail('gennaker'); Object.assign(this.world.player, { headsail: 'gennaker', heading: 205, speed: 11, twa: 115 });
-    this.world.pilot.set('wind', this.world.player); this.world.pilot.target = 115;
-    this.stage.setWorld(this.world); this.cover = 0.25; this.stage.setSky(this.settings.daytime, this.cover);
-    this.stage.rig.set('segui');
+    Object.assign(this.world.player, { reef, reefTarget: reef, headsail, headsailTarget: headsail, heading: wrap360(conditions.twd - REACH), speed: ship.polar.speed(conditions.tws, REACH) * 0.9, twa: REACH });
+    this.world.pilot.set('wind', this.world.player); this.world.pilot.target = REACH;
+    this.stage.setWorld(this.world); this.cover = conditions.cover ?? 0.25; this.stage.setSky(this.settings.daytime, this.cover);
   }
+  /** Vento e mare scelti nel menu: la barca li sente subito, e l'equipaggio cambia le vele. */
+  #weather() {
+    if (this.state !== 'menu') return;
+    const next = this.menu.scene(), { cover = 0.25 } = next;
+    this.world.setConditions(next, 2.5);
+    // Rifare il cielo costa: si aspetta che il cursore si fermi.
+    clearTimeout(this.clouding);
+    if (Math.abs(cover - this.cover) > 0.05) this.clouding = setTimeout(() => { if (this.state === 'menu') this.#cut(() => { this.cover = cover; this.stage.setSky(this.settings.daytime, cover); }); }, 350);
+  }
+  /** Inquadratura adatta a ciò che si sta scegliendo. */
+  #shot(key) {
+    const { rig } = this.stage, sun = DAYTIMES[this.settings.daytime].azimuth - rig.heading - 24 * rig.side;
+    rig.glide({ course: { yaw: 10, pitch: 24, zoom: 1.3 }, boat: { yaw: 126, pitch: -4, zoom: 0.94 }, wind: { yaw: -12, pitch: -5, zoom: 1.08 }, light: { yaw: sun, pitch: -5, zoom: 1.15, still: true } }[key] ?? { yaw: rig.yaw, pitch: -2, zoom: 1 });
+  }
+  /** Spazio lasciato libero dal menu: sopra, oppure a destra se lo schermo è largo. */
+  #compose() {
+    if (this.state !== 'menu') return;
+    const w = innerWidth, h = innerHeight, wide = w > h * 1.15;
+    $('menu').classList.toggle('wide', wide);
+    const { right, top } = $('setup').getBoundingClientRect(), bar = $('options').getBoundingClientRect().bottom;
+    $('menu').style.setProperty('--top', `${Math.round(top)}px`);
+    this.stage.compose(wide ? { x: right, y: 0, w: Math.max(120, w - right), h } : { x: 0, y: bar, w, h: Math.max(120, top - bar) });
+  }
+  /** Dissolvenza: la scena si spegne, cambia e si riaccende. Se arriva un altro cambio a metà si fanno tutti e due insieme. */
+  #cut(change) {
+    (this.changes ??= []).push(change);
+    if (this.changes.length > 1) return;
+    $('scene').classList.add('dark');
+    // Se intanto è partita la regata il cambio non serve più.
+    setTimeout(() => { for (const c of this.changes.splice(0)) if (this.state === 'menu') c(); this.#light(); }, 190);
+  }
+  /** La scena torna visibile dopo un paio di fotogrammi, quando è pronta. */
+  #light() { this.unlit = 2; }
+
   openMenu() {
-    if (this.state !== 'boot') this.#demo();
+    const first = this.state === 'boot';
     this.awake?.release().catch(() => {}); this.awake = null;
-    this.state = 'menu'; this.warp = 1; this.chart.hide(); this.controls.togglePilot(false); this.stage.sailing = false; this.stage.resize();
+    this.state = 'menu'; this.warp = 1; this.chart.hide(); this.controls.togglePilot(false); this.stage.sailing = false;
+    if (!first) { $('scene').classList.add('dark'); this.#demo(); this.#light(); }
     $('menu').hidden = false; $('hud').hidden = true; document.body.dataset.view = 'menu';
     document.body.classList.remove('sails-open');
-    this.menu.refresh();
+    this.menu.refresh(); this.stage.rig.set('segui'); this.#compose(); this.stage.resize(); this.#shot(null);
+  }
+  openOptions() {
+    put($('pausedTitle'), 'Opzioni'); $('pausedNote').hidden = true; put($('resume'), 'Fatto');
+    $('toMenu').hidden = $('restart').hidden = $('lightRow').hidden = true;
+    this.#showOptions(true);
+  }
+  /** Pausa e opzioni sono lo stesso pannello: in pausa le regolazioni restano richiuse. */
+  #showOptions(open) {
+    for (const [key, set] of Object.entries(this.aids)) set(this.settings[key]);
+    $('paused').classList.toggle('setup', open); $('optBox').open = open; $('helpBox').open = false; $('paused').showModal();
   }
 
   sail(options) {
     this.options = options;
-    const s = this.settings, rivals = s.level === 'nessuno' ? 0 : s.rivals;
-    const { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'esperto' : s.level, rivals, countdown: s.countdown, penalties: s.penalties, boat: s.boat, seed: 1 + Math.floor(Math.random() * 1e6) };
+    const s = this.settings, { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level, rivals: s.rivals, countdown: s.countdown, penalties: s.penalties, boat: s.boat, seed: 1 + Math.floor(Math.random() * 1e6) };
     if (this.lobby.hosting) { this.lobby.session.start(spec); return; } // la regata torna da sailTogether, uguale per tutti
     this.session = null; this.shared = false;
     this.#launch(spec, evolve);
@@ -164,6 +216,7 @@ class Game {
   /** Comandi che online cambiano significato. */
   #dress() {
     const { online } = this, host = online?.hosting;
+    $('toMenu').hidden = $('lightRow').hidden = false;
     $('warp').hidden = $('restart').hidden = !!online || !!this.shared; $('resultAgain').hidden = (!!online && !host) || (!online && !!this.shared);
     put($('resultAgain'), host ? 'Torna in sala con tutti' : 'Altra regata'); put($('toMenu'), online ? 'Esci dalla regata' : 'Torna al menu'); put($('resultMenu'), online ? 'Esci dalla sala' : 'Torna al menu');
     put($('pausedTitle'), online ? 'Regata in corso' : 'Pausa'); $('pausedNote').hidden = !online; put($('pausedNote'), online ? (host ? `Sala ${roomLabel(online.code)}. La regata non si ferma. Se esci la guida passa a un altro.` : `Sala ${roomLabel(online.code)}. La regata non si ferma mentre leggi.`) : '');
@@ -172,6 +225,7 @@ class Game {
   }
   #launch(spec, evolve = null) {
     const s = this.settings, { conditions } = spec;
+    clearTimeout(this.clouding); $('scene').classList.add('dark'); this.stage.compose(null);
     this.world = new World(spec);
     if (this.session) this.session.world = this.world;
     this.evolve = evolve; this.evolveAt = 0; this.controls.fit(this.world.ship);
@@ -186,7 +240,7 @@ class Game {
     $('menu').hidden = true; $('hud').hidden = false; document.body.dataset.view = 'sail'; document.body.classList.remove('sails-open');
     this.#dress();
     $('windNow').value = Math.round(conditions.tws); put($('windNowOut'), `${Math.round(conditions.tws)} kn`);
-    this.state = 'sail'; this.stage.sailing = true; this.stage.resize(); this.stage.pacer.reset(); this.launched = performance.now(); this.#stayAwake();
+    this.state = 'sail'; this.stage.sailing = true; this.stage.resize(); this.stage.pacer.reset(); this.launched = performance.now(); this.#stayAwake(); this.#light();
     this.sound.unlock();
     document.activeElement?.blur?.();
     const touch = matchMedia('(pointer: coarse)').matches;
@@ -194,14 +248,14 @@ class Game {
     else if (!this.world.race.free && !this.shared) this.say(`${spell(this.world.race.countdown).replace(/^./, (c) => c.toUpperCase())} al via. ${touch ? '×1 in alto' : 'Il tasto X'} accelera l’attesa`, false, 6);
   }
 
-  pause() { if (!this.active || $('paused').open) return; if (!this.online) this.state = 'pause'; this.controls.release(); $('paused').showModal(); }
-  resume() { $('paused').close(); this.state = 'sail'; this.sound.unlock(); }
+  pause() { if (!this.active || $('paused').open) return; if (!this.online) this.state = 'pause'; this.controls.release(); this.#dress(); this.#showOptions(false); }
+  resume() { $('paused').close(); if (this.state === 'menu') return; this.state = 'sail'; this.sound.unlock(); }
   /** In navigazione lo schermo non si spegne; altrove decide il telefono. */
   async #stayAwake() { try { this.awake ??= await navigator.wakeLock?.request('screen'); this.awake?.addEventListener('release', () => { this.awake = null; }); } catch { /* non disponibile */ } }
   nextView() { this.say(CAMERAS[this.stage.rig.mode] && this.stage.rig.next(), false, 1.2); }
   nextWarp() { if (this.online || this.shared) return; this.warp = WARPS[(WARPS.indexOf(this.warp) + 1) % WARPS.length]; }
   toggleSound() { this.settings.sound = !this.settings.sound; this.sound.set(this.settings.sound); this.save(); this.#showSound(); }
-  #showSound() { $('sound').checked = this.settings.sound; }
+  #showSound() { this.soundSeg(this.settings.sound); }
   fullscreen() { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => {}); }
   /** Punto confermato sulla carta: nuova rotta, oppure una tappa in più. */
   setWaypoint(p, append = false) {
@@ -292,7 +346,8 @@ class Game {
     if (document.hidden) return 0;
     const coarse = matchMedia('(pointer: coarse)').matches, { lobby } = this;
     if (this.state === 'pause') return 2;
-    if (this.state === 'menu') return lobby.active || lobby.opening ? 10 : coarse ? 15 : 30;
+    // Il menu è vivo finché lo si usa, poi rallenta.
+    if (this.state === 'menu') return performance.now() - this.hud.touched < 5000 ? Math.min(this.settings.fps, 60) : lobby.active || lobby.opening ? 10 : coarse ? 20 : 30;
     return $('results').open || $('paused').open ? 15 : this.settings.fps;
   }
   /** Un fotogramma: simula, disegna, aggiorna gli strumenti. */
@@ -313,15 +368,20 @@ class Game {
       if (this.evolve && world.time > this.evolveAt) {
         this.evolveAt = world.time + 60;
         const next = this.evolve(world.time), { sea } = world;
-        world.setConditions(next, Math.hypot(next.hs - sea.hs, next.swell.hs - (sea.swell?.hs ?? 0)) > 0.25);
+        world.setConditions(next, Math.hypot(next.hs - sea.hs, next.swell.hs - (sea.swell?.hs ?? 0)) > 0.05 ? 40 : 0);
       }
       this.#countdown();
-    } else if (this.state === 'menu') { world.advance(dt); stage.rig.yaw += dt * 1.6; }
+    } else if (this.state === 'menu') {
+      world.advance(dt);
+      // La camera gira piano attorno alla barca, anche mentre scivola verso un'altra inquadratura.
+      const { rig } = stage; if (!rig.calm && !rig.aim?.still) (rig.aim ?? rig).yaw += dt * 1.6;
+    }
     if (running) this.#events();
 
     const goal = sailing || this.state === 'pause' ? this.goal() : null;
     stage.fps = this.settings.fps; stage.watching = sailing && !$('results').open && !$('paused').open && now - this.launched > 4000;
     stage.render(dt, goal, running, gap);
+    if (this.unlit && !--this.unlit) $('scene').classList.remove('dark');
     const luffing = clamp((world.player.mainSheet - world.player.idealMain - 6) / 18, 0, 1);
     this.sound.update(world.player, { active: sailing, luffing });
     if (!sailing) return;

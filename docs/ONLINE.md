@@ -2,14 +2,14 @@
 
 ## Come si gioca
 
-Nel menu scegli **Con gli amici** e scrivi il tuo nome. Poi hai due strade.
+Nel menu tocca **Con gli amici** e scrivi il tuo nome. Poi hai due strade.
 
 - **Sale pubbliche**: Ventotene, Ponza, Capri, Ischia. Ci sono sempre e l'elenco dice chi c'è, per nome. Chi entra per primo guida: sceglie barca, percorso, vento e attesa, e dà il via. Ci può entrare chiunque abbia il gioco.
 - **Sala privata**: la apri tu e mandi il codice di cinque caratteri. Puoi uscire dal gioco e tornare: la sala resta tua, con lo stesso codice, per sei ore dall'ultima volta. Chi arriva mentre è vuota aspetta ed entra appena torni.
 
 Sotto l'elenco leggi chi è **online adesso**, nel menu o in una sala pubblica. Le sale private non compaiono.
 
-In acqua ci sono al massimo 11 barche. Ogni amico prende il posto di una barca del computer. Chi guida può togliere una persona con **Togli**.
+In acqua ci sono al massimo 11 barche. Ogni amico prende il posto di una barca del computer. Chi guida può togliere una persona con la **×** accanto al nome.
 
 La regata online non si mette in pausa e non si accelera, nemmeno dopo che qualcuno è uscito.
 

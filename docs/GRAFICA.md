@@ -6,6 +6,7 @@
 | `src/render/clouds.js` | Nuvole attraversate da raggi e salvate in una mappa, rinnovata a pezzi durante la navigazione |
 | `src/render/sky.js` | Sole, luna, stelle, pioggia, luce diffusa e ombra delle nuvole |
 | `src/render/ocean.js` | Superficie del mare: riflessi, corpo dell'acqua, luccichio, schiuma |
+| `src/core/pack.js` | Formato compatto dei modelli: lo scrive Vite, lo riapre il gioco |
 | `src/render/model.js` | Carica il modello e fonde i pezzi rigidi di ogni nodo in una mesh |
 | `src/render/yacht.js` | Barca visibile: livrea, equipaggio, livelli di dettaglio |
 | `src/render/marks.js` | Boe e barca comitato |
@@ -44,6 +45,8 @@ python tools/build_tp52_glb.py
 
 Nel GLB il colore dei vertici contiene la tinta (RGB) e la luce diffusa che arriva in quel punto (A).
 
+Il gioco non legge il GLB: Vite lo trasforma in un file circa dieci volte più piccolo. Le posizioni si arrotondano al millimetro, normali e tinte restano a 8 bit, la luce ambiente passa a 6. I triangoli si riordinano da vicino a vicino, che aiuta anche la scheda grafica.
+
 La ferramenta comune alle due barche sta in `tools/fittings.py`, l'equipaggio in `tools/crew.py`. La livrea è una texture a tre fasce: fianco sinistro, fianco dritto, specchio di poppa.
 
 ## Livelli di dettaglio
@@ -64,9 +67,13 @@ Nel pozzetto l'acqua non entra grazie a un coperchio invisibile (`lid` in `looks
 
 Schiuma, spruzzi, acqua in coperta, ombre e telecamere si adattano alla barca in acqua.
 
+## Dietro al menu
+
+La barca naviga nelle condizioni scelte. `Stage.compose` riceve la zona lasciata libera dal menu e sposta la barca lì dentro, alla distanza giusta. `CameraRig.glide` scivola verso l'inquadratura adatta al comando aperto, finché chi gioca non trascina la scena.
+
 ## Consumo
 
-- `src/render/pace.js` decide quando disegnare: 30 o 60 fotogrammi in regata, 10-30 nei menu, 2 in pausa. Se il ritmo non regge riduce la risoluzione in cinque passi, fino al 60%, poi la qualità.
+- `src/render/pace.js` decide quando disegnare: 30 o 60 fotogrammi in regata, altrettanti nel menu finché lo tocchi e poi 20-30, 10 in sala d'attesa, 2 in pausa. Se il ritmo non regge riduce la risoluzione in cinque passi, fino al 60%, poi la qualità.
 - A 60 fotogrammi riflessi e mappa larga della schiuma si rinnovano a turno. Le ombre no: un'ombra vecchia di un fotogramma fa lampeggiare le vele.
 - A qualità Bassa e Media la scena va dritta sullo schermo, già compressa nei toni. Il riflesso si disegna allo stesso modo e il mare ne ricostruisce la luce con l'inverso della curva ACES. Se fossero diversi, three.js cambierebbe programma a ogni materiale due volte per fotogramma.
 - Ordine di disegno: barche, coperchi dei pozzetti, mare, cielo. Così i pixel coperti non si calcolano. Nello shader del mare non ci deve essere `discard`, che annullerebbe il vantaggio.

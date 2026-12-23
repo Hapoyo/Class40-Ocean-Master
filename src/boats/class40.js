@@ -10,7 +10,7 @@ import { Contour } from '../sim/contour.js';
 import { SailPlan } from '../sim/sails.js';
 
 export const class40 = {
-  id: 'class40', name: 'Class40', note: '12,19 m, due persone, zavorra d’acqua, due timoni', length: 12.19, crew: 2,
+  id: 'class40', name: 'Class40', note: '12,19 m, due persone, zavorra d’acqua, due timoni', length: 12.19, draft: 2.97, crew: 2,
   polar: new Polar({
     noGo: 27, // sotto questo TWA la barca non avanza
     orc: {

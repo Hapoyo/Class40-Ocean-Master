@@ -379,9 +379,9 @@ export class Ocean {
     // Soglia scelta perché la parte di mare che frange sia quella osservata per questo vento.
     const cover = clamp(whitecapFraction(wind.tws) * 1.1 * clamp(sea.hs / Math.max(0.05, world.base.hs), 0.2, 2), 1e-5, 0.3);
     const t = Math.sqrt(-2 * Math.log(cover)), z = t - (2.30753 + 0.27061 * t) / (1 + 0.99229 * t + 0.04481 * t * t);
-    const lit = this.material.defines.LIT_WAVES, deviation = sea.foldDeviation(lit) * sea.gain;
+    const lit = this.material.defines.LIT_WAVES, deviation = sea.foldDeviation(lit);
     u.uFoam.value.set(z * deviation, Math.max(0.01, deviation * 0.45), clamp((wind.tws - 25) / 15, 0, 1));
-    u.uVariance.value = sea.waves.slice(0, lit).reduce((v, w) => v + (w.k * w.a * sea.gain) ** 2 / 2, 0);
+    u.uVariance.value = sea.waves.slice(0, lit).reduce((v, w) => v + (w.k * w.a) ** 2 / 2, 0);
     yachts.forEach((y, i) => { y.root.updateMatrix(); this.lid.setMatrixAt(i, y.root.matrix); }); this.lid.instanceMatrix.needsUpdate = true;
     const { shadow, castShadow } = this.sky.sun;
     u.uHasShadow.value = castShadow && shadow.map && this.sky.cover < 0.8 ? 1 : 0;

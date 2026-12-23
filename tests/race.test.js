@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { angleDiff } from '../src/core/math.js';
 import { buildCourse, crossesLine, lineSide, roundsMark } from '../src/race/course.js';
-import { hullsTouch, keepClear } from '../src/race/rules.js';
+import { keepClear } from '../src/race/rules.js';
+import { hullContact } from '../src/sim/bodies.js';
 import { STEP, World } from '../src/sim/world.js';
 
 const boat = (x, z, heading, twa) => ({ x, z, heading, twa, cog: heading, sog: 6 });
@@ -32,7 +33,7 @@ test('precedenze: mure a sinistra, sopravento, libera dalla poppa', () => {
   assert.equal(keepClear(leeward, windward).boat, windward);
   const ahead = boat(0, -20, 0, 60), astern = boat(0, 0, 0, 60);
   assert.equal(keepClear(ahead, astern).boat, astern);
-  assert.ok(hullsTouch(boat(0, 0, 0, 45), boat(3, 2, 0, 45)) && !hullsTouch(boat(0, 0, 0, 45), boat(8, 0, 0, 45)));
+  assert.ok(hullContact(boat(0, 0, 0, 45), boat(3, 2, 0, 45)) && !hullContact(boat(0, 0, 0, 45), boat(8, 0, 0, 45)));
 });
 
 function run(options, minutes = 60) {

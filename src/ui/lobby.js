@@ -6,7 +6,7 @@
  */
 import { BOATS, cleanBoat } from '../boats/index.js';
 import { COURSES } from '../race/course.js';
-import { FLEET, livery, spell } from '../race/race.js';
+import { FLEET, livery } from '../race/race.js';
 import { Session, cleanName } from '../net/session.js';
 import { every } from '../net/ticker.js';
 import { CODE_LENGTH, HARBOURS, chooseTransport, cleanCode, newCode } from '../net/transport.js';
@@ -52,9 +52,9 @@ export class Lobby {
     $('leaveRoom').onclick = () => this.leave(); $('cancelJoin').onclick = () => this.leave();
     $('invite').onclick = () => this.invite(); $('back').onclick = () => this.#return(this.last);
     $('harbours').replaceChildren(...Object.entries(HARBOURS).map(([code, name]) => {
-      const li = document.createElement('li'), text = document.createElement('span'), note = document.createElement('small'), button = document.createElement('button');
-      text.textContent = name; note.id = `port-${code}`; note.textContent = 'Guardo chi c’è…'; button.type = 'button'; button.className = 'btn'; button.textContent = 'Entra'; button.setAttribute('aria-label', `Entra nella sala ${name}`);
-      button.onclick = () => this.harbour(code); li.append(text, note, button); return li;
+      const li = document.createElement('li'), button = document.createElement('button'), text = document.createElement('b'), note = document.createElement('small');
+      text.textContent = name; note.id = `port-${code}`; note.textContent = 'Guardo chi c’è…'; button.type = 'button';
+      button.onclick = () => this.harbour(code); button.append(text, note); li.append(button); return li;
     }));
     // Col battito del worker la sala resta viva anche con la scheda in secondo piano.
     every(1000, () => this.#tend());
@@ -173,7 +173,7 @@ export class Lobby {
     const { code, open } = this.session, name = HARBOURS[code];
     // Un link apre direttamente la sala solo se il gioco sta su un sito; da file o da Claude si manda il codice.
     const site = !window.claude?.use && /^https?:$/.test(location.protocol) ? `${location.origin}${location.pathname}` : null, url = site && (open ? site : `${site}#sala=${code}`);
-    const text = open ? `Regata su Class40 Ocean Master: scegli "Con gli amici" ed entra nella sala pubblica ${name}` : url ? `Regata su Class40 Ocean Master. Codice della sala: ${code}` : `Regata su Class40 Ocean Master: apri il gioco, scegli "Con gli amici" e scrivi il codice ${code}`;
+    const text = open ? `Regata su Class40 Ocean Master: tocca "Con gli amici" ed entra nella sala pubblica ${name}` : url ? `Regata su Class40 Ocean Master. Codice della sala: ${code}` : `Regata su Class40 Ocean Master: apri il gioco, tocca "Con gli amici" e scrivi il codice ${code}`;
     try {
       if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share(url ? { text, url } : { text });
       else { await navigator.clipboard.writeText(url ? `${text}\n${url}` : text); this.status('Invito copiato: incollalo in un messaggio.'); }
@@ -183,20 +183,18 @@ export class Lobby {
   /** Aggiorna la sala sullo schermo. */
   refresh() {
     const s = this.session, guest = s && !s.hosting;
-    $('doorway').hidden = !!s || !!this.opening; $('room').hidden = !s; $('cancelJoin').hidden = !this.opening;
+    $('doorway').hidden = !!s || !!this.opening; $('room').hidden = !s;
     $('back').hidden = !this.last || !!s || !!this.opening; if (this.last) put($('back'), `${this.last.saved?.race ? 'Rientra in regata' : 'Rientra in sala'}: ${roomName(this.last.code)}`);
     this.onChange?.();
     if (!s) return;
     put($('codeLabel'), s.open ? 'Sala pubblica' : 'Codice della sala'); put($('codeOut'), roomName(s.code) ?? ''); $('codeOut').classList.toggle('name', s.open);
-    put($('crewCount'), s.down ? 'Linea caduta, riprovo…' : s.present === 1 ? 'In sala ci sei solo tu' : `In sala siete in ${s.present}`);
     $('crewList').replaceChildren(...s.crew.map((c, i) => {
       const li = document.createElement('li'), dot = document.createElement('i'), name = document.createElement('span'), role = document.createElement('small');
       dot.style.background = `#${livery(i).color.toString(16).padStart(6, '0')}`; li.classList.toggle('away', !!c.away); name.textContent = c.name; role.textContent = [i === 0 && 'comitato', c.id === s.pid && 'tu', c.away && 'lontano dal gioco'].filter(Boolean).join(', ');
       li.append(dot, name, role);
-      if (s.hosting && i) { const out = document.createElement('button'); out.type = 'button'; out.textContent = 'Togli'; out.setAttribute('aria-label', `Togli ${c.name} dalla sala`); out.onclick = () => s.remove(c.id); li.append(out); }
+      if (s.hosting && i) { const out = document.createElement('button'); out.type = 'button'; out.textContent = '×'; out.setAttribute('aria-label', `Togli ${c.name} dalla sala`); out.onclick = () => s.remove(c.id); li.append(out); }
       return li;
     }));
-    const { cfg } = s, pc = cfg ? Math.min(cfg.rivals, FLEET - s.crew.length) : 0;
-    put($('raceCard'), s.late ? 'C’è una regata in corso senza barche libere: entri alla prossima.' : guest && cfg ? `${BOATS[cfg.boat].name}, ${COURSES[cfg.courseId].name.toLowerCase()}, vento ${Math.round(cfg.conditions.tws)} nodi${COURSES[cfg.courseId].legs.length ? `, partenza dopo ${spell(cfg.countdown)}${cfg.penalties === 'giri' ? ', penalità a giri' : ''}${pc ? `, più ${pc} ${pc === 1 ? 'barca' : 'barche'} del computer` : ''}` : ''}.` : s.hosting ? (s.crew.length > 1 ? 'Guidi tu: scegli percorso, vento e attesa qui sotto, poi dai il via.' : s.open ? 'Guidi tu: scegli percorso e vento. Chi entra lo vedi qui.' : 'Manda il codice agli amici. Puoi uscire dal gioco e tornare: la sala resta tua.') : '');
+    put($('crewCount'), s.down ? 'Linea caduta, riprovo…' : s.late ? 'C’è una regata in corso senza barche libere: entri alla prossima.' : guest ? '' : s.present > 1 ? 'Guidi tu: quando siete pronti dai il via.' : s.open ? 'Ci sei solo tu, quindi guidi tu. Chi entra lo vedi qui.' : 'Manda il codice agli amici. Puoi uscire dal gioco e tornare: la sala resta tua.');
   }
 }

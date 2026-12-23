@@ -53,7 +53,9 @@ test('salvataggi: dati corrotti o memoria bloccata non fermano il gioco', () => 
   // Dalla 6.5 gli avversari partono esperti; dopo l'aggiornamento la scelta di chi gioca resta.
   const v2 = loadSettings({ getItem: () => '{"version":2,"rivals":4,"level":"medio"}' }); assert.equal(v2.level, 'esperto'); assert.equal(v2.rivals, 4);
   assert.equal(loadSettings({ getItem: () => '{"version":3,"level":"facile"}' }).level, 'facile');
-  assert.equal(loadSettings({ getItem: () => '{"version":2,"level":"nessuno"}' }).level, 'nessuno');
+  // Dalla 6.7 chi navigava da solo ha zero avversari, e il livello torna un livello.
+  for (const v of [2, 3]) { const alone = loadSettings({ getItem: () => `{"version":${v},"level":"nessuno","rivals":7}` }); assert.equal(alone.rivals, 0); assert.equal(alone.level, 'esperto'); }
+  assert.equal(loadSettings({ getItem: () => '{"version":4,"level":"medio","rivals":3}' }).rivals, 3);
   assert.equal(saveSettings({}, { setItem() { throw new Error('pieno'); } }), false);
 });
 

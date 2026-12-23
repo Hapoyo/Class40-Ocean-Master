@@ -195,7 +195,7 @@ export class Ponte extends Base {
  * Stanza di un artifact pubblicato su Claude: la presenza di ognuno è il suo stato, e la piattaforma la fa girare fra chi è
  * collegato con un account Claude.
  */
-export class StanzaClaude extends Base {
+class StanzaClaude extends Base {
   settle = 2600;
   constructor(claude = globalThis.claude) { super(); this.claude = claude; }
   async #hall() {

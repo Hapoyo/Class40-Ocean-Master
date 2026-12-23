@@ -12,6 +12,8 @@ export class CameraRig {
     this.yaw = 0; this.pitch = 0; this.zoom = 1;
     this.heading = null; this.focus = new THREE.Vector3(); this.side = 1; this.snap = true;
     this.lift = 8.2; // quota inquadrata; più bassa sugli schermi bassi per non coprire lo scafo
+    this.aim = null; // inquadratura verso cui scivolare
+    this.framed = false; this.room = 1; this.lean = new THREE.Vector3(); // barca nello spazio libero: distanza giusta e centro spostato con lo sbandamento
     this.size = 1; this.helm = [1.15, 3.15, -8.1]; // grandezza della barca e posto dietro al timoniere
     this.shake = 0; this.time = 0; this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.pointers = new Map();
@@ -19,12 +21,13 @@ export class CameraRig {
     const drop = (e) => this.pointers.delete(e.pointerId);
     element.addEventListener('pointerup', drop); element.addEventListener('pointercancel', drop);
     element.addEventListener('pointermove', (e) => this.#drag(e));
-    element.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom = clamp(this.zoom * Math.exp(e.deltaY * 0.0011), 0.35, 3); }, { passive: false });
+    element.addEventListener('wheel', (e) => { e.preventDefault(); this.aim = null; this.zoom = clamp(this.zoom * Math.exp(e.deltaY * 0.0011), 0.35, 3); }, { passive: false });
     element.addEventListener('dblclick', () => this.recenter());
   }
   #drag(e) {
     const before = this.pointers.get(e.pointerId);
     if (!before) return;
+    this.aim = null; // comanda la mano
     const others = [...this.pointers].filter(([id]) => id !== e.pointerId);
     if (others.length) {
       const [ox, oy] = others[0][1];
@@ -38,13 +41,20 @@ export class CameraRig {
   }
   /** Colpo avvertito da chi guarda: breve, smorzato, più forte a bordo. */
   jolt(force) { if (!this.calm) this.shake = Math.min(1, this.shake + force); }
-  recenter() { this.yaw = 0; this.pitch = 0; this.zoom = 1; }
+  recenter() { this.yaw = 0; this.pitch = 0; this.zoom = 1; this.aim = null; }
+  /** Scivola verso un'altra inquadratura: angolo attorno alla barca, altezza e distanza. Chi trascina la scena la interrompe. */
+  glide(aim) { this.aim = aim; }
+  #glide(dt) {
+    const { aim } = this, k = this.calm ? 1 : 1 - Math.exp(-dt * 1.9), turn = aim.yaw - this.yaw;
+    this.yaw += (turn - Math.round(turn / 360) * 360) * k; this.pitch += (aim.pitch - this.pitch) * k; this.zoom += (aim.zoom - this.zoom) * k;
+  }
   next() { this.set(MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]); return CAMERAS[this.mode]; }
   set(mode) { this.mode = mode; this.recenter(); this.snap = true; }
 
   update(boat, pose, dt, waterAt) {
     const cam = this.camera, k = this.snap ? 1 : 1 - Math.exp(-dt * 2.2);
     if (this.heading === null || this.snap) this.heading = boat.heading;
+    if (this.aim) this.#glide(dt);
     let d = boat.heading - this.heading; d -= Math.round(d / 360) * 360;
     this.heading += d * k;
     this.side += (Math.sign(boat.awa || 1) - this.side) * (this.snap ? 1 : Math.min(1, dt * 0.7));
@@ -63,10 +73,11 @@ export class CameraRig {
       cam.lookAt(cam.position.x + Math.sin(look) * Math.cos(p), cam.position.y + Math.sin(p), cam.position.z - Math.cos(look) * Math.cos(p));
     } else {
       const top = this.mode === 'alto';
-      const radius = (top ? 120 : 33 * this.size) * this.zoom * portrait;
+      const radius = (top ? 120 * portrait : 33 * this.size * (this.framed ? this.room : portrait)) * this.zoom;
       const yaw = rad(this.heading + (top ? 0 : 24 * this.side) + this.yaw);
       const pitch = rad(clamp((top ? 52 : 8) + this.pitch, 2, 88));
       this.focus.set(x, (top ? 0 : this.lift) + pose.heave * 0.35, z);
+      if (this.framed) { this.focus.x += this.lean.x; this.focus.z += this.lean.z; }
       const px = this.focus.x - Math.sin(yaw) * Math.cos(pitch) * radius;
       const pz = this.focus.z + Math.cos(yaw) * Math.cos(pitch) * radius;
       const floor = waterAt(px + origin.x, pz + origin.z) + 1.1;

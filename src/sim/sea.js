@@ -5,7 +5,7 @@
  */
 import { KN, angleDiff, clamp, headingVec, rad, rng } from '../core/math.js';
 
-export const WIND_WAVES = 17, SWELL_WAVES = 5;
+const WIND_WAVES = 17, SWELL_WAVES = 5;
 export const WAVE_COUNT = WIND_WAVES + SWELL_WAVES;
 const G = 9.81;
 
@@ -74,18 +74,21 @@ function system({ hs, tp, from }, count, { gamma, lo, hi, sharp }, random, curre
 export class Sea {
   /** Mare vivo { hs, tp, from } e, se c'è, onda lunga `swell` con gli stessi campi. `from` = provenienza. */
   constructor({ hs = 1, tp = 5, from = 0, swell = null, current = { speed: 0, dir: 0 }, seed = 3 } = {}) {
-    this.seed = seed; this.time = 0; this.gain = 1; this.pending = null;
-    this.build({ hs, tp, from, swell, current });
+    this.seed = seed; this.time = 0; this.goal = null;
+    Object.assign(this, { hs, tp, from, swell });
+    this.#lay(this.#waves({ hs, tp, from, swell, current }));
   }
-  build({ hs, tp, from, swell = null, current = { speed: 0, dir: 0 } }) {
+  /** Le onde di uno stato del mare. Dalla più lunga alla più corta: la grafica leggera può trascurare le ultime nel calcolo della luce. */
+  #waves({ hs, tp, from, swell = null, current = { speed: 0, dir: 0 } }) {
     const random = rng(this.seed);
-    const none = { hs: 0.001, tp: 9, from };
-    // Dalla più lunga alla più corta: la grafica leggera può trascurare le ultime nel calcolo della luce.
-    this.waves = [
-      ...system(swell ?? none, SWELL_WAVES, { gamma: 6, lo: 0.86, hi: 1.28, sharp: 60 }, random, current),
+    return [
+      ...system(swell ?? { hs: 0.001, tp: 9, from }, SWELL_WAVES, { gamma: 6, lo: 0.86, hi: 1.28, sharp: 60 }, random, current),
       ...system({ hs, tp, from }, WIND_WAVES, { gamma: 3.3, lo: 0.72, hi: 3.4, sharp: 10 }, random, current),
     ];
-    Object.assign(this, { hs, tp, from, swell });
+  }
+  /** Mette in acqua queste onde e prepara i numeri che servono a ogni passo. */
+  #lay(waves) {
+    this.waves = waves;
     const energy = this.waves.reduce((s, w) => s + (w.a * w.a) / 2, 0);
     this.total = 4 * Math.sqrt(energy);
     const steep = this.waves.reduce((s, w) => s + w.k * w.a, 0);
@@ -99,15 +102,35 @@ export class Sea {
   #phases() { const { waves, phase, time } = this; for (let i = 0; i < waves.length; i++) phase[i] = waves[i].phase - waves[i].omega * time; }
   /** Deviazione standard dell'indice di ripiegamento delle prime `n` onde: lo shader ne ricava la soglia di frangimento. */
   foldDeviation(n) { return Math.sqrt(this.waves.slice(0, n).reduce((s, w) => s + (w.k * w.a * this.q) ** 2 / 2, 0)); }
-  /** Cambia stato del mare spianando e rialzando le onde, senza scatti. */
-  transitionTo(params) { this.pending = params; }
+  /**
+   * Passa a un altro stato del mare in circa `seconds`. Le onde si danno il cambio una alla volta: la vecchia si spegne e
+   * al suo posto cresce la nuova, quindi il mare non si spiana mai. Si può cambiare meta anche a metà strada.
+   */
+  transitionTo(params, seconds = 10) {
+    const { turn = 0, cast = this.waves.map((wave) => ({ wave, age: 1 })) } = this.goal ?? {};
+    this.goal = { params, seconds, turn, cast, waves: this.#waves(params) };
+  }
+  #renew(dt) {
+    const { params, seconds, cast, waves } = this.goal, n = waves.length, fade = seconds * 0.35;
+    this.goal.turn += (dt * n) / (seconds - fade);
+    // Ordine sparso: lunghe e corte si alternano.
+    for (let done = Math.floor(this.goal.turn); done > 0; done--, this.goal.turn--) {
+      const i = this.next = ((this.next ?? 0) + 7) % n;
+      if (cast[i].wave !== waves[i] && cast[i].age >= 1) cast[i].age = 0;
+    }
+    cast.forEach((c, i) => {
+      const before = c.age; c.age = Math.min(1, before + dt / fade);
+      if (before < 0.5 && c.age >= 0.5) c.wave = waves[i];
+    });
+    const busy = cast.some((c, i) => c.age < 1 || c.wave !== waves[i]);
+    const k = Math.min(1, (dt * 3) / seconds);
+    this.hs += (params.hs - this.hs) * k; this.tp += (params.tp - this.tp) * k; this.from += angleDiff(params.from, this.from) * k;
+    if (!busy) { this.goal = null; Object.assign(this, { hs: params.hs, tp: params.tp, from: params.from, swell: params.swell ?? null }); }
+    this.#lay(busy ? cast.map(({ wave, age }) => ({ ...wave, a: wave.a * Math.abs(Math.cos(Math.PI * age)) })) : waves);
+  }
   advance(dt) {
     this.time += dt;
-    if (this.pending) {
-      this.gain -= dt / 5;
-      if (this.gain <= 0.04) { this.gain = 0.04; this.build(this.pending); this.pending = null; }
-    } else if (this.gain < 1) this.gain = Math.min(1, this.gain + dt / 6);
-    this.#phases();
+    if (this.goal) this.#renew(dt); else this.#phases();
   }
   displacement(X, Z, out = { x: 0, y: 0, z: 0 }) {
     let x = 0, y = 0, z = 0;
@@ -117,26 +140,26 @@ export class Sea {
       const c = Math.cos(th) * w.a * q;
       x += w.dx * c; z += w.dz * c; y += Math.sin(th) * w.a;
     }
-    out.x = x * this.gain; out.y = y * this.gain; out.z = z * this.gain;
+    out.x = x; out.y = y; out.z = z;
     return out;
   }
   /** Quota dell'acqua nel punto geografico (x, z): inverte lo spostamento orizzontale. */
   heightAt(x, z) {
-    const { waveX, waveZ, phase, ampX, ampZ, ampY, gain } = this, n = phase.length;
+    const { waveX, waveZ, phase, ampX, ampZ, ampY } = this, n = phase.length;
     let X = x, Z = z, y = 0;
     for (let k = 0; k < 2; k++) {
       let dx = 0, dz = 0;
       for (let i = 0; i < n; i++) { const c = Math.cos(waveX[i] * X + waveZ[i] * Z + phase[i]); dx += ampX[i] * c; dz += ampZ[i] * c; }
-      X = x - dx * gain; Z = z - dz * gain;
+      X = x - dx; Z = z - dz;
     }
     for (let i = 0; i < n; i++) y += Math.sin(waveX[i] * X + waveZ[i] * Z + phase[i]) * ampY[i];
-    return y * gain;
+    return y;
   }
   /** Quota e velocità orbitale dell'acqua in superficie (m/s): in cresta l'acqua corre con l'onda. */
   particle(x, z, out) {
     out.y = out.ux = out.uz = 0;
     this.waves.forEach((w, i) => {
-      const th = this.waveX[i] * x + this.waveZ[i] * z - w.omega * this.time + w.phase, s = Math.sin(th) * w.a * this.gain;
+      const th = this.waveX[i] * x + this.waveZ[i] * z - w.omega * this.time + w.phase, s = Math.sin(th) * w.a;
       out.y += s; out.ux += w.dx * w.omega * s; out.uz += w.dz * w.omega * s;
     });
     return out;

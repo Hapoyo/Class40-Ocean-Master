@@ -44,7 +44,7 @@ export function buildCourse(id, twd, boats = 5, scale = 1) {
   return { id, name: def.name, twd, line, marks, length: courseLength(marks) };
 }
 
-export function courseLength(marks) {
+function courseLength(marks) {
   let total = 0, px = 0, pz = 0;
   for (const m of marks) { total += distance(px, pz, m.x, m.z); px = m.x; pz = m.z; }
   return total + distance(px, pz, 0, 0);

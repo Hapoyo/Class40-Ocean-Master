@@ -64,6 +64,7 @@ Quattordici punti lungo lo scafo ricevono la spinta dell'acqua che hanno sotto. 
 
 - Crescita con vento e fetch secondo JONSWAP (Hasselmann 1973), fino al mare sviluppato. Fetch: 60 km nei percorsi brevi, 120 in uscita libera, 250 in altura.
 - 17 onde di mare vivo e 5 di onda lunga, con dispersione direzionale di Mitsuyasu (1975).
+- Quando le condizioni cambiano, ogni onda si spegne e al suo posto cresce la nuova, una alla volta: l'energia del mare passa da uno stato all'altro senza vuoti.
 - Onda su corrente: conservazione dell'azione d'onda (Longuet-Higgins e Stewart).
 - Copertura dei frangenti secondo Monahan e O'Muircheartaigh (1980).
 

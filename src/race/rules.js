@@ -6,7 +6,6 @@
  */
 import { KN, angleDiff, headingVec } from '../core/math.js';
 import { class40 } from '../boats/class40.js';
-import { hullContact } from '../sim/bodies.js';
 import { atoning } from './turns.js';
 
 const ZONE = 3; // raggio della zona attorno alla boa, in lunghezze
@@ -38,11 +37,8 @@ export function keepClear(a, b) {
   return { boat: toLeeward(a, b) ? b : a, rule: 'sopravento' };
 }
 
-/** Contatto fra i contorni veri dei due scafi. */
-export const hullsTouch = (a, b) => hullContact(a, b) !== null;
-
 /** Distanza minima prevista entro `horizon` secondi a rotta e velocità costanti. */
-export function closestApproach(a, b, horizon = 25) {
+function closestApproach(a, b, horizon = 25) {
   const v = (s) => { const c = (s.cog * Math.PI) / 180, k = s.sog * KN; return [Math.sin(c) * k, -Math.cos(c) * k]; };
   const [avx, avz] = v(a), [bvx, bvz] = v(b);
   const dx = b.x - a.x, dz = b.z - a.z, vx = bvx - avx, vz = bvz - avz;

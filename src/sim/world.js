@@ -10,7 +10,7 @@ import { WindField, windShadow } from './wind.js';
 
 export const STEP = 1 / 60;
 /** Resa persa con gli aiuti: chi regola e manovra bene a mano va più forte. */
-export const AID_COST = { trim: 0.02, crew: 0.01, route: 0.01 };
+const AID_COST = { trim: 0.02, crew: 0.01, route: 0.01 };
 
 export class World {
   /** conditions: { tws, twd, gust, shift, hs, tp, waveFrom, swell: { hs, tp, from }, currentSpeed, currentDir } */
@@ -44,14 +44,14 @@ export class World {
     const c = this.conditions, own = seaFromWind(c.tws, c.fetch);
     return { hs: c.hs ?? own.hs, tp: c.tp ?? own.tp, from: c.waveFrom ?? c.twd, swell: c.swell?.hs > 0.05 ? c.swell : null, current: this.current };
   }
-  /** Cambia condizioni in corsa. Il mare segue solo se `sea` è vero, perché ricostruirlo lo spiana per qualche secondo. */
-  setConditions(next, sea = true) {
+  /** Cambia condizioni in corsa. Il mare segue in circa `seconds`, oppure resta com'è se vale 0. */
+  setConditions(next, seconds = 10) {
     const c = Object.assign(this.conditions, next);
     this.wind.set(c, this.player);
     this.base = seaFromWind(c.tws);
     this.current.speed = c.currentSpeed ?? 0;
     this.current.dir = c.currentDir ?? 0;
-    if (sea) this.sea.transitionTo(this.#seaState());
+    if (seconds) this.sea.transitionTo({ ...this.#seaState(), current: { ...this.current } }, seconds);
   }
   /** Vento che arriva davvero a una barca, coperta delle altre compresa. */
   windFor(entry) {

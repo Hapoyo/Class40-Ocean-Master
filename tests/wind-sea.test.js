@@ -93,10 +93,16 @@ test('lo spostamento orizzontale non crea pieghe nella superficie', () => {
 
 test('il cambio di mare è graduale', () => {
   const sea = new Sea({ hs: 1, tp: 6, from: 0 });
-  sea.transitionTo({ hs: 3, tp: 9, from: 90 });
-  let previous = sea.gain, largest = 0;
-  for (let i = 0; i < 60 * 14; i++) { sea.advance(1 / 60); largest = Math.max(largest, Math.abs(sea.gain - previous)); previous = sea.gain; }
-  assert.equal(sea.hs, 3); assert.equal(sea.gain, 1); assert.ok(largest < 0.01);
+  const points = [[0, 0], [40, 15], [-300, 700]], step = () => { const before = points.map(([x, z]) => sea.heightAt(x, z)); sea.advance(1 / 60); return Math.max(...points.map(([x, z], i) => Math.abs(sea.heightAt(x, z) - before[i]))); };
+  let calm = 0, jump = 0, flat = Infinity;
+  for (let i = 0; i < 60 * 20; i++) calm = Math.max(calm, step());
+  sea.transitionTo({ hs: 3, tp: 9, from: 90 }, 10);
+  for (let i = 0; i < 60 * 12; i++) { jump = Math.max(jump, step()); flat = Math.min(flat, sea.total); if (i === 200) sea.transitionTo({ hs: 3, tp: 8, from: 80 }, 10); }
+  assert.ok(jump < calm * 4, `salto di ${jump} m in un passo, a regime ${calm}`); assert.ok(flat > 0.6, `il mare si spiana fino a ${flat} m`);
+  for (let i = 0; i < 60 * 12; i++) step();
+  // Alla fine è lo stesso mare di chi nasce già così.
+  const born = new Sea({ hs: 3, tp: 8, from: 80 }); born.advance(sea.time);
+  assert.deepEqual([sea.hs, sea.tp, sea.from], [3, 8, 80]); assert.ok(Math.abs(sea.heightAt(12, 5) - born.heightAt(12, 5)) < 1e-6);
 });
 
 test('mare da vento e scala Douglas', () => {

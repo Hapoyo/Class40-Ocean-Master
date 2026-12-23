@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.glb binary
+*.model binary
+*.woff2 binary
+# La pagina compilata non si legge nelle differenze e non conta nelle statistiche.
+gioca/** linguist-generated -diff

@@ -74,11 +74,11 @@ export function syncWaves(sea, origin) {
   const TAU = Math.PI * 2;
   sea.waves.forEach((w, i) => {
     const phase = w.k * (w.dx * origin.x + w.dz * origin.z) - w.omega * sea.time + w.phase;
-    waveUniforms.uWaves.value[i].set(w.dx * w.k, w.dz * w.k, w.a * sea.gain, ((phase % TAU) + TAU) % TAU);
+    waveUniforms.uWaves.value[i].set(w.dx * w.k, w.dz * w.k, w.a, ((phase % TAU) + TAU) % TAU);
     // Fase di 1,4 e 3,6 secondi fa: la schiuma resta dove la cresta è già passata.
     waveUniforms.uLag.value[i].set(Math.cos(w.omega * 1.4), Math.sin(w.omega * 1.4), Math.cos(w.omega * 3.6), Math.sin(w.omega * 3.6));
-    waveUniforms.uShape.value[i].set(w.k, w.k * w.a * sea.q * sea.gain);
-    waveUniforms.uChop.value[i].set(w.dx * w.a * sea.q * sea.gain, w.dz * w.a * sea.q * sea.gain);
+    waveUniforms.uShape.value[i].set(w.k, w.k * w.a * sea.q);
+    waveUniforms.uChop.value[i].set(w.dx * w.a * sea.q, w.dz * w.a * sea.q);
   });
 }
 

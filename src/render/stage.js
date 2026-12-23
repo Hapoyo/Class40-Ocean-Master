@@ -55,7 +55,7 @@ export class Stage {
     this.windVec = new THREE.Vector2();
     this.focus = new THREE.Vector3(); this.view = new THREE.Frustum(); this.matrix = new THREE.Matrix4(); this.ball = new THREE.Sphere();
     seaGlow.uGlowMap.value = this.detail; seaGlow.uGlowSun = this.sky.shared.uSunDir;
-    this.pacer = new Pacer(); this.turn = 0; this.fps = 60;
+    this.pacer = new Pacer(); this.turn = 0; this.fps = 60; this.free = null; this.slide = [0, 0];
     this.quality = 'media';
   }
   /** Modello di una classe di barche, scaricato una volta sola. */
@@ -116,10 +116,24 @@ export class Stage {
     this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h);
     if (this.composer) { this.composer.setPixelRatio(ratio); this.composer.setSize(w, h); }
     this.camera.aspect = w / h;
-    // Sul telefono in verticale i comandi occupano il basso: la barca sale un poco.
-    this.camera.setViewOffset(w, h, 0, this.sailing && h > w ? h * 0.03 : 0, w, h);
     this.height = h * ratio;
-    this.#frame();
+    this.#frame(); this.#lens(1);
+  }
+  /** Zona dello schermo lasciata libera dal menu: la barca ci scivola dentro, grande quanto basta. Senza zona occupa tutto. */
+  compose(free) { const first = !this.free; this.free = free; if (first || !free) this.#lens(1); }
+  #lens(k) {
+    const { free, slide, rig, camera } = this, w = this.mount.clientWidth || innerWidth, h = this.mount.clientHeight || innerHeight, tall = 2 * Math.tan((43 * Math.PI) / 360);
+    // Sul telefono in verticale i comandi occupano il basso: in regata la barca sale un poco.
+    const goal = free ? [w / 2 - free.x - free.w / 2, h / 2 - free.y - free.h / 2] : [0, this.sailing && h > w ? h * 0.03 : 0];
+    slide.forEach((v, i) => { slide[i] = v + (goal[i] - v) * k; });
+    camera.setViewOffset(w, h, slide[0], slide[1], w, h);
+    // Una barca è alta una ventina di metri e lunga quasi altrettanto con le vele di prua.
+    rig.framed = !!free;
+    if (!free) return;
+    const room = Math.max((20.5 * h) / (free.h * 0.86 * tall), (19 * h) / (free.w * 0.9 * tall)) / 33, { root } = this.yachts[0] ?? {};
+    rig.room += (room - rig.room) * k;
+    // Sbandata, metà dell'albero sta di lato: si inquadra quel punto, seguendolo piano perché il rollio resti visibile.
+    if (root) rig.lean.lerp((this.mid ??= new THREE.Vector3()).set(0, rig.lift, 0).applyQuaternion(root.quaternion), k === 1 ? 1 : k * 0.2);
   }
   #frame() { this.rig.lift = ((this.mount.clientHeight || innerHeight) < 500 ? 4.6 : 8.2) * this.rig.size; }
 
@@ -152,6 +166,7 @@ export class Stage {
     this.windVec.set(wx * env.tws * KN, wz * env.tws * KN);
     world.race.entries.forEach(({ boat }, i) => { this.poses[i].heave = boat.heave; this.poses[i].pitch = boat.pitch; });
     this.focus.set(player.x - origin.x, 4 * this.rig.size, player.z - origin.z);
+    if (this.free) this.#lens(1 - Math.exp(-dt * 5));
     this.rig.update(player, this.poses[0], dt, (x, z) => world.sea.heightAt(x, z));
     const step = simulating ? dt : 0;
     pixelSize.value = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / Math.max(1, this.height);

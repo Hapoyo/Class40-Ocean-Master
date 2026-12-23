@@ -1,5 +1,37 @@
 # Modifiche
 
+## 6.7.0
+
+### Menu
+
+- Una frase racconta la regata scelta: "Bastone in Class40, 14 nodi, contro 10 esperti, via fra 5 minuti, di giorno". Ogni parola sottolineata si tocca e apre il suo comando, uno alla volta. Prima il menu era un modulo lungo due schermate.
+- La barca che naviga dietro è sempre in vista e risponde subito: cambi il vento e il mare cresce, l'equipaggio prende i terzaroli, con la burrasca piove. La camera scivola dove serve e la barca si sistema da sola nello spazio libero.
+- I percorsi si scelgono dal loro disegno, ricavato dalle boe vere. Le barche dal piano velico, nella stessa scala. Gli avversari trascinando il dito sulla flotta, con i colori che avranno in acqua.
+- Sul telefono i cursori del menu seguono il dito ovunque li tocchi.
+- Forza e nome del vento nella scala Beaufort.
+- Le previsioni reali si scaricano da sole appena scegli la zona.
+- Opzioni raggiungibili anche dal menu: grafica, consumo, strumenti, suoni, scotte e manovre automatiche.
+- Con gli amici: elenco delle sale più pulito. In sala tutti leggono la stessa frase, che solo chi guida può cambiare. La luce la sceglie ognuno per sé.
+- Pausa con i soli tre pulsanti. Opzioni e guida, divisa per argomenti, restano richiuse.
+
+### Mare
+
+- Quando cambia il vento le onde si danno il cambio una alla volta. Prima il mare si spianava per dieci secondi e poi ricresceva.
+
+### File e repo
+
+| | 6.6.0 | 6.7.0 |
+|---|---|---|
+| Primo caricamento della pagina | 1,31 MB | 0,64 MB |
+| File unico | 3,49 MB | 1,74 MB |
+| Modello Class40 | 950 kB | 304 kB |
+| Modello TP52 | 805 kB | 254 kB |
+
+- Formato dei modelli riscritto: i triangoli si leggono da vicino a vicino e i vertici si prevedono dai precedenti. Posizioni al millimetro, stesso aspetto. Il lettore di GLB non serve più nel gioco.
+- Il motore 3D sta in un file separato, che fra una versione e l'altra non cambia: chi torna scarica solo il codice nuovo, e la storia della repo cresce di circa 130 kB a versione invece di 330.
+- Caratteri solo in formato woff2. Tolto il codice che nessuno usava.
+- Controlli automatici con una compilazione in meno, e gli archivi si conservano 7 giorni invece di 90.
+
 ## 6.6.0
 
 ### Flotta

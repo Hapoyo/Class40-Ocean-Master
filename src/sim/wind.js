@@ -34,7 +34,7 @@ function normalize(grid) {
   return grid;
 }
 /** Mappa delle raffiche: il primo asse punta sottovento, quindi il fronte è sul lato alto di u. */
-export function makeGustGrid(seed, size = GUST_GRID) {
+function makeGustGrid(seed, size = GUST_GRID) {
   const grid = makeNoiseGrid(seed, size, 1);
   const decay = Math.exp(-(GUST_TILE / size) / 480); // la coda si smorza in mezzo chilometro, circa un minuto
   for (let j = 0; j < size; j++) {
@@ -106,8 +106,9 @@ export class WindField {
   }
 }
 
-/** Vento a quota `h` metri: gradiente sul mare aperto (legge di potenza, esponente 0,11). */
-export const windAtHeight = (tws, h) => tws * Math.pow(Math.max(0.5, h) / 10, 0.11);
+const BEAUFORT = [[1, 'calma'], [4, 'bava di vento'], [7, 'brezza leggera'], [11, 'brezza tesa'], [17, 'vento moderato'], [22, 'vento teso'], [28, 'vento fresco'], [34, 'vento forte'], [41, 'burrasca'], [48, 'burrasca forte'], [Infinity, 'tempesta']];
+/** Forza e nome del vento nella scala Beaufort. */
+export function beaufort(tws) { const force = BEAUFORT.findIndex(([below]) => Math.round(tws) < below); return { force, name: BEAUFORT[force][1] }; }
 
 /**
  * Coperta: dietro le vele di un'altra barca, lungo il suo vento apparente, il vento cala.

@@ -7,7 +7,7 @@ import { class40 } from '../boats/class40.js';
 import { KN, clamp, deg, headingVec, rad } from '../core/math.js';
 
 const shapeOf = (b) => (b.spec ?? class40).contour;
-export const hullOutline = (b) => shapeOf(b).place(b);
+const hullOutline = (b) => shapeOf(b).place(b);
 
 /** Distanza con segno da un poligono convesso (negativa dentro) e normale uscente del lato più vicino. */
 function outside(poly, x, z) {

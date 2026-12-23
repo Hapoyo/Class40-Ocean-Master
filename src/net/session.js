@@ -265,7 +265,7 @@ export class Session {
     if (key !== this.seen) {
       this.seen = key;
       if (crew.length) this.crew = crew.slice(0, FLEET).map((c) => ({ id: String(c?.id ?? ''), name: cleanName(c?.name), ...(c?.away && { away: 1 }) }));
-      if (s.cfg && COURSES[s.cfg.courseId]) this.cfg = { courseId: s.cfg.courseId, boat: cleanBoat(s.cfg.boat), rivals: num(s.cfg.rivals, 0, FLEET, 0), countdown: cleanCountdown(s.cfg.countdown), penalties: cleanPenalty(s.cfg.penalties), conditions: cleanConditions(s.cfg.conditions) };
+      if (s.cfg && COURSES[s.cfg.courseId]) this.cfg = { courseId: s.cfg.courseId, boat: cleanBoat(s.cfg.boat), rivals: num(s.cfg.rivals, 0, FLEET, 0), level: LEVELS[s.cfg.level] ? s.cfg.level : null, countdown: cleanCountdown(s.cfg.countdown), penalties: cleanPenalty(s.cfg.penalties), conditions: cleanConditions(s.cfg.conditions) };
       const race = s.phase === 'race' ? cleanRace(s.race) : null;
       if (race && Number.isFinite(s.t) && race.no >= (this.racing ?? 0)) {
         this.lastNo = Math.max(this.lastNo ?? 0, race.no); this.race = race; this.#seat();
