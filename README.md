@@ -1,4 +1,4 @@
-# Class40 Ocean Master 6.5
+# Class40 Ocean Master 6.6
 
 Simulatore di regata 3D su Class40 e TP52, per computer e telefono. Da solo contro dieci avversari o online con gli amici.
 
@@ -57,7 +57,7 @@ npm run dev
 |---|---|
 | `src/boats` | Scheda di ogni barca: polare, stabilità, vele, contorno, equipaggio |
 | `src/sim` | Polari, vele, dinamica, urti, vento, onde, navigazione, pilota. Nessuna dipendenza dal browser |
-| `src/race` | Percorsi, partenza, regole (`rules.js`), avversari (`skipper.js`, `tactics.js`, `planner.js`), classifica |
+| `src/race` | Percorsi, partenza, regole (`rules.js`), avversari (`skipper.js`, `tactics.js`, `planner.js`), giri di penalità (`turns.js`), classifica |
 | `src/render` | Mare, cielo, barca, vele, scie, telecamere |
 | `src/net` | Regate fra amici: collegamento, sala, sincronizzazione |
 | `src/ui` | Menu, sala, strumenti, carta, comandi, consigli, suoni |
@@ -77,6 +77,8 @@ python tools/build_class40_glb.py
 python tools/build_tp52_glb.py
 ```
 
+Quando si compila il gioco, `src/core/pack.js` li comprime a circa un quarto.
+
 Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori dei vertici (tinta e ombre di contatto). Devono restare i nodi elencati in `nodes` dentro `src/render/looks.js`. Le convenzioni sono metri, Y in alto, prua verso +Z, sinistra verso +X e galleggiamento a Y = 0. Le vele non sono nel file: si calcolano in `src/render/sails.js`.
 
 ## Limiti
@@ -84,9 +86,9 @@ Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori d
 - Le polari sono certificate fra 6 e 20 nodi. Sotto e sopra sono estrapolate.
 - Del TP52 sono stimate la stabilità, le superfici di J4 e code 0 e le mani di terzaroli: il certificato non le riporta.
 - Gli scow più recenti sono più veloci del Mach 40.3 al lasco.
-- Le precedenze seguono le regole da 10 a 18 in forma ridotta. Mancano le proteste e i casi rari, come lo spazio a un ostacolo.
-- Le penalità sono in secondi, non in giri: 30 per un contatto, 15 per una boa, 20 più 2 per ogni secondo di anticipo per chi parte prima del via.
-- Gli avversari evitano quasi tutti i contatti, non tutti: nelle prove con undici barche ne resta in media uno ogni due regate dopo il via.
+- Le precedenze seguono le regole da 10 a 18 in forma ridotta. Lo spazio a un ostacolo vale solo per una barca mure a dritta. Mancano le proteste e i casi più rari.
+- Le penalità si scelgono nel menu. In secondi: 30 per un contatto, 15 per una boa. A giri: due e uno. La partenza anticipata costa sempre 20 secondi più 2 per ogni secondo di anticipo.
+- Gli avversari evitano quasi tutti i contatti, non tutti: nelle prove con undici barche ne resta circa uno ogni dieci regate dopo il via.
 - Le sale passano da due servizi pubblici gratuiti, senza garanzie di funzionamento.
 - Non ci sono coste né fondali.
 - Online non c'è un arbitro contro chi bara.

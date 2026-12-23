@@ -140,7 +140,7 @@ class Game {
   sail(options) {
     this.options = options;
     const s = this.settings, rivals = s.level === 'nessuno' ? 0 : s.rivals;
-    const { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'esperto' : s.level, rivals, countdown: s.countdown, boat: s.boat, seed: 1 + Math.floor(Math.random() * 1e6) };
+    const { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level === 'nessuno' ? 'esperto' : s.level, rivals, countdown: s.countdown, penalties: s.penalties, boat: s.boat, seed: 1 + Math.floor(Math.random() * 1e6) };
     if (this.lobby.hosting) { this.lobby.session.start(spec); return; } // la regata torna da sailTogether, uguale per tutti
     this.session = null; this.shared = false;
     this.#launch(spec, evolve);
@@ -251,10 +251,11 @@ class Game {
       if (e.type === 'gun') { this.sound.horn(); if (!world.race.player.ocs) this.say('Partiti!'); }
       if (e.type === 'ocs' && mine) this.say(`Partenza anticipata di ${e.early} s: ${e.seconds} secondi di penalità`, true, 6);
       if (e.type === 'mark' && mine) { this.sound.beep(660, 0.2); this.say(`${e.mark.name} girata`); }
-      if (e.type === 'touch' && mine) this.say(`${e.mark.name} toccata: ${e.seconds} secondi di penalità`, true);
+      if (e.type === 'touch' && mine) this.say(`${e.mark.name} toccata: ${e.turns ? 'un giro di penalità' : `${e.seconds} secondi di penalità`}`, true);
+      if (e.type === 'turned' && mine) this.say(e.left ? `Giro fatto, ${e.left === 1 ? 'ne manca uno' : `ne mancano ${e.left}`}` : 'Penalità scontata', false, 3);
       if (e.type === 'contact' && (mine || e.other.player)) {
         this.sound.slam(1);
-        this.say(mine ? `Contatto, dovevi tenerti discosto (${e.rule})${e.seconds ? `: ${e.seconds} secondi di penalità` : ''}` : `Contatto: ${e.entry.name} doveva tenersi discosta`, mine, 4);
+        this.say(mine ? `Contatto, dovevi tenerti discosto (${e.rule})${e.turns ? ': due giri di penalità' : e.seconds ? `: ${e.seconds} secondi di penalità` : ''}` : `Contatto: ${e.entry.name} doveva tenersi discosta`, mine, 4);
       }
       if (e.type === 'waypoint') { this.sound.beep(660, 0.2); this.say(e.left ? `Tappa raggiunta, ne restano ${e.left}` : 'Punto raggiunto'); if (!e.left && world.race.free && world.pilot.mode === 'route') world.pilot.set('wind', boat); }
       if (e.type === 'finish' && mine) { this.sound.horn(0.6); this.#finish(e.entry); }

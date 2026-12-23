@@ -79,6 +79,15 @@ export class Stage {
     this.course = new CourseView(this.scene, world.race);
     this.rig.snap = true;
     this.setNight();
+    this.#warm();
+  }
+  /** Prepara adesso i programmi grafici di tutto ciò che c'è in scena, anche nascosto: farlo in regata sarebbe uno scatto. */
+  #warm() {
+    const { renderer } = this;
+    this.camera.updateMatrixWorld();
+    renderer.setRenderTarget(this.composer?.renderTarget1 ?? null);
+    renderer.compile(this.scene, this.camera);
+    renderer.setRenderTarget(null);
   }
   setSky(daytime, cover) { this.sky.set(daytime, cover); this.setNight(); }
   setNight() { const n = this.sky.light.night > 0; this.yachts.forEach((y) => y.setNight(n)); }

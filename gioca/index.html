@@ -7,8 +7,8 @@
 <meta name="claude:search" content="Simulatore di regata 3D su un Class40 o un TP52, in italiano. Si timona, si regolano randa, fiocco e gennaker, si prendono terzaroli e si travasa la zavorra in regate con avversari, partenza, boe e classifica. Funziona su telefono e computer. Barca bianca e arancio su mare blu.">
 <meta name="theme-color" content="#0b1e2b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1e2b'/%3E%3Cpath d='M15 4v19H6z' fill='%23f2f3ee'/%3E%3Cpath d='M17 7l8 16h-8z' fill='%23f07a3a'/%3E%3Cpath d='M5 25h22l-3 4H8z' fill='%23f2f3ee'/%3E%3C/svg%3E">
-  <script type="module" crossorigin src="./assets/index-B7GXUtnP.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CZQflMWx.css">
+  <script type="module" crossorigin src="./assets/index-DPyHMH_g.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BOZBkEzO.css">
 </head>
 <body data-view="boot">
 <div id="scene" aria-hidden="true"></div>
@@ -63,6 +63,7 @@
       </div>
     </fieldset>
     <fieldset id="timerBox"><legend>Attesa prima del via</legend><div class="seg" id="countdown"></div></fieldset>
+    <fieldset id="fineBox"><legend>Penalità</legend><div class="seg" id="penalties"></div><p class="note" id="fineNote"></p></fieldset>
     <fieldset id="levelBox"><legend>Avversari</legend><div class="seg" id="levels"></div>
       <p class="note" id="levelNote"></p>
       <div class="slider" id="rivalsRow"><label for="setRivals">Barche</label><input id="setRivals" type="range" min="1" max="10" step="1"><output id="setRivalsOut"></output></div></fieldset>
@@ -79,7 +80,7 @@
   <section id="race" class="panel" aria-live="off">
     <div class="clock"><strong id="clock">00:00</strong><span id="phase"></span><b id="placing"></b></div>
     <div class="goal"><span id="goalName"></span><b id="goalInfo"></b></div>
-    <span id="penalty"></span>
+    <span id="penalty"></span><button class="mini" id="atone" hidden></button>
   </section>
   <section id="dials" class="panel">
     <button class="main3" id="moreDials" aria-expanded="false" aria-label="Mostra o nascondi gli altri strumenti"><span><small>SOG</small><b id="sog">0.0</b></span><span><small>TWA</small><b id="twa">0</b></span><span><small>TWS</small><b id="tws">0</b></span></button>
@@ -135,7 +136,7 @@
   <details id="help"><summary>Comandi e come si regola la barca</summary>
     <ul class="keys" id="keys"></ul>
     <p>Il tempo di attesa prima del via lo scegli nel menu. La bandiera di classe apre la sequenza, poi sale la bandiera P, che scende all’ultimo minuto. In alto leggi quanto manca alla linea e in quanti secondi ci arrivi. Se al via sei già oltre la linea non devi rientrare: prendi 20 secondi di penalità, più 2 per ogni secondo di anticipo.</p>
-    <p>Precedenze: le mure a sinistra danno strada alle mure a dritta, chi è sopravento a chi è sottovento, chi è dietro a chi è davanti. Chi vira o cambia rotta lascia agli altri il tempo di scostarsi. Alle boe l’interno ha diritto allo spazio se era ingaggiato a tre lunghezze. In un contatto chi ha torto prende 30 secondi.</p>
+    <p>Precedenze: le mure a sinistra danno strada alle mure a dritta, chi è sopravento a chi è sottovento, chi è dietro a chi è davanti. Chi vira o cambia rotta lascia agli altri il tempo di scostarsi. Alle boe l’interno ha diritto allo spazio se era ingaggiato a tre lunghezze. In un contatto chi ha torto prende 30 secondi, oppure due giri se nel menu hai scelto le penalità a giri. Un giro è una virata più una strambata dalla stessa parte. In modo Rotta li fa il pilota appena c’è spazio, altrimenti tocca Fai i giri oppure falli tu col timone. Mentre giri devi tenerti discosto da tutti.</p>
     <p>La tacca sui cursori di randa e fiocco segna la regolazione giusta per il vento apparente del momento. Se lasci troppo, la vela fileggia. Se cazzi troppo, la barca sbanda e rallenta.</p>
     <p>Oltre i 25° di sbandamento la barca rallenta: sposta il peso sopravento o prendi una mano. Sul Class40 il peso è la zavorra d’acqua, sul TP52 è l’equipaggio in falchetta. Le chiazze scure sull’acqua sono raffiche in arrivo.</p>
     <p>La targhetta con la luce dice sempre chi timona. Verde: governa il pilota. Arancio: governi tu. Toccala per scegliere il modo del pilota e correggere la rotta con −10, −1, +1 e +10. Se prendi la barra il pilota si fa da parte, e riprende appena la lasci.</p>

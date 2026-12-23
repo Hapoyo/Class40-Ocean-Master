@@ -17,6 +17,7 @@ export class Controls {
     this.game = game; this.keys = new Set(); this.pad = 0;
     this.#keyboard(); this.#helmPad(); this.#sailPanel();
     $('turn').onclick = () => this.turn();
+    $('atone').onclick = () => { this.game.world.atone = true; this.game.say('Giri di penalità: tieniti lontano dagli altri'); };
     this.pilotSeg = segmented('pilotMode', PILOT_NAMES, (v) => this.setPilot(v));
     $('nudge').onclick = (e) => { const d = +e.target.dataset?.d; if (d) this.nudge(d); };
     $('openSails').onclick = () => this.toggleSails();
@@ -123,6 +124,7 @@ export class Controls {
   pilotStatus() {
     const { world } = this.game, { pilot, player: b } = world, by = world.helm !== 0;
     const twa = (v) => `${Math.round(Math.abs(v))}° al vento, mure a ${v > 0 ? 'dritta' : 'sinistra'}`;
+    if (world.spinning) return ['turn', 'Giri di penalità', world.race.player.owed === 1 ? 'Ultimo giro' : `Ne mancano ${world.race.player.owed}`];
     if (pilot.manoeuvre && !by) return ['turn', pilot.manoeuvre.type === 'tack' ? 'Il pilota vira' : 'Il pilota stramba', `Nuova prua ${pad3(b.twd - pilot.manoeuvre.twa)}°`];
     if (pilot.mode === 'off') return ['off', 'Timoni tu', 'Pilota staccato'];
     if (by) return ['hand', 'Timoni tu', 'Se lasci, riprende il pilota'];

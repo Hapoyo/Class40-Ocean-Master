@@ -197,6 +197,6 @@ export class Lobby {
       return li;
     }));
     const { cfg } = s, pc = cfg ? Math.min(cfg.rivals, FLEET - s.crew.length) : 0;
-    put($('raceCard'), s.late ? 'C’è una regata in corso senza barche libere: entri alla prossima.' : guest && cfg ? `${BOATS[cfg.boat].name}, ${COURSES[cfg.courseId].name.toLowerCase()}, vento ${Math.round(cfg.conditions.tws)} nodi${COURSES[cfg.courseId].legs.length ? `, partenza dopo ${spell(cfg.countdown)}${pc ? `, più ${pc} ${pc === 1 ? 'barca' : 'barche'} del computer` : ''}` : ''}.` : s.hosting ? (s.crew.length > 1 ? 'Guidi tu: scegli percorso, vento e attesa qui sotto, poi dai il via.' : s.open ? 'Guidi tu: scegli percorso e vento. Chi entra lo vedi qui.' : 'Manda il codice agli amici. Puoi uscire dal gioco e tornare: la sala resta tua.') : '');
+    put($('raceCard'), s.late ? 'C’è una regata in corso senza barche libere: entri alla prossima.' : guest && cfg ? `${BOATS[cfg.boat].name}, ${COURSES[cfg.courseId].name.toLowerCase()}, vento ${Math.round(cfg.conditions.tws)} nodi${COURSES[cfg.courseId].legs.length ? `, partenza dopo ${spell(cfg.countdown)}${cfg.penalties === 'giri' ? ', penalità a giri' : ''}${pc ? `, più ${pc} ${pc === 1 ? 'barca' : 'barche'} del computer` : ''}` : ''}.` : s.hosting ? (s.crew.length > 1 ? 'Guidi tu: scegli percorso, vento e attesa qui sotto, poi dai il via.' : s.open ? 'Guidi tu: scegli percorso e vento. Chi entra lo vedi qui.' : 'Manda il codice agli amici. Puoi uscire dal gioco e tornare: la sala resta tua.') : '');
   }
 }

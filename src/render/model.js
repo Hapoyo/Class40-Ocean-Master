@@ -5,8 +5,10 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import class40 from '../assets/class40.glb?url';
-import tp52 from '../assets/tp52.glb?url';
+import { gunzipSync } from 'three/addons/libs/fflate.module.js';
+import { unpack } from '../core/pack.js';
+import class40 from '../assets/class40.glb?pack';
+import tp52 from '../assets/tp52.glb?pack';
 
 const MODELS = { class40, tp52 };
 /** Tipo di superficie: lo legge lo shader in `materials.js`. */
@@ -15,11 +17,14 @@ const KIND = { nonskid: 1, suit: 2, matte: 2, carbon: 3, accent: 4 };
 const PAINT = { accent: 128, suit: 255 };
 
 async function fetchModel(url) {
-  if (url.startsWith('data:')) return Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)).buffer;
+  if (url.startsWith('data:')) return Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0));
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Modello 3D non trovato (HTTP ${response.status}).`);
-  return response.arrayBuffer();
+  return new Uint8Array(await response.arrayBuffer());
 }
+
+/** Alcuni server decomprimono da soli i file gzip: in quel caso arrivano già aperti. */
+const inflate = (bytes) => (bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes);
 
 /** Unisce più mesh dello stesso nodo in una geometria sola. */
 function fuse(meshes) {
@@ -45,7 +50,7 @@ function fuse(meshes) {
 
 /** Carica e verifica il modello: nodi richiesti e misure entro la stazza. Le geometrie sono condivise da tutte le barche. */
 export async function loadModel({ spec, size: rule, nodes }) {
-  const { scene: model } = await new GLTFLoader().parseAsync(await fetchModel(MODELS[spec.id]), '');
+  const { scene: model } = await new GLTFLoader().parseAsync(unpack(inflate(await fetchModel(MODELS[spec.id]))), '');
   const missing = nodes.filter((n) => !model.getObjectByName(n));
   if (missing.length) throw new Error(`Modello 3D incompleto: mancano ${missing.join(', ')}.`);
   const size = new THREE.Box3().setFromObject(model.getObjectByName('BASE_HULL')).getSize(new THREE.Vector3());

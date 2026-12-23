@@ -1,5 +1,35 @@
 # Modifiche
 
+## 6.6.0
+
+### Flotta
+
+- Due barche che si toccano si staccano subito. Prima potevano restare agganciate per minuti, con un contatto ogni 15 secondi.
+- Una virata di scelta si fa solo se c'è spazio, soprattutto nel primo minuto dopo il via.
+- Chi si scosta non cambia più idea a ogni istante e non fa giri completi per evitare qualcuno.
+- Chi vira non si fida di una virata solo annunciata dagli altri. Vale anche per il pilota automatico.
+
+| Bastone, dieci avversari esperti | 6.5.1 | 6.6.0 |
+|---|---|---|
+| Contatti a regata dopo il via, Class40 (12 regate) | 0,67 | 0 |
+| Contatti nella prima bolina, TP52 (12 prove) | 0,42 | 0,25 |
+| Tempo medio alla prima boa, Class40 | 363 s | 355 s |
+| Tempo medio alla prima boa, TP52 | 328 s | 316 s |
+
+I metri oltre la layline restano quelli della 6.5.1, 30-40 in media: nel traffico chi è sottovento deve aspettare che virino gli altri.
+
+### Regolamento
+
+- Penalità a giri, da scegliere nel menu al posto dei secondi: due giri per un contatto, uno per una boa toccata. Li fanno davvero anche gli avversari. In modo Rotta ci pensa il pilota appena c'è spazio, altrimenti si usa il pulsante Fai i giri o il timone.
+- Mentre gira, una barca deve tenersi discosta da tutti. Ogni giro non fatto costa 75 secondi all'arrivo. La partenza anticipata resta in secondi.
+- Spazio a un ostacolo (regola 19): se due barche mure a sinistra incontrano una mure a dritta, quella sottovento fa posto a quella che deve poggiare.
+
+### Fluidità e peso
+
+- Un dispositivo al limite non cambia più risoluzione di continuo: da 43 cambi in dieci minuti a 9 al massimo. Era la causa più probabile degli scatti a Ultra sul telefono.
+- I programmi grafici si preparano tutti prima di salpare.
+- Modelli compressi: il file unico scende da 9 a 3,5 MB. I GLB nel progetto restano interi e modificabili.
+
 ## 6.5.1
 
 ### Avversari

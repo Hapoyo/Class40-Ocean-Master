@@ -1,4 +1,24 @@
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { defineConfig } from 'vite';
+import { pack } from './src/core/pack.js';
+
+/** `import url from 'modello.glb?pack'`: l'indirizzo del modello impacchettato e compresso. */
+function packedModels(single) {
+  let serve = false;
+  return {
+    name: 'packed-models', enforce: 'pre',
+    configResolved(config) { serve = config.command === 'serve'; },
+    load(id) {
+      if (!id.endsWith('.glb?pack')) return null;
+      const file = id.slice(0, -5), source = gzipSync(pack(new Uint8Array(readFileSync(file))), { level: 9 });
+      this.addWatchFile(file);
+      if (serve || single) return `export default 'data:application/octet-stream;base64,${source.toString('base64')}'`;
+      const ref = this.emitFile({ type: 'asset', name: file.split('/').pop().replace('.glb', '.model'), source });
+      return `export default import.meta.ROLLUP_FILE_URL_${ref}`;
+    },
+  };
+}
 
 /** Incorpora script e stili nella pagina: il gioco diventa un solo file apribile con doppio clic. */
 function singleFile() {
@@ -36,5 +56,5 @@ export default defineConfig(({ mode }) => ({
     modulePreload: mode !== 'single' && undefined,
     rollupOptions: mode === 'single' ? { output: { inlineDynamicImports: true } } : undefined,
   },
-  plugins: mode === 'single' ? [stripSource, singleFile()] : [stripSource],
+  plugins: [packedModels(mode === 'single'), stripSource, ...(mode === 'single' ? [singleFile()] : [])],
 }));

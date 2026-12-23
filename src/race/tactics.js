@@ -11,7 +11,7 @@ const EVERY = 2.5;                       // s fra un esame e l'altro
 const SIGHT = 90, STEP = 6;              // s guardati avanti e passo
 const WAIT = [0, 15, 30, 50, 75, Infinity]; // s dopo cui si cambia bordo nelle prove
 const COST = { up: 7, down: 8 };         // s persi in una virata e in una strambata
-const CORNER = 6;                                               // s di rischio a finire nell'angolo del campo: lì non si sfruttano più i salti e non c'è spazio per virare
+const CORNER = 6;                         // s di rischio a finire nell'angolo del campo: lì non si sfruttano più i salti e non c'è spazio per virare
 const NEAR = 260;                        // m entro cui la scia di un'altra barca conta
 
 export class Tactician {

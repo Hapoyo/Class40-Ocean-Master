@@ -59,6 +59,13 @@ test('ritmo: pochi fotogrammi quando bastano, qualunque sia lo schermo', () => {
   assert.equal(new Pacer().due(1e6, 0), 0);
 });
 
+test('ritmo: un dispositivo al limite non fa su e giù con la risoluzione', () => {
+  // Regge il ritmo solo da un gradino sotto: ogni cambio di risoluzione si vede come uno scatto.
+  const p = new Pacer(); let changes = 0;
+  for (let t = 0; t < 600;) { const dt = p.level === 0 ? 1 / 40 : 1 / 60; t += dt; if (p.judge(dt, 60)) changes++; }
+  assert.ok(changes <= 9, `${changes} cambi in dieci minuti`); assert.equal(p.level, 1);
+});
+
 test('ritmo: riduce la risoluzione a gradi, poi la qualità, e risale quando può', () => {
   const p = new Pacer(), feed = (dt, s) => { const out = []; for (let t = 0; t < s; t += dt) { const v = p.judge(dt, 30); if (v) out.push(v); } return out; };
   assert.deepEqual(feed(1 / 30, 20), []); assert.equal(p.scale, 1);

@@ -51,8 +51,14 @@ function foresee(entry, race, env) {
   const c = entry.foreseen;
   if (c && race.clock - c.at < 0.2 && race.clock >= c.at) return c.path;
   const path = roll(entry.boat, entry.intent ?? null, !!entry.easing, env.tws, env.twd, c?.path);
-  entry.foreseen = { at: race.clock, path };
+  entry.foreseen = { at: race.clock, path, straight: c?.straight };
   return path;
+}
+
+/** Se un'altra barca ha solo annunciato la virata potrebbe rinunciare: ecco dove andrebbe tirando dritto. */
+function undecided({ boat, intent, foreseen }, env) {
+  if (!Number.isFinite(intent) || Math.abs(boat.twa) < 36 || Math.sign(angleDiff(env.twd, intent)) === Math.sign(boat.twa)) return null;
+  return (foreseen.straight = roll(boat, boat.heading, false, env.tws, env.twd, foreseen.straight));
 }
 
 /** Due barche ferme una contro l'altra: chi ha la prua addosso molla le vele e poggia, l'altra riparte. */
@@ -67,16 +73,34 @@ function stuck({ boat }, near) {
 }
 
 /**
- * Rotta da tenere davvero, volendo andare per `want`. Ritorna { heading, luff, urgent, risk }.
- * `hold`: rotta scelta l'ultima volta, per non cambiare idea a ogni istante.
+ * Due scafi a contatto si staccano subito: chi è a destra accosta a destra, chi è a sinistra a sinistra, qualunque
+ * fosse la rotta voluta. Altrimenti ognuna spinge contro l'altra e restano agganciate.
  */
-export function lookAhead(entry, race, env, want, { luff = false, last = null, span = 0.2 } = {}) {
+function part(entry, near, env) {
+  const { boat } = entry, here = roll(boat, null, true, 0, 0);
+  for (const { other, path } of near) {
+    if (gap(path, here, 0) > 0.7) continue;
+    const at = angleDiff(bearing(boat.x, boat.z, other.x, other.z), boat.heading), between = angleDiff(other.heading, boat.heading);
+    if (Math.abs(between) > 100) continue; // di controbordo si sfilano da sole
+    const away = at > 0 ? -1 : 1, ramming = Math.abs(at) < 40 && other.speed < boat.speed + 1;
+    let heading = wrap360(boat.heading + between / 2 + away * (Math.abs(at) > 140 ? 0 : 28));
+    const twa = angleDiff(env.twd, heading); if (Math.abs(twa) < 34) heading = wrap360(env.twd - (Math.sign(boat.twa) || 1) * 36); // nel vento ci si fermerebbe addosso
+    return { heading, luff: ramming, urgent: true, risk: 500 };
+  }
+  return null;
+}
+
+/**
+ * Rotta da tenere davvero, volendo andare per `want`. Ritorna { heading, luff, urgent, risk }.
+ * `last`: scelta precedente, per non cambiare idea a ogni istante. `ask`: basta sapere quanto rischia `want`.
+ */
+export function lookAhead(entry, race, env, want, { luff = false, last = null, span = 0.2, ask = false } = {}) {
   const { boat } = entry, near = [], early = -race.clock, { ship, nose } = race;
   BEAM = ship.contour.widest + 0.07; HALF = nose - BEAM;
   for (const o of race.entries) {
     if (o === entry || Math.abs(o.boat.x - boat.x) > SEE || Math.abs(o.boat.z - boat.z) > SEE) continue;
     const yields = race.umpire.duty(entry, o).entry === entry || o.finished, human = !!o.human;
-    near.push({ other: o.boat, path: foresee(o, race, env), yields, human });
+    near.push({ other: o.boat, path: foresee(o, race, env), straight: ask || entry.human ? undecided(o, env) : null, yields, human });
   }
   const floats = race.floats.filter((f) => Math.hypot(f.x - boat.x, f.z - boat.z) < 90);
   const free = { heading: want, luff, urgent: false, risk: 0 }; // via libera
@@ -84,6 +108,9 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null, s
 
   const locked = stuck(entry, near);
   if (locked) return locked === 'spinge' ? { heading: wrap360(env.twd - (Math.sign(boat.twa) || 1) * 80), luff: true, urgent: true, risk: 999 } : { ...free, luff: false };
+
+  const apart = part(entry, near, env);
+  if (apart) return apart;
 
   // A virata iniziata si finisce: tornare indietro o fermarsi nel vento è peggio.
   const turning = Math.abs(boat.twa) < 36 && Math.abs(angleDiff(env.twd, want)) > 30;
@@ -100,6 +127,7 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null, s
       const water = firm ? (escape ? 2.5 : 1.2) : !yields ? 2.5 : turned ? (o.human ? 11 : 9) : 7 + (o.human ? 2 : 0), until = !firm || escape ? HORIZON : Math.abs(o.other.yawRate) > 2.5 ? HOPE : ACT;
       for (let t = 1, i = 5; t <= until; t++, i += 5) {
         let d = gap(path, o.path, i);
+        if (turned && o.straight) d = Math.min(d, gap(path, o.straight, i)); // non ci si fida di una virata solo annunciata
         if (d > water + 8) continue;
         if (yields && d > 0) { // davanti alla prua dell'altra serve molta più acqua che dietro
           const rx = path[i] - o.path[i], rz = path[i + 1] - o.path[i + 1], ahead = rx * o.path[i + 2] + rz * o.path[i + 3], off = Math.abs(rx * -o.path[i + 3] + rz * o.path[i + 2]);
@@ -122,20 +150,22 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null, s
   const pinned = Math.sign(wanted) !== tack && !turning, waited = pinned ? last?.waited ?? 0 : 0; // da quanto si vorrebbe virare e non si può
   const base = danger(want, luff, Infinity, false);
   if (base < 1) return free;
+  if (ask) return { ...free, urgent: true, risk: base };
   let best = { ...free, risk: base, cost: base < 1 ? base : danger(want, luff, Infinity) }; // chi si deve scostare guarda la via d'uscita fino in fondo
   const test = (heading, ease, price) => {
     if (price >= best.cost) return;
-    const risk = danger(heading, ease, best.cost + 5 - price), cost = risk + price - (last && last.luff === ease && Math.abs(angleDiff(last.heading, heading)) < 6 ? 5 : 0);
+    const risk = danger(heading, ease, best.cost + 5 - price), cost = risk + price - (last && last.luff === ease && Math.abs(angleDiff(last.heading, heading)) < 6 ? (pinned && Math.sign(angleDiff(env.twd, heading)) === tack ? 0 : 12) : 0); // cambiare idea a ogni istante è il modo migliore per toccarsi
     if (cost < best.cost) best = { heading, luff: ease, urgent: true, risk, cost };
   };
   const flip = turning ? 90 : near.some((o) => o.yields) ? 28 : 60; // chi ha diritto non si butta in virata
   const price = (heading) => {
     const twa = angleDiff(env.twd, heading), off = Math.abs(angleDiff(heading, want)), other = Math.sign(twa) !== tack;
     if (Math.abs(twa) < 34) return 60 + off;
+    const round = !turning && Math.abs(angleDiff(heading, boat.heading)) > 125 ? 80 : 0; // un giro quasi completo non è una scansata
     if (!other && Math.sign(wanted) !== tack) return 14 + Math.min(30, waited * 1.5) + Math.abs(angleDiff(heading, boat.heading)) * 0.4; // si rimanda la manovra, ma non all'infinito
     // Chi ha diritto, se deve scostarsi, orza: poggiando andrebbe addosso a chi gli passa di poppa.
     const down = holding && !other && Math.abs(twa) > Math.abs(wanted) + 1 ? 30 : 0;
-    return off * 0.45 + down + (other && Math.sign(wanted) === tack ? flip : 0);
+    return off * 0.45 + down + round + (other && Math.sign(wanted) === tack ? flip : 0);
   };
   const holding = !turning && !near.some((o) => o.yields);
   const steady = wrap360(Math.abs(boat.twa) < 36 ? env.twd - tack * 42 : boat.heading);

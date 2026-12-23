@@ -1,6 +1,6 @@
 /** Preferenze e primati salvati nel browser. Se lo spazio locale è bloccato il gioco funziona lo stesso. */
 const KEY = 'class40-ocean-master';
-const DEFAULTS = { version: 3, courseId: 'bastone', wind: 14, swell: 0.6, swellFrom: 'traverso', current: 0.3, currentFrom: 'traverso', level: 'esperto', rivals: 10, countdown: 300, boat: 'class40', daytime: 'giorno', quality: null, fps: null, sound: true, trim: true, crew: true, seenHelp: false, hud: 'auto', name: '', mode: 'solo', records: {} };
+const DEFAULTS = { version: 3, courseId: 'bastone', wind: 14, swell: 0.6, swellFrom: 'traverso', current: 0.3, currentFrom: 'traverso', level: 'esperto', rivals: 10, countdown: 300, penalties: 'secondi', boat: 'class40', daytime: 'giorno', quality: null, fps: null, sound: true, trim: true, crew: true, seenHelp: false, hud: 'auto', name: '', mode: 'solo', records: {} };
 
 export function loadSettings(store = safeStore()) {
   try {

@@ -4,6 +4,7 @@ import { Navigator, steerTo } from '../sim/nav.js';
 import { Crew, autoTrim } from '../sim/sails.js';
 import { lookAhead } from './planner.js';
 import { Tactician } from './tactics.js';
+import { Penance } from './turns.js';
 import { alongLine, lineSide, roundingPoint } from './course.js';
 
 /**
@@ -33,6 +34,7 @@ function timeToLine(boat, gap, env, twa) {
   for (let left = gap; left > 0 && t < 90; t++) { v = Math.max(0.5, v + (t < sheets ? -0.002 * v * v : 0.011 * (goal * goal - v * v))); left -= v * made; if (left < 0) t += left / (v * made); }
   return t;
 }
+const CROWD = 75;  // s dopo il via in cui la flotta è ancora ammassata
 const LAUNCH = 55; // secondi di bolina verso la linea prima del via
 
 export class Skipper {
@@ -42,9 +44,9 @@ export class Skipper {
     this.think = -turn * THINK; // a turno: non decidono tutti nello stesso istante
     this.slot = slot; this.startDelay = startDelay;
     this.patrol = patrol; this.reach = slot > 0 ? -1 : 1; this.phase = 'attesa'; // prima del via
-    this.nav = new Navigator({ minHold: expert ? Infinity : minHold }); // l'esperto cambia bordo quando lo dice il tattico
+    this.nav = new Navigator({ minHold: expert ? Infinity : minHold, lead: expert ? 3 : 0 }); // l'esperto cambia bordo quando lo dice il tattico
     this.tactician = expert ? new Tactician(turn, slot) : null;
-    this.crew = new Crew(); this.twsSmooth = null; this.avoid = 0; this.luff = false;
+    this.crew = new Crew(); this.penance = new Penance(); this.twsSmooth = null; this.avoid = 0; this.luff = false;
   }
 
   /** Prossimo punto utile sul percorso per la voce di regata `entry`. */
@@ -80,7 +82,9 @@ export class Skipper {
     this.twsSmooth = this.twsSmooth === null ? env.tws : this.twsSmooth + (env.tws - this.twsSmooth) * Math.min(1, dt / 20);
     const racing = race.clock >= 0;
     // Le decisioni si prendono cinque volte al secondo, la barra si muove sempre.
-    this.crew.update(dt, boat, this.twsSmooth, planningTwa(entry, race, env.twd), { allowFlying: racing, ballast: race.clock > -40 ? null : 0 });
+    this.crew.update(dt, boat, this.twsSmooth, planningTwa(entry, race, env.twd), { allowFlying: racing && !this.penance.dousing, ballast: race.clock > -40 ? null : 0 });
+    const spin = this.penance.update(dt, entry, race);
+    if (spin !== null) { this.luff = false; this.choice = null; this.nav.reset(); entry.intent = null; entry.easing = false; boat.rudderCmd = spin; this.trim(dt, boat); return; }
     const { heading, urgent } = this.#decide(dt, entry, race, env, race.clock < 0);
     entry.intent = heading; entry.easing = this.luff;
     boat.rudderCmd = steerTo(boat, heading, urgent ? 0.08 : 0.05);
@@ -167,10 +171,15 @@ export class Skipper {
     const target = Skipper.destination(entry, race.course);
     const key = entry.started ? entry.leg : lineSide(race.course, entry.boat.x, entry.boat.z) > 4 ? 'back' : 'start';
     if (key !== this.legKey) { this.legKey = key; this.nav.reset(); }
-    if (this.tactician) { if (this.tactician.advise(dt, entry, race, env, this.nav, target)) this.nav.escape(); }
+    if (this.tactician) { if (this.tactician.advise(dt, entry, race, env, this.nav, target) && this.#room(entry, race, env)) this.nav.escape(); }
     else this.#cleanAir(dt, entry, race, env);
     this.plan = this.nav.plan(entry.boat, target, { ...env, current: race.current }, dt);
     return this.plan.heading;
+  }
+  /** Una virata di scelta si fa solo se c'è spazio: se no si riprova fra poco. */
+  #room(entry, race, env) {
+    const best = entry.boat.spec.polar.targets(env.tws)[this.nav.mode === 'up' ? 'up' : 'down'].twa;
+    return lookAhead(entry, race, env, wrap360(env.twd + this.nav.tack * best), { ask: true }).risk < (race.clock < CROWD ? 1 : 200); // nel mucchio della partenza serve spazio vero, dopo basta non toccarsi
   }
   /** Nella coperta di un avversario, di bolina, si cerca aria pulita sull'altro bordo. */
   #cleanAir(dt, entry, race, env) {

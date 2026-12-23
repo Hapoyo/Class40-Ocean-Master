@@ -6,6 +6,7 @@ import { collideHulls, Float } from '../sim/bodies.js';
 import { MARK_RADIUS, buildCourse, crossesLine, lineSide, roundsMark } from './course.js';
 import { Skipper } from './skipper.js';
 import { Umpire } from './rules.js';
+import { TURNS, UNDONE, cleanPenalty, countTurn } from './turns.js';
 
 /** Attese possibili prima del via, in secondi. */
 export const COUNTDOWNS = { 60: '1 min', 120: '2 min', 180: '3 min', 300: '5 min', 600: '10 min' };
@@ -46,12 +47,13 @@ const FEND = 0.9; // m/s di scarto quando ci si respinge da fermi
 const HARD_HIT = 3200; // N·s oltre i quali l'attrezzatura si danneggia
 
 export class Race {
-  constructor({ courseId = 'bastone', twd = 0, tws = 14, level = 'esperto', rivals = 4, seed = 11, current = { speed: 0, dir: 0 }, crew = [{ id: 'io', name: 'Tu' }], me = crew[0].id, countdown = 300, ship = class40 } = {}) {
+  constructor({ courseId = 'bastone', twd = 0, tws = 14, level = 'esperto', rivals = 4, seed = 11, current = { speed: 0, dir: 0 }, crew = [{ id: 'io', name: 'Tu' }], me = crew[0].id, countdown = 300, ship = class40, penalties = 'secondi' } = {}) {
     this.ship = ship; this.nose = ship.length / 2; const k = ship.length / 12.19; // spazi in proporzione alla barca
     this.free = courseId === 'libera';
     const others = this.free ? 0 : Math.max(0, Math.min(rivals, RIVALS.length, FLEET - crew.length));
     this.course = buildCourse(courseId, twd, crew.length + others, k);
     this.referee = true; // chi decide i contatti: online lo fa solo chi ha aperto la sala
+    this.turns = cleanPenalty(penalties) === 'giri'; // contatti e boe si scontano girando, l'anticipo resta in secondi
     this.umpire = new Umpire(this);
     this.calls = [];     // ultime decisioni, da trasmettere agli altri
     this.countdown = cleanCountdown(countdown); this.signals = this.free ? [] : signalsFor(this.countdown);
@@ -92,7 +94,7 @@ export class Race {
       const slot = slotOf(n);
       this.entries.push({
         ...data, slot, boat: new Boat({ spec: ship, light, ...place(n), ...rig, skill }), skipper: new Skipper({ slot, startDelay, minHold: 35 + random() * 50, patrol: 10 + random() * 60, turn: n / total, expert }),
-        leg: 0, started: this.free, ocs: false, finished: false, time: null, penalty: 0, splits: [], lastContact: -1e9, lastMark: -1e9,
+        leg: 0, started: this.free, ocs: false, finished: false, time: null, penalty: 0, owed: 0, spin: 0, splits: [], lastContact: -1e9, lastMark: -1e9,
         remote: false, fresh: false, // online: governata altrove, e notizie recenti
       });
     };
@@ -113,6 +115,7 @@ export class Race {
     if (previous < 0 && this.clock >= 0) this.#gun();
     for (const s of this.signals) if (previous < -s.at + 1e-6 && this.clock >= -s.at + 1e-6) this.emit('signal', null, { signal: s });
     this.entries.forEach((e, i) => { if (!e.finished && !(e.remote && e.fresh)) this.#progress(e, before[i]); });
+    for (const e of this.entries) if (countTurn(e)) this.emit('turned', e, { left: e.owed });
     this.umpire.step(dt);
     this.#contacts();
   }
@@ -147,6 +150,7 @@ export class Race {
       }
     } else if (crossesLine(this.course, a, b) === -1) {
       e.finished = true;
+      e.undone = e.owed; e.penalty += e.owed * UNDONE; e.owed = 0; // i giri non fatti si pagano cari
       e.time = this.clock + e.penalty;
       this.emit('finish', e);
     }
@@ -174,10 +178,11 @@ export class Race {
   }
   /** Decisione su un contatto. La penalità la segna solo chi governa davvero la barca in torto. */
   sentence(guilty, other, rule, seconds, n = null) {
-    if (!(guilty.remote && guilty.fresh)) guilty.penalty += seconds;
+    const turns = this.turns && seconds > 0 ? TURNS.contact : 0;
+    if (!(guilty.remote && guilty.fresh)) { if (turns) guilty.owed += turns; else guilty.penalty += seconds; }
     // Anche chi la riceve la ricorda: se domani guida lui, il conto prosegue da lì.
     if (this.referee || n) { this.calls.push({ n: n ?? (this.calls.at(-1)?.n ?? 0) + 1, who: guilty.id, other: other.id, rule, seconds }); if (this.calls.length > 6) this.calls.shift(); }
-    this.emit('contact', guilty, { other, rule, seconds });
+    this.emit('contact', guilty, { other, rule, seconds: turns ? 0 : seconds, turns });
   }
   #bump(e, f) {
     const hit = f.collide(e.boat);
@@ -185,8 +190,8 @@ export class Race {
     if (hit.impulse > 30) this.emit('hit', e, { float: f, impulse: hit.impulse, x: hit.x, z: hit.z });
     if (e.finished || this.clock < 0 || this.clock - e.lastMark < 20 || (e.remote && e.fresh)) return;
     e.lastMark = this.clock;
-    e.penalty += PENALTY.mark;
-    this.emit('touch', e, { mark: f.mark, seconds: PENALTY.mark });
+    if (this.turns) e.owed += TURNS.mark; else e.penalty += PENALTY.mark;
+    this.emit('touch', e, { mark: f.mark, seconds: this.turns ? 0 : PENALTY.mark, turns: this.turns ? TURNS.mark : 0 });
   }
 
   /** Prima del via: metri dalla prua alla linea e secondi per raggiungerla alla velocità di adesso (null se non ci si avvicina). */
@@ -209,7 +214,7 @@ export class Race {
     return [...this.entries].sort((a, b) => {
       if (a.finished && b.finished) return a.time - b.time;
       if (a.finished !== b.finished) return a.finished ? -1 : 1;
-      return (this.remaining(a) + a.penalty * 3) - (this.remaining(b) + b.penalty * 3);
+      return (this.remaining(a) + (a.penalty + a.owed * 30) * 3) - (this.remaining(b) + (b.penalty + b.owed * 30) * 3);
     }).map((entry, i) => ({ entry, place: i + 1 }));
   }
 }

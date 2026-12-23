@@ -68,10 +68,13 @@ export class Hud {
       put($('goalName'), goal.name);
       put($('goalInfo'), `${pad3(bearing(b.x, b.z, goal.x, goal.z))}° ${range(distance(b.x, b.z, goal.x, goal.z))}`);
     } else { put($('goalName'), race.free ? 'Nessuna rotta' : ''); put($('goalInfo'), ''); }
-    if (race.free) { put($('placing'), ''); put($('penalty'), ''); } else {
+    if (race.free) { put($('placing'), ''); put($('penalty'), ''); $('atone').hidden = true; } else {
       const place = race.standings().find((s) => s.entry === e).place;
       put($('placing'), before ? '' : `${place}ª di ${race.entries.length}`);
-      put($('penalty'), e.penalty ? `Penalità +${e.penalty} s` : '');
+      const turns = e.owed ? `${e.owed === 1 ? 'Un giro' : `${e.owed} giri`} da fare` : '';
+      put($('penalty'), [turns, e.penalty ? `Penalità +${e.penalty} s` : ''].filter(Boolean).join(' · '));
+      // Il pulsante serve solo se il pilota non ci pensa già da sé.
+      $('atone').hidden = !e.owed; put($('atone'), world.spinning ? 'Sto girando' : world.pilot.mode === 'route' ? 'Gira subito' : 'Fai i giri'); $('atone').disabled = !!world.spinning;
     }
   }
   /** Nomi sopra le barche degli altri giocatori. */

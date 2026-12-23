@@ -1,12 +1,13 @@
 /**
  * Regole di Regata fra due barche, parte 2 delle RRS, ridotte a ciò che il gioco può vedere:
  * 10 mure opposte, 11 ingaggiate sulle stesse mure, 12 non ingaggiate, 13 in virata, 15 e 16 dare spazio
- * quando si acquista la precedenza o si cambia rotta, 18 spazio alla boa.
+ * quando si acquista la precedenza o si cambia rotta, 18 spazio alla boa, 19 spazio a un ostacolo, 21 chi sta facendo i giri.
  * Le stesse funzioni servono agli avversari per decidere e al comitato per giudicare.
  */
 import { KN, angleDiff, headingVec } from '../core/math.js';
 import { class40 } from '../boats/class40.js';
 import { hullContact } from '../sim/bodies.js';
+import { atoning } from './turns.js';
 
 const ZONE = 3; // raggio della zona attorno alla boa, in lunghezze
 const lengthOf = (b) => (b.spec ?? class40).length;
@@ -102,10 +103,27 @@ export class Umpire {
 
   /** Voce di regata che deve tenersi discosta adesso, con il motivo. */
   duty(a, b) {
+    if (atoning(a) !== atoning(b)) return { entry: atoning(a) ? a : b, rule: 'stava facendo i giri' };
     const owner = this.room.get(this.#key(a, b));
     if (owner && !a.boat.tacking && !b.boat.tacking) return { entry: owner === a ? b : a, rule: 'spazio alla boa' };
-    const { boat, rule } = keepClear(a.boat, b.boat);
-    return { entry: boat === a.boat ? a : b, rule };
+    const { boat, rule } = keepClear(a.boat, b.boat), upper = boat === a.boat ? a : b, lower = upper === a ? b : a;
+    if (rule === 'sopravento' && this.#obstacle(upper, lower)) return { entry: lower, rule: 'spazio all’ostacolo' };
+    return { entry: upper, rule };
+  }
+  /**
+   * Spazio a un ostacolo (RRS 19). Due barche ingaggiate mure a sinistra incontrano una mure a dritta: per entrambe è un ostacolo.
+   * Se quella sopravento deve poggiare per passarle di poppa, quella sottovento le fa posto anche se avrebbe diritto.
+   */
+  #obstacle(upper, lower) {
+    if (side(upper.boat) > 0 || upper.boat.tacking || lower.boat.tacking || upper.zone || lower.zone || !this.#mark(upper)) return false; // alla boa vale la 18, sulla linea la 10
+    const reach = lengthOf(upper.boat) * 5;
+    return this.race.entries.some((o) => {
+      if (o === upper || o === lower || o.finished || o.boat.tacking || side(o.boat) < 0) return false;
+      const dx = o.boat.x - upper.boat.x, dz = o.boat.z - upper.boat.z;
+      if (Math.hypot(dx, dz) > reach || Math.hypot(o.boat.x - lower.boat.x, o.boat.z - lower.boat.z) > reach + lengthOf(upper.boat)) return false;
+      const [fx, fz] = headingVec(upper.boat.heading);
+      return dx * fx + dz * fz > -lengthOf(upper.boat) / 2 && closestApproach(upper.boat, o.boat, 8).range < lengthOf(upper.boat) * 1.3;
+    });
   }
   /** Chi ha torto in un contatto, compresi i casi in cui la precedenza non basta. */
   judge(a, b) {

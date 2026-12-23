@@ -29,8 +29,9 @@ function crab(course, speed, leeway, current) {
  * o su uno scarso netto, mai per oscillazioni momentanee.
  */
 export class Navigator {
-  constructor({ minHold = 40, overstand = 2 } = {}) {
-    this.minHold = minHold; this.overstand = overstand; this.reset();
+  /** `lead`: secondi di anticipo sulla layline, perché anche virando si va avanti. */
+  constructor({ minHold = 40, overstand = 2, lead = 0 } = {}) {
+    this.minHold = minHold; this.lead = lead; this.overstand = overstand; this.reset();
   }
   reset() { this.tack = 0; this.held = 1e9; this.meanTwd = null; }
 
@@ -51,7 +52,7 @@ export class Navigator {
       const limit = mode === 'up' ? upLimit : downLimit;
       if (!this.tack || this.mode !== mode) this.tack = this.#firstTack(boat, rel, mode);
       const onLayline = mode === 'up'
-        ? this.tack * rel <= -(limit - 1) + (range < 60 ? 12 : 0)
+        ? this.tack * (this.lead && range > 90 ? this.#soon(boat, target, twd) : rel) <= -(limit - 1) + (range < 60 ? 12 : 0)
         : this.tack * rel < 0 && Math.abs(rel) <= limit + 1;
       // Scarso: sull'altro bordo si guadagna decisamente di più.
       const shift = angleDiff(twd, this.meanTwd) * this.tack;
@@ -71,6 +72,11 @@ export class Navigator {
     return { heading, mode, bearing: brg, range, vmg: made, eta: range / (made * KN), tack: this.tack, twa: angleDiff(twd, heading) };
   }
   /** Cambia bordo su richiesta, per uscire dalla coperta. */
+  /** Angolo al vento dell'obiettivo visto da dove si sarà fra `lead` secondi. */
+  #soon(boat, target, twd) {
+    const c = rad(boat.cog), run = boat.sog * KN * this.lead;
+    return angleDiff(twd, bearing(boat.x + Math.sin(c) * run, boat.z - Math.cos(c) * run, target.x, target.z));
+  }
   escape() { if (this.tack) this.#switch(-this.tack); }
   #switch(tack) { this.tack = tack; this.held = 0; }
   #firstTack(boat, rel, mode) {

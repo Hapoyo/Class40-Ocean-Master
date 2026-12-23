@@ -14,7 +14,7 @@ export const AID_COST = { trim: 0.02, crew: 0.01, route: 0.01 };
 
 export class World {
   /** conditions: { tws, twd, gust, shift, hs, tp, waveFrom, swell: { hs, tp, from }, currentSpeed, currentDir } */
-  constructor({ conditions, courseId, level, rivals, seed = 11, crew, me, countdown, boat = 'class40' }) {
+  constructor({ conditions, courseId, level, rivals, seed = 11, crew, me, countdown, penalties, boat = 'class40' }) {
     this.ship = BOATS[boat] ?? BOATS.class40; // tutte le barche in acqua sono della stessa classe
     this.conditions = { ...conditions };
     const c = this.conditions;
@@ -22,7 +22,7 @@ export class World {
     this.current = { speed: c.currentSpeed ?? 0, dir: c.currentDir ?? 0 };
     this.sea = new Sea({ ...this.#seaState(), seed });
     this.base = seaFromWind(c.tws);
-    this.race = new Race({ courseId, twd: c.twd, tws: c.tws, level, rivals, seed, current: this.current, crew, me, countdown, ship: this.ship });
+    this.race = new Race({ courseId, twd: c.twd, tws: c.tws, level, rivals, seed, current: this.current, crew, me, countdown, penalties, ship: this.ship });
     this.race.forecast = (x, z, ahead) => this.wind.at(x, z, ahead); // ciò che si legge sull'acqua
     this.pilot = new Pilot();
     this.assist = { trim: true, crew: false };
@@ -175,7 +175,7 @@ export class World {
       const m = this.pilot.manoeuvre, racing = this.race.free || this.race.clock > -40;
       // Prima del via si gira spesso: niente vele volanti e zavorra vuota fino al lancio.
       const ballast = !racing ? 0 : m?.type === 'tack' && boat.ballastTarget ? Math.sign(m.twa) : null;
-      this.crew.update(dt, boat, this.twsSmooth, planningTwa(entry, this.race, this.air.twd), { ballast, allowFlying: this.race.free || this.race.clock >= 0 });
+      this.crew.update(dt, boat, this.twsSmooth, planningTwa(entry, this.race, this.air.twd), { ballast, allowFlying: (this.race.free || this.race.clock >= 0) && !entry.skipper.penance.dousing });
     }
     if (this.helm) { this.steered = true; this.pilot.manoeuvre = null; }
     else if (this.steered) {
@@ -185,10 +185,17 @@ export class World {
     }
     const { skipper } = entry;
     skipper.luff = false;
+    // Giri di penalità: il pilota in rotta li fa da solo appena c'è spazio, negli altri modi quando chi gioca lo chiede.
+    if (this.helm || !entry.owed) this.atone = false;
+    const spin = !this.helm && entry.owed && (this.atone || this.pilot.mode === 'route') ? skipper.penance.update(dt, entry, this.race, this.atone) : (skipper.penance.stop(), null);
+    if (spin !== null && !this.spinning) this.pilot.manoeuvre = null;
+    if (this.spinning && spin === null) { this.pilot.navigator.reset(); this.safe = null; if (this.pilot.mode === 'heading') this.pilot.target = this.spinHeading; }
+    if (!this.spinning) this.spinHeading = Math.round(boat.heading) % 360;
+    this.spinning = spin !== null;
     this.starting = this.pilot.mode === 'route' && !this.waypoint && !this.race.free && this.race.clock < 0;
-    const auto = this.helm ? null : this.starting && !this.pilot.manoeuvre ? this.pilot.follow(boat, skipper.start(dt, entry, this.race, this.air))
+    const auto = this.helm ? null : this.spinning ? spin : this.starting && !this.pilot.manoeuvre ? this.pilot.follow(boat, skipper.start(dt, entry, this.race, this.air))
       : this.pilot.update(boat, dt, this.destination(), { ...this.air, current: this.current }, this.race.free ? null : (want) => this.#lookout(dt, entry, want));
-    entry.intent = this.pilot.course; entry.easing = skipper.luff; // a mano nessuno sa dove andrai: gli altri guardano come giri
+    entry.intent = this.spinning ? null : this.pilot.course; entry.easing = skipper.luff; // a mano nessuno sa dove andrai: gli altri guardano come giri
     boat.rudderCmd = auto ?? this.helm;
     boat.skill = 1 - (this.assist.trim ? AID_COST.trim : 0) - (this.assist.crew ? AID_COST.crew : 0) - (this.pilot.mode === 'route' ? AID_COST.route : 0);
     if (this.assist.trim && this.pilot.manoeuvre?.type !== 'gybe') skipper.trim(dt, boat);
