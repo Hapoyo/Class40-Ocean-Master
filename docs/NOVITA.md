@@ -8,6 +8,7 @@
 - **Rivedi la regata.** Le tracce di tutti, il tempo avanti e indietro, e i secondi persi uno per uno: partenza, virate, layline, raffiche mancate.
 - **Campionato.** Tre, cinque o sette prove con vento e percorso che cambiano, da solo o con gli amici. Dalla quarta si scarta la peggiore.
 - **Schermata Home.** Il gioco parte a tutto schermo come un'app e da solo va anche senza rete.
+- **Laghi.** Si naviga anche sul Garda, sul Maggiore, a Bracciano, sul Trasimeno e su molti altri.
 - In poppa la visuale passa sopravento: il gennaker si vede quasi tutto.
 - I percorsi pronti sono due, il bastone a uno e a due giri.
 

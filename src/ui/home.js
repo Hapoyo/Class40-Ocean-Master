@@ -6,7 +6,7 @@ let offer = null; // invito del browser, dove c'è
 
 export function offerHome() {
   if (!import.meta.env.PROD || !__WEB__ || window.claude || !isSecureContext) return;
-  navigator.serviceWorker?.register('./sw.js').catch(() => { /* senza, si gioca lo stesso con la rete */ });
+  navigator.serviceWorker?.register('./sw.js').then((r) => r.update()).catch(() => { /* senza, si gioca lo stesso con la rete */ });
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const refresh = () => {
     $('homeBox').hidden = alone() || (!offer && !apple); $('install').hidden = !offer;

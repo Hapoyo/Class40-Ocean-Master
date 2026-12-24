@@ -35,7 +35,7 @@ class Game {
   constructor() {
     this.settings = loadSettings();
     this.state = 'boot'; this.warp = 1; this.last = performance.now(); this.tickUi = 0;
-    this.lands = new Lands(); this.tape = null;
+    this.lands = new Lands(undefined, () => import('./geo/mondo.js').then((m) => m.loadAtlas())); this.tape = null;
   }
   get active() { return this.state === 'sail'; }
   /** Regata fra amici in corso: il tempo è comune, quindi niente pausa né accelerazione. */

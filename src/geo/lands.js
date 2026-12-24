@@ -6,13 +6,14 @@ const KEEP = 4;
 const key = ({ lat, lon }) => `${lat.toFixed(4)},${lon.toFixed(4)}`;
 
 export class Lands {
-  constructor(tiles = new Tiles()) { this.tiles = tiles; this.known = new Map(); this.broken = new Set(); }
+  /** `atlas`: funzione che carica l'atlante, con cui si riconosce dove i rilievi hanno il mare alla quota sbagliata. */
+  constructor(tiles = new Tiles(), atlas = async () => null) { this.tiles = tiles; this.atlas = atlas; this.known = new Map(); this.broken = new Set(); }
   /** Terra attorno a un posto. Rifiuta se i rilievi non si raggiungono; si può riprovare. */
   get(place) {
     const k = key(place), known = this.known.get(k);
     if (known) return known.promise;
     const item = { land: null };
-    item.promise = loadLand(this.tiles, place).then((land) => { this.broken.delete(k); return (item.land = land); }).catch((error) => { this.known.delete(k); this.broken.add(k); throw error; });
+    item.promise = loadLand(this.tiles, place, this.atlas().catch(() => null)).then((land) => { this.broken.delete(k); return (item.land = land); }).catch((error) => { this.known.delete(k); this.broken.add(k); throw error; });
     this.known.set(k, item);
     while (this.known.size > KEEP) this.known.delete(this.known.keys().next().value);
     return item.promise;

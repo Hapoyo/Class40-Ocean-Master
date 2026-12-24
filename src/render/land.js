@@ -59,12 +59,14 @@ void main() {
   N = normalize(N + vec3(n3 - 0.5, 0.0, n2 - 0.5) * 0.55 * (0.4 + 0.6 * near) + vec3(n4 - 0.5, 0.0, 0.5 - n4) * (0.5 + cliff) + vec3(tuft - 0.5, 0.0, n3 - 0.5) * 0.35 * close);
   float steep = 1.0 - N.y;
   vec3 soil = mix(vec3(0.200, 0.165, 0.092), vec3(0.420, 0.310, 0.190), dry), bush = mix(vec3(0.030, 0.055, 0.017), vec3(0.120, 0.112, 0.050), smoothstep(0.2, 1.0, dry));
-  float green = clamp(1.25 - dry * 1.15 + (n1 - 0.5) * 1.3 + (n2 - 0.5) * 1.1 + (n3 - 0.5) * 0.9 + (tuft - 0.5) * 0.8 - steep * 1.7 - cliff * 1.2, 0.0, 1.0);
+  float green = clamp(1.34 - dry * 1.15 + (n1 - 0.5) * 1.3 + (n2 - 0.5) * 1.1 + (n3 - 0.5) * 0.9 + (tuft - 0.5) * 0.8 - steep * 0.7 - cliff * 1.2, 0.0, 1.0);
   vec3 base = mix(soil, bush, smoothstep(0.25, 0.75, green)) * (0.72 + 0.56 * mix(0.5, tuft, 0.75));
   // Strati orizzontali e fessure: la parete di tufo o di calcare vista dal mare.
   float strata = mix(0.5, texture2D(uDetail, vec2((vPlace.x - vPlace.z) / 260.0, high / 9.0 + n3 * 0.6)).b, near), crack = mix(0.5, texture2D(uDetail, vec2((vPlace.x + vPlace.z) / 30.0, high / 70.0)).a, close);
-  vec3 rock = mix(vec3(0.200, 0.180, 0.155), vec3(0.400, 0.310, 0.215), clamp(dry * 1.3, 0.0, 1.0)) * (0.50 + 0.50 * n4 + 0.50 * strata) * (0.66 + 0.68 * crack);
-  base = mix(base, rock, max(cliff * 0.95, smoothstep(0.13, 0.34, steep + (n3 - 0.5) * 0.22)));
+  // Calcare grigio e tufo si alternano a chiazze larghe; dove l'acqua cola la parete è più scura.
+  float pale = smoothstep(0.35, 0.65, n1 + (n2 - 0.5) * 0.4), drip = mix(0.5, texture2D(uDetail, vec2((vPlace.x + vPlace.z) / 95.0 + n2 * 0.3, high / 420.0)).b, near);
+  vec3 rock = mix(mix(vec3(0.200, 0.180, 0.155), vec3(0.390, 0.300, 0.205), clamp(dry * 1.3, 0.0, 1.0)), vec3(0.330, 0.318, 0.295), pale * 0.75) * (0.50 + 0.50 * n4 + 0.50 * strata) * (0.66 + 0.68 * crack) * (0.62 + 0.76 * drip);
+  base = mix(base, rock, max(cliff * 0.95, smoothstep(0.20, 0.42, steep + (n3 - 0.5) * 0.24 + (tuft - 0.5) * 0.16)));
   float shore = 1.0 - smoothstep(1.2, 4.5, high + (n2 - 0.5) * 4.0);
   base = mix(base, vec3(0.420, 0.365, 0.270), shore * (1.0 - smoothstep(0.06, 0.15, steep)) * (1.0 - cliff) * 0.85);
   base *= mix(0.42, 1.0, smoothstep(0.3, 2.0, high));       // la roccia bagnata è più scura

@@ -1,5 +1,25 @@
 # Modifiche
 
+## 7.0.1
+
+### Coste
+
+- Attorno alle coste a picco non ci sono più falsi scogli: li lasciava il filtro con cui sono fatti i rilievi.
+- Dove i rilievi hanno il mare più alto del vero, come a Cowes, il mare torna a zero. Dove non ce l'hanno, come a Stoccolma, la costa viene dall'atlante.
+- Le pianure sotto il livello del mare restano asciutte, e su un lago la pianura più bassa del lago non diventa acqua.
+- Pareti, macchia e roccia più vicine al vero.
+
+### Globo
+
+- Coste più precise anche dove i rilievi non arrivano, per esempio dentro Claude: isole piccole, stretti e baie stanno al loro posto.
+- Mar Caspio e laghi da vela, fra cui Maggiore, Como, Iseo, Lugano, Trasimeno, Bracciano, Neuchâtel e Neusiedl. Il Maggiore si chiamava «lago di Como».
+- La riva dei laghi si legge nei rilievi, non più dal disegno approssimato.
+- Fra un pezzo di costa e l'altro non restano fessure, e arrivando su un posto le coste non rimangono in sospeso.
+
+### Schermata Home
+
+- A ogni apertura con la rete il gioco chiede se c'è una versione nuova, senza aspettare che ci pensi il browser.
+
 ## 7.0.0
 
 ### Il mondo

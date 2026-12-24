@@ -4,35 +4,22 @@
  * Coordinate del gioco: x = est, z = sud, metri dal centro della linea di partenza.
  */
 import { clamp, headingVec, lerp } from '../core/math.js';
+import { LAKE } from './atlas.js';
+import { calm } from './calm.js';
+import { squared } from './distance.js';
 import { FINER, SIZE, metresPerPixel, toTile } from './tiles.js';
+import { level, onLake, onPond, sketch, survey, trim, under } from './waterline.js';
 
 export const NEAR = { n: 512, step: 32 };   // 16 km di lato
 export const FAR = { n: 256, step: 500 };   // 128 km di lato: i monti sull'orizzonte
 const WET = 0.8;                            // m sopra il livello dell'acqua sotto cui un punto è ancora acqua
 const AGROUND = 9;                          // m dalla riva a cui si tocca
+const POND = 500;                           // punti della griglia fitta: mezzo chilometro quadrato, il lago più piccolo
 
 /** Metri per grado di latitudine e di longitudine a una certa latitudine (ellissoide WGS84). */
 export function degrees(lat) {
   const a = (lat * Math.PI) / 180;
   return [111132.92 - 559.82 * Math.cos(2 * a) + 1.175 * Math.cos(4 * a), 111412.84 * Math.cos(a) - 93.5 * Math.cos(3 * a) + 0.118 * Math.cos(5 * a)];
-}
-
-/** Distanza al quadrato dal punto acceso più vicino, in celle (Felzenszwalb, una riga alla volta). */
-function squared(on, n) {
-  const out = new Float32Array(n * n), f = new Float32Array(n), d = new Float32Array(n), v = new Int32Array(n), z = new Float32Array(n + 1), BIG = 1e9;
-  const line = () => {
-    let k = 0; v[0] = 0; z[0] = -BIG; z[1] = BIG;
-    for (let q = 1; q < n; q++) {
-      let s = (f[q] + q * q - f[v[k]] - v[k] * v[k]) / (2 * (q - v[k]));
-      while (s <= z[k]) { k--; s = (f[q] + q * q - f[v[k]] - v[k] * v[k]) / (2 * (q - v[k])); }
-      k++; v[k] = q; z[k] = s; z[k + 1] = BIG;
-    }
-    k = 0;
-    for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; d[q] = (q - v[k]) ** 2 + f[v[k]]; }
-  };
-  for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) f[j] = on(j * n + i) ? 0 : 1e8; line(); for (let j = 0; j < n; j++) out[j * n + i] = d[j]; }
-  for (let j = 0; j < n; j++) { const row = j * n; for (let i = 0; i < n; i++) f[i] = out[row + i]; line(); out.set(d, row); }
-  return out;
 }
 
 /** Quote su una griglia quadrata centrata sul posto, più la distanza dalla riva: positiva in acqua, negativa a terra. */
@@ -164,36 +151,48 @@ export class Land {
   }
 }
 
-/** Scarica le quote attorno a un posto e le mette sulle due griglie. Su un lago il livello dell'acqua è quello del lago. */
-export async function loadLand(tiles, { lat, lon, name = '' }) {
-  const z = clamp(Math.ceil(Math.log2(metresPerPixel(lat, 0) / 40)), 6, 13);
-  const far = await sampler(tiles, { lat, lon }, FAR, z - 4), at = (h) => { const m = FAR.n / 2; return h[m * FAR.n + m]; };
-  let level = 0, wide = far(0);
-  const close = async () => (await sampler(tiles, { lat, lon }, NEAR, z))(0);
-  // Vicino serve il dettaglio solo se c'è terra.
-  const part = (h, n, from) => { for (let j = Math.floor(n * from); j < n * (1 - from); j++) for (let i = Math.floor(n * from); i < n * (1 - from); i++) if (h[j * n + i] > WET) return true; return false; };
-  let fine = part(wide, FAR.n, 0.42) || at(wide) > WET ? await close() : null;
-  if (fine) { const c = NEAR.n / 2, h = fine[c * NEAR.n + c]; if (h > 3) { level = h; fine = fine.map((v) => lake(v - level)); wide = wide.map((v) => lake(v - level)); } }
+/**
+ * Scarica le quote attorno a un posto e le mette sulle due griglie, contate dal pelo dell'acqua in cui si naviga. Con l'atlante, che
+ * può anche essere ancora in arrivo, si correggono i posti in cui i dati hanno il mare alla quota sbagliata; senza, si prendono come sono.
+ */
+export async function loadLand(tiles, { lat, lon, name = '' }, map = null) {
+  const here = { lat, lon }, z = clamp(Math.ceil(Math.log2(metresPerPixel(lat, 0) / 40)), 6, 13), [a, b] = degrees(lat);
+  let [wide, atlas] = await Promise.all([quotas(tiles, here, FAR, z - 4), map]), fine = null, quota = 0;
+  const view = ({ n, step }) => under(atlas, { size: n * step, lat: (f) => lat - ((f - 0.5) * n * step) / a, lon: (f) => lon + ((f - 0.5) * n * step) / b });
+  const seen = atlas && view(NEAR), lake = atlas ? atlas.lakeAt(here) : -1, middle = (h, { n }) => h[(n / 2) * n + n / 2];
+  // Vicino serve il dettaglio solo se c'è terra, nei dati o nell'atlante.
+  const ashore = wide.some((v, k) => v > WET && Math.max(Math.abs((k % FAR.n) + 0.5 - FAR.n / 2), Math.abs(Math.floor(k / FAR.n) + 0.5 - FAR.n / 2)) < FAR.n * 0.08);
+  if (lake >= 0 || ashore || seen?.off.some((d, k) => d < 0 && seen.inside(k))) fine = await quotas(tiles, here, NEAR, z);
+  const pond = lake < 0 && fine && middle(fine, NEAR) > 3 && !(atlas && !atlas.isLand(here)) ? onPond(fine, NEAR.n, middle(fine, NEAR), POND) : null;
+  if (lake >= 0) {
+    quota = survey(fine, NEAR.n, seen).lakes.get(LAKE + lake) ?? middle(fine, NEAR);
+    fine = onLake(fine, NEAR.n, seen, LAKE + lake, quota); wide = onLake(wide, FAR.n, view(FAR), LAKE + lake, quota);
+  } else if (pond) {
+    quota = middle(fine, NEAR); fine = pond; wide = onPond(wide, FAR.n, quota);
+  } else if (atlas) {
+    const from = view(FAR), found = survey(wide, FAR.n, from), close = fine && survey(fine, NEAR.n, seen);
+    // Qui si è scelto di navigare: se per otto chilometri attorno i dati non hanno acqua, la costa si prende dall'atlante.
+    const lost = close && (close.broken || close.doubt);
+    wide = found.broken ? sketch(wide, FAR.n, from) : lost ? trim(wide, FAR.n, from) : level(wide, FAR.n, from, found);
+    if (fine) fine = lost ? sketch(fine, NEAR.n, seen) : level(fine, NEAR.n, seen, close);
+  }
+  if (fine) calm(fine, NEAR.n, NEAR.step, WET);
   const land = new Land({ lat, lon, name, near: fine && new Grid(fine, NEAR), far: new Grid(wide, FAR) });
-  land.level = level;
+  land.level = quota;
   return land;
 }
-/** Il pelo di un lago non è liscio nei dati: mezzo metro in più o in meno è sempre acqua. */
-const lake = (v) => (Math.abs(v) < 1.6 ? 0 : v);
 
-/** Tasselli che coprono una griglia, e funzione che ne legge le quote. */
-async function sampler(tiles, { lat, lon }, { n, step }, z) {
+/** Quote su una griglia, lette dai tasselli che la coprono. */
+async function quotas(tiles, { lat, lon }, { n, step }, z) {
   const [a, b] = degrees(lat), half = (n * step) / 2, count = 2 ** z;
   const px = new Float64Array(n), py = new Float64Array(n);
   for (let i = 0; i < n; i++) { px[i] = toTile(0, lon + ((i + 0.5) * step - half) / b, z)[0] * SIZE - 0.5; py[i] = toTile(clamp(lat - ((i + 0.5) * step - half) / a, -85, 85), 0, z)[1] * SIZE - 0.5; }
   const x0 = Math.floor(px[0] / SIZE), x1 = Math.floor((px[n - 1] + 1) / SIZE), y0 = Math.max(0, Math.floor(py[0] / SIZE)), y1 = Math.min(count - 1, Math.floor((py[n - 1] + 1) / SIZE)), wide = x1 - x0 + 1;
   const jobs = [];
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push(tiles.get(z, ((x % count) + count) % count, y));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push(tiles.get(z, ((x % count) + count) % count, y, true));
   const all = await Promise.all(jobs), W = wide * SIZE, H = (y1 - y0 + 1) * SIZE;
   const read = (x, y) => { const p = clamp(x - x0 * SIZE, 0, W - 1), q = clamp(y - y0 * SIZE, 0, H - 1); return all[Math.floor(q / SIZE) * wide + Math.floor(p / SIZE)][(q % SIZE) * SIZE + (p % SIZE)] / FINER; };
-  return () => {
-    const h = new Float32Array(n * n);
-    for (let j = 0, k = 0; j < n; j++) { const v = Math.floor(py[j]), fv = py[j] - v; for (let i = 0; i < n; i++, k++) { const u = Math.floor(px[i]), fu = px[i] - u; h[k] = lerp(lerp(read(u, v), read(u + 1, v), fu), lerp(read(u, v + 1), read(u + 1, v + 1), fu), fv); } }
-    return h;
-  };
+  const h = new Float32Array(n * n);
+  for (let j = 0, k = 0; j < n; j++) { const v = Math.floor(py[j]), fv = py[j] - v; for (let i = 0; i < n; i++, k++) { const u = Math.floor(px[i]), fu = px[i] - u; h[k] = lerp(lerp(read(u, v), read(u + 1, v), fu), lerp(read(u, v + 1), read(u + 1, v + 1), fu), fv); } }
+  return h;
 }

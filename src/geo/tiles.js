@@ -57,20 +57,22 @@ export function heights(png) {
 /** Magazzino dei tasselli: ognuno si scarica una volta sola e i meno usati si buttano. */
 export class Tiles {
   constructor({ fetchImpl = (...a) => globalThis.fetch(...a), source = SOURCE } = {}) { this.fetch = fetchImpl; this.source = source; this.known = new Map(); this.queue = []; this.busy = 0; this.onLoad = () => {}; }
-  /** Il tassello se è già arrivato: { data, bits } dove `data` sono le quote; null se manca o sta arrivando. */
+  /** Il tassello se è già arrivato, con le quote in `data`; null se manca o sta arrivando. */
   ready(z, x, y) { const t = this.known.get(`${z}/${x}/${y}`); if (t?.data) this.#touch(t); return t?.data ? t : null; }
-  /** Promessa delle quote; rifiuta se la rete non risponde. */
-  get(z, x, y) {
+  /** I tasselli attorno a uno, fra quelli già arrivati. */
+  around({ z, x, y }) { const n = 2 ** z, out = []; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const t = (a || b) && this.known.get(`${z}/${(x + a + n) % n}/${y + b}`); if (t?.data) out.push(t); } return out; }
+  /** Promessa delle quote; rifiuta se la rete non risponde. `hold`: servono comunque, anche se intanto il globo guarda altrove. */
+  get(z, x, y, hold = false) {
     const key = `${z}/${x}/${y}`, known = this.known.get(key);
-    if (known && !known.failed) { this.#touch(known); return known.promise; }
-    const tile = { key, z, x, y, data: null };
+    if (known && !known.failed) { known.hold ||= hold; this.#touch(known); return known.promise; }
+    const tile = { key, z, x, y, data: null, hold };
     tile.promise = new Promise((resolve, reject) => { this.queue.push({ tile, resolve, reject }); });
     tile.promise.catch(() => {});
     this.known.set(key, tile); this.#next();
     return tile.promise;
   }
   /** Tasselli chiesti per una vista che non c'è più: quelli non ancora partiti si lasciano stare. */
-  forget(keep) { this.queue = this.queue.filter((q) => { if (keep(q.tile)) return true; this.known.delete(q.tile.key); q.reject(new Error('Non serve più.')); return false; }); }
+  forget(keep) { this.queue = this.queue.filter((q) => { if (q.tile.hold || keep(q.tile)) return true; this.known.delete(q.tile.key); q.reject(Object.assign(new Error('Non serve più.'), { dropped: true })); return false; }); }
   #touch(t) { this.known.delete(t.key); this.known.set(t.key, t); }
   #next() {
     while (this.busy < PARALLEL && this.queue.length) {

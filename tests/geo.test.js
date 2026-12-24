@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { deflateSync, gunzipSync } from 'node:zlib';
-import { Atlas } from '../src/geo/atlas.js';
+import { Atlas, LAKE, LAND, SEA } from '../src/geo/atlas.js';
 import { cleanPlace, coordinates, fromVec, locative, miles, offset, parseCoordinates, range, samePlace, toVec, wrapLon } from '../src/geo/geo.js';
 import { Tiles, fromTile, heights, metresPerPixel, readPng, toTile } from '../src/geo/tiles.js';
 
@@ -38,6 +38,23 @@ test('terra, mare, laghi e nomi al loro posto', () => {
   for (let i = 0; i < 40; i++) { const p = atlas.random(random); assert.ok(!atlas.isLand(p) && Math.abs(p.lat) < 80 && atlas.nameAt(p), JSON.stringify(p)); }
 });
 
+test('da vicino le coste sono precise, i laghi hanno il loro nome e il Caspio è un mare', () => {
+  // Isole piccole e stretti che un atlante grossolano sbaglia.
+  for (const [name, lat, lon, land] of [['Capri', 40.551, 14.235, true], ['Malé', 4.175, 73.509, true], ['Bermuda', 32.3, -64.78, true], ['Solent', 50.78, -1.29, false], ['laguna di Venezia', 45.42, 12.27, false], ['baia di San Francisco', 37.8, -122.36, false], ['mar Caspio', 42, 50.5, false], ['Baku', 40.4, 49.6, true]]) assert.equal(atlas.isLand({ lat, lon }), land, name);
+  for (const [lat, lon, name] of [[45.98, 8.65, 'lago Maggiore'], [45.99, 9.26, 'lago di Como'], [42.12, 12.23, 'lago di Bracciano'], [42.6, 11.94, 'lago di Bolsena'], [42, 50.5, 'mar Caspio']]) assert.equal(atlas.nameAt({ lat, lon }), name);
+  assert.equal(locative('mar Caspio'), 'nel mar Caspio');
+  // Da una città si va in acqua libera, non in fondo a un'insenatura.
+  for (const [lat, lon] of [[59.33, 18.07], [55.68, 12.57], [44.41, 8.93], [-33.87, 151.21]]) { const p = atlas.water({ lat, lon }, 1600); assert.ok(!atlas.isLand(p) && range(p, { lat, lon }) < 9000, JSON.stringify(p)); }
+});
+
+test('la maschera dell’atlante dice le stesse cose punto per punto, anche a cavallo dei 180 gradi', () => {
+  for (const [lat, lon, half] of [[40.8, 13.43, 0.4], [45.6, 10.68, 0.5], [-16.9, 179.9, 2], [70, 25, 3]]) {
+    const n = 60, lats = Float64Array.from({ length: n }, (_, j) => lat + half - ((j + 0.5) * 2 * half) / n + 3e-4), lons = Float64Array.from({ length: n }, (_, i) => lon - half + ((i + 0.5) * 2 * half) / n + 3e-4), mask = atlas.mask(lats, lons); let wrong = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const p = { lat: lats[j], lon: wrapLon(lons[i]) }, lake = atlas.lakeAt(p); if (mask[j * n + i] !== (lake >= 0 ? LAKE + lake : atlas.isLand(p) ? LAND : SEA)) wrong++; }
+    assert.ok(wrong < 3, `${lat} ${lon}: ${wrong} punti diversi`); assert.ok(mask.some((v) => v === LAND) && mask.some((v) => v !== LAND));
+  }
+});
+
 /** Un PNG RGB vero, con un filtro diverso per ogni riga. */
 export function png(w, h, colour) {
   const raw = Buffer.alloc(h * (1 + w * 3)), line = (y) => Uint8Array.from({ length: w * 3 }, (_, i) => colour(Math.floor(i / 3), y)[i % 3]);
@@ -62,4 +79,14 @@ test('ogni tassello si scarica una volta sola, e uno che manca si può richieder
   const tiles = new Tiles({ source: 'https://x', fetchImpl: async () => { n++; if (broken) throw new TypeError('rete'); return { ok: true, arrayBuffer: async () => file.buffer }; } });
   await assert.rejects(tiles.get(5, 1, 2)); broken = false; const before = n;
   const [a, b] = await Promise.all([tiles.get(5, 1, 2), tiles.get(5, 1, 2)]); assert.equal(a, b); assert.equal(n, before + 1); assert.equal(a[0] / 4, 10);
+});
+
+test('i tasselli lasciati perché il globo si è spostato non sono guasti, e quelli della regata restano', async () => {
+  const waiting = [], file = png(256, 256, () => [128, 0, 0]), tiles = new Tiles({ source: 'https://x', fetchImpl: () => new Promise((ok) => { waiting.push(() => ok({ ok: true, arrayBuffer: async () => file.buffer })); }) });
+  // I primi sei partono subito e tengono occupata la rete: gli altri aspettano il loro turno.
+  const busy = Array.from({ length: 6 }, (_, i) => tiles.get(9, i, 0)), seen = tiles.get(10, 1, 1), race = tiles.get(12, 5, 5, true), both = tiles.get(12, 6, 6); tiles.get(12, 6, 6, true);
+  tiles.forget((t) => t.z === 9); await assert.rejects(seen, (e) => e.dropped === true);
+  for (let i = 0; i < 9; i++) { waiting.splice(0).forEach((go) => go()); await new Promise((r) => { setTimeout(r, 1); }); }
+  assert.equal((await race).length, 65536); assert.equal((await both).length, 65536); await Promise.all(busy);
+  const again = tiles.get(10, 1, 1); waiting.splice(0).forEach((go) => go()); assert.equal((await again).length, 65536, 'si può richiedere');
 });

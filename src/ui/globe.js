@@ -1,8 +1,10 @@
 /** Globo: si gira con un dito, ci si avvicina fino alle coste vere, si tocca il mare per scegliere dove andare. */
 import { clamp, deg, headingVec, rad } from '../core/math.js';
+import { calm } from '../geo/calm.js';
 import { R as EARTH, coordinates, fromVec, parseCoordinates, toVec, wrapLon } from '../geo/geo.js';
 import { loadAtlas } from '../geo/mondo.js';
-import { DEEPEST, FINER, SIZE, fromTile, toTile } from '../geo/tiles.js';
+import { DEEPEST, FINER, SIZE, fromTile, metresPerPixel, toTile } from '../geo/tiles.js';
+import { level, survey, under } from '../geo/waterline.js';
 import { fetchForecast, findPlaces } from '../services/weather.js';
 import { quarterOf } from './brief.js';
 import { $, comma, put, title } from './dom.js';
@@ -11,7 +13,10 @@ import { SEA, relief } from './relief.js';
 
 const C = { sea: `rgb(${SEA})`, bright: '#17506b', land: '#c1b085', coast: 'rgba(60,46,24,.75)', grid: 'rgba(214,232,240,.10)', white: '#f2f5f4', accent: '#f07a3a', wind: '#8fd0ff' };
 const DETAIL = 900;      // m per pixel: più vicino di così arrivano le coste vere
+const CLOSE = 130;       // m per punto dei rilievi: più fitti di così vanno ripuliti dai falsi scogli
 const CLOSEST = 7;       // m per pixel, il massimo avvicinamento
+const SURVEY = 12;       // zoom in cui si misura il livello del mare: i tasselli più fitti sono troppo piccoli e usano la misura di questo
+const LAKES = 9;         // zoom da cui le rive dei laghi si leggono nei rilievi
 const TAP = 7;           // pixel di tolleranza fra un tocco e un trascinamento
 const MARGIN = 1600;     // m al largo quando si sceglie un punto a terra
 
@@ -54,10 +59,10 @@ export class Earth {
     if (r < 4000) { const k = clamp((4000 - r) / 2500, 0, 1), light = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, 0, cx, cy, r * 1.05); g.fillStyle = C.sea; g.fillRect(0, 0, w, h); light.addColorStop(0, C.bright); light.addColorStop(0.75, C.sea); light.addColorStop(1, '#0a2433'); g.globalAlpha = k; g.fillStyle = light; g.fillRect(cx - r, cy - r, r * 2, r * 2); g.globalAlpha = 1; }
     const sight = r > whole ? Math.asin(whole / r) : Math.PI / 2, detail = this.tiles && EARTH / r < DETAIL;
     this.#graticule(sight);
-    const list = r < 520 ? this.atlas.far : this.atlas.near;
-    this.#shapes(list, sight, C.land, r > 260);
-    if (detail) this.#ground();
-    this.#shapes(this.atlas.lakes, sight, C.sea, false);
+    this.#shapes(r < 520 ? this.atlas.far : r < 3000 ? this.atlas.middle : this.atlas.near, sight, C.land, r > 260);
+    const view = detail && this.#window();
+    // Da vicino la riva dei laghi si legge nei rilievi, più precisa del disegno: il disegno resta sotto finché non arrivano.
+    if (view && view.z >= LAKES) { this.#shapes(this.atlas.lakes, sight, C.sea, false); this.#ground(view); } else { if (view) this.#ground(view); this.#shapes(this.atlas.lakes, sight, C.sea, false); }
     this.#night();
     if (names) this.#names(spot);
     g.restore();
@@ -113,12 +118,12 @@ export class Earth {
     for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { const p = this.at((this.w * i) / 4, (this.h * j) / 4); if (!p) continue; const [x, y] = toTile(clamp(p.lat, -84, 84), this.lon + wrapLon(p.lon - this.lon), z); box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); }
     return { z, x0: Math.floor(box[0]), y0: Math.max(0, Math.floor(box[1])), x1: Math.floor(box[2]), y1: Math.min(2 ** z - 1, Math.floor(box[3])) };
   }
-  #ground() {
-    const { z, x0, y0, x1, y1 } = this.#window(), n = 2 ** z, mod = (x, m) => ((x % m) + m) % m, wanted = new Set();
+  #ground({ z, x0, y0, x1, y1 }) {
+    const n = 2 ** z, mod = (x, m) => ((x % m) + m) % m, wanted = new Set(), over = Math.max(0, z - SURVEY);
     if ((x1 - x0 + 1) * (y1 - y0 + 1) > 60) return;
+    const ask = (z, x, y) => { wanted.add(`${z}/${x}/${y}`); if (!this.failed && !this.flying) this.tiles.get(z, x, y).catch((e) => { if (!e.dropped) this.#pause(); }); }; // lasciato perché si è già altrove: non è un guasto
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const real = mod(x, n), key = `${z}/${real}/${y}`; wanted.add(key);
-      if (!this.failed) this.tiles.get(z, real, y).catch(() => { this.failed = true; setTimeout(() => { this.failed = false; }, 8000); });
+      const real = mod(x, n); ask(z, real, y); if (over) ask(SURVEY, real >> over, y >> over);
       // Finché il tassello non arriva si mostra il pezzo di uno più largo già presente.
       for (let up = 0; up < 5 && z - up >= 5; up++) {
         const k = 2 ** up, art = this.#paint(z - up, Math.floor(real / k), Math.floor(y / k));
@@ -128,26 +133,39 @@ export class Earth {
     }
     this.tiles.forget((t) => wanted.has(t.key) || t.z < 5);
   }
+  /** La rete non risponde: si riprova da soli, sempre meno spesso. */
+  #pause() { if (this.failed) return; this.failed = true; this.patience = Math.min(60, (this.patience ?? 4) * 2); setTimeout(() => { this.failed = false; this.onRetry?.(); }, this.patience * 1000); }
+  /** L'atlante sotto un tassello. */
+  #under({ z, x, y }) { const lat = (f) => fromTile(x, y + clamp(f, -y, 2 ** z - y), z).lat; return under(this.atlas, { size: metresPerPixel(lat(0.5), z) * SIZE, lat, lon: (f) => fromTile(x + f, y, z).lon }); }
+  /** Immagine di un tassello, null se manca o se i suoi dati non hanno il mare: allora si vede la costa dell'atlante. */
   #paint(z, x, y) {
-    const tile = this.tiles.ready(z, x, y);
-    if (!tile) return null;
-    if (!tile.art) { const lat = fromTile(x, y + 0.5, z).lat; tile.art = relief(tile.data, SIZE, { metres: (2 * Math.PI * EARTH * Math.cos(rad(lat))) / 2 ** z / SIZE, unit: FINER, sea: SEA }).canvas; }
+    const { tiles } = this, tile = tiles.ready(z, x, y), up = Math.max(0, z - SURVEY), k = 2 ** up, whole = up ? tiles.ready(SURVEY, x >> up, y >> up) : tile;
+    if (!tile || !whole) return null;
+    let view = null; const found = (whole.found ??= survey(whole.data, SIZE, (view = this.#under(whole)), FINER)), lost = found.broken || (found.doubt && tiles.around(whole).some((t) => t.found?.broken));
+    if (tile.lost !== lost) {
+      const metres = metresPerPixel(fromTile(x, y + 0.5, z).lat, z); if (up || !view) view = this.#under(tile);
+      tile.lost = lost; tile.clean = lost ? null : level(tile.data.slice(), SIZE, view, found, FINER, [(x % k) / k, (y % k) / k, 1 / k]);
+      if (tile.clean && metres < CLOSE) calm(tile.clean, SIZE, metres, 0.8 * FINER);
+      tile.art = tile.clean && relief(tile.clean, SIZE, { metres, unit: FINER, sea: SEA }).canvas;
+    }
     return tile.art;
   }
   /** Un tassello è piatto, la Terra no: quelli larghi si posano a quarti. */
   #place(art, z, x, y, u, v, part) {
     const { g, ratio } = this, cuts = z < 7 ? 4 : z < 9 ? 2 : 1, s = 1 / cuts, src = SIZE * part * s;
     for (let j = 0; j < cuts; j++) for (let i = 0; i < cuts; i++) {
-      const corner = (a, b) => { const p = fromTile(x + a, y + b, z); return this.project(toVec(p.lat, p.lon)); }, o = corner(i * s, j * s), a = corner((i + 1) * s, j * s), b = corner(i * s, (j + 1) * s);
+      const corner = (a, b) => { const p = fromTile(x + (i + a) * s, y + (j + b) * s, z); return this.project(toVec(p.lat, p.lon)); }, o = corner(0, 0), a = corner(1, 0), b = corner(0, 1), c = corner(1, 1);
       if (o[2] < 0) continue;
+      // Il lato verso l'equatore è più lungo: si disegna largo quanto quello, e un filo di più, così fra due pezzi non resta una fessura.
+      const long = (p, q, r, t) => Math.max(1, Math.hypot(t[0] - r[0], t[1] - r[1]) / Math.hypot(q[0] - p[0], q[1] - p[1])) + 0.004;
       g.setTransform(ratio * (a[0] - o[0]), ratio * (a[1] - o[1]), ratio * (b[0] - o[0]), ratio * (b[1] - o[1]), ratio * o[0], ratio * o[1]);
-      g.drawImage(art, (u + part * s * i) * SIZE, (v + part * s * j) * SIZE, src, src, 0, 0, 1.004, 1.004); // un filo più grande: le giunte non si vedono
+      g.drawImage(art, (u + part * s * i) * SIZE, (v + part * s * j) * SIZE, src, src, 0, 0, long(o, a, b, c), long(o, b, a, c));
     }
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
   /** Quota sotto un punto se il tassello c'è già, altrimenti null. */
   height({ lat, lon }) {
-    for (let z = DEEPEST; z >= 8; z--) { const [x, y] = toTile(lat, lon, z), t = this.tiles?.ready(z, Math.floor(x), Math.floor(y)); if (t) return t.data[Math.floor((y % 1) * SIZE) * SIZE + Math.floor((x % 1) * SIZE)] / FINER; }
+    for (let z = DEEPEST; z >= 8; z--) { const [x, y] = toTile(lat, lon, z), t = this.tiles?.ready(z, Math.floor(x), Math.floor(y)); if (t && t.clean !== null) return (t.clean ?? t.data)[Math.floor((y % 1) * SIZE) * SIZE + Math.floor((x % 1) * SIZE)] / FINER; }
     return null;
   }
 
@@ -228,8 +246,8 @@ export class GlobeView {
     this.done = done; this.back = document.activeElement; $('globe').hidden = false; document.body.dataset.sheet = 'globe'; $('seekText').value = ''; $('found').hidden = true;
     put($('spotName'), 'Un momento…'); put($('spotNote'), ''); $('goSpot').disabled = true;
     try { this.earth ??= new Earth($('earth'), await loadAtlas(), this.tiles); } catch (error) { put($('spotName'), 'Globo non disponibile'); put($('spotNote'), error.message); return; }
-    this.tiles.onLoad = () => this.#wake();
-    const { earth } = this; earth.size(); this.#layout();
+    const { earth } = this; earth.onRetry = () => this.#wake(); this.tiles.onLoad = () => { earth.patience = 4; this.#wake(); };
+    earth.size(); this.#layout();
     earth.lat = place?.lat ?? 34; earth.lon = place?.lon ?? 13; earth.r = this.fit;
     this.spot = null; this.forecast = null; this.speed = [0, 0]; this.flight = null;
     if (place) this.choose(place, place.name, false); else { put($('spotName'), 'Dove si va?'); put($('spotNote'), 'Gira il globo e tocca il mare. Più ti avvicini, più la costa è precisa.'); }
@@ -253,6 +271,7 @@ export class GlobeView {
     if (this.flight) alive = this.#fly(dt);
     else if (!this.pointers.size && Math.hypot(...this.speed) > 4) { this.#turn(this.speed[0] * dt, this.speed[1] * dt); this.speed = this.speed.map((v) => v * Math.exp(-dt * 3.2)); alive = true; }
     if (this.pulse > 0) { this.pulse = Math.max(0, this.pulse - dt * 0.9); alive = true; }
+    earth.flying = !!this.flight; // in volo non si scarica nulla: i rilievi servono dove ci si ferma
     earth.draw({ spot: this.spot, wind: this.forecast?.rows[0], pulse: this.pulse });
     if (alive) this.#wake(); else this.last = undefined;
   }

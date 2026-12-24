@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Genera src/assets/mondo.bin: coste, laghi, nomi dei mari e porti per il globo del gioco.
 
-Dati Natural Earth (pubblico dominio), scala 1:10 e 1:50 milioni. Le terre sono tagliate in riquadri di 30 gradi, così ogni
-pezzo sta tutto da una parte del globo e si può disegnare senza aprirlo sull'orizzonte.
+Dati Natural Earth (pubblico dominio), scala 1:10 e 1:50 milioni. Le terre sono tagliate in riquadri, così ogni pezzo sta
+tutto da una parte del globo e si può disegnare senza aprirlo sull'orizzonte. Ci sono tre misure: da lontano, da mezza
+distanza e da vicino. Quella da vicino serve anche al gioco, per sapere dove c'è acqua di sicuro.
 Uso:  pip install shapely numpy  &&  python tools/build_mondo.py [cartella con i geojson]
 Se la cartella manca i file si scaricano da github.com/nvkelso/natural-earth-vector.
 
-Formato (tutto dentro un gzip): "MND1", poi intero a 32 bit con la lunghezza e JSON { seas, lakes, places, pieces, raster },
-poi i pezzi (numeri a lunghezza variabile, centesimi di grado, differenze dal punto prima) e la griglia dei mari (valore, ripetizioni).
+Formato (tutto dentro un gzip): "MND2", poi intero a 32 bit con la lunghezza e JSON { seas, lakes, places, groups, sea },
+poi i pezzi (numeri a lunghezza variabile, differenze dal punto prima) e la griglia dei mari (valore, ripetizioni).
+`groups` dice di ogni gruppo quanti pezzi ha, in quanti passi è diviso un grado, quanto è largo un riquadro e quanti byte occupa:
+il gioco legge un gruppo solo quando gli serve.
 """
 from __future__ import annotations
 
@@ -20,13 +23,14 @@ from pathlib import Path
 
 import numpy as np
 from shapely import STRtree, contains_xy, prepare
-from shapely.geometry import Polygon, box, shape
+from shapely.geometry import LineString, Polygon, box, shape
 from shapely.validation import make_valid
 
 SOURCE = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/'
-CELL, UNIT = 30, 100          # gradi per riquadro, passi per grado
-SEA = 0.5                     # gradi per cella nella griglia dei nomi
-COARSE, FINE, LAKE = 0, 1, 2  # da lontano, da vicino, laghi
+COARSE, MIDDLE, FINE, LAKE = 0, 1, 2, 3  # da lontano, da mezza distanza, da vicino, laghi
+UNIT = [100, 100, 300, 400]              # passi per grado di ogni gruppo
+CELL = [30, 30, 15, 360]                 # gradi per riquadro: i laghi restano interi
+SEA = 0.5                                # gradi per cella nella griglia dei nomi
 
 # Posti di mare scelti a mano: nome, latitudine, longitudine, importanza (1 si vede da lontano, 3 solo da vicino).
 PLACES = [
@@ -50,8 +54,12 @@ PLACES = [
     ('Hobart', -42.880, 147.330, 1), ('Bay of Islands', -35.250, 174.120, 3), ('Bora Bora', -16.500, -151.745, 1), ('Isola di Pasqua', -27.120, -109.360, 1), ('Punto Nemo', -48.877, -123.393, 1),
     ('Capo di Buona Speranza', -34.357, 18.474, 2), ('Capo Finisterre', 42.880, -9.270, 3), ('Hiva Oa', -9.800, -139.030, 2), ('Pitcairn', -25.067, -130.100, 2), ('Clipperton', 10.300, -109.217, 3),
 ]
-# Laghi piccoli da tenere lo stesso, col nome che si usa. Natural Earth chiama Bracciano il lago di Bolsena.
-LAKES = {'Balaton': 'Balaton', 'Lemano': 'Lemano', 'Costanza': 'di Costanza', 'Garda': 'di Garda', 'Como': 'di Como', 'Bracciano': 'di Bolsena'}
+# Laghi da vela più piccoli di 900 chilometri quadrati, col nome che si usa. Il primo elenco è nel file dei laghi del mondo, che scambia
+# due nomi: il suo lago di Como è il Maggiore e il suo Bracciano è quello di Bolsena. Il secondo è nel file dei laghi europei.
+LAKES = {'Balaton': 'Balaton', 'Lemano': 'Lemano', 'Tahoe': 'Tahoe', 'Costanza': 'di Costanza', 'Garda': 'di Garda', 'Como': 'Maggiore', 'Bracciano': 'di Bolsena'}
+EUROPE = {'Como': 'di Como', 'Neuchâtel': 'di Neuchâtel', 'Neusiedl': 'di Neusiedl', 'dei Quattro Cantoni': 'dei Quattro Cantoni', 'Trasimeno': 'Trasimeno', 'Zurigo': 'di Zurigo', 'Chiemsee': 'Chiemsee',
+          "d'Iseo": 'd’Iseo', 'Starnberg': 'di Starnberg', 'Bracciano': 'di Bracciano', 'Lugano': 'di Lugano', 'Ammersee': 'Ammersee', 'Thun': 'di Thun', 'Attersee': 'Attersee', 'Bourget': 'del Bourget', 'Annecy': 'di Annecy'}
+CASPIAN = 'mar Caspio'        # nelle terre è un buco, qui diventa un lago
 
 
 def read(folder: Path, name: str):
@@ -76,21 +84,36 @@ def area(p):
     return p.area * np.cos(np.radians(p.centroid.y)) * 111.2 ** 2
 
 
-def pieces(p):
-    """Il poligono tagliato nei riquadri, senza buchi: i mari interni si perdono, i laghi si disegnano sopra."""
+def pieces(p, side):
+    """Il poligono tagliato in riquadri di `side` gradi, senza buchi: i laghi si disegnano sopra."""
     x0, y0, x1, y1 = p.bounds
-    for i in range(int(np.floor(x0 / CELL)), int(np.floor((x1 - 1e-9) / CELL)) + 1):
-        for j in range(int(np.floor(y0 / CELL)), int(np.floor((y1 - 1e-9) / CELL)) + 1):
-            cell = box(i * CELL, j * CELL, (i + 1) * CELL, (j + 1) * CELL)
+    for i in range(int(np.floor(x0 / side)), int(np.floor((x1 - 1e-9) / side)) + 1):
+        for j in range(int(np.floor(y0 / side)), int(np.floor((y1 - 1e-9) / side)) + 1):
+            cell = box(i * side, j * side, (i + 1) * side, (j + 1) * side)
             part = p if cell.contains(p) else p.intersection(cell)
             for q in rings(part) if not part.is_empty and part.geom_type in ('Polygon', 'MultiPolygon', 'GeometryCollection') else []:
                 yield q
 
 
-def quantize(ring):
+def trimmed(p, side):
+    """Costa da vicino: mezzo chilometro di tolleranza, un po' di più fra i ghiacci. I punti sul bordo del riquadro restano, così due pezzi combaciano."""
+    x, y = p.centroid.x, p.centroid.y
+    far = 0.015 if y > 72 or y < -60 or (y > 66 and not 5 < x < 32) else min(0.006, 0.003 * area(p) ** 0.5)
+    ring = list(p.exterior.coords)[:-1]
+    edge = [i for i, (a, b) in enumerate(ring) if a % side == 0 or b % side == 0]
+    if not edge:
+        return rings(p.simplify(far))
+    ring, edge, out = ring[edge[0]:] + ring[:edge[0]], [i - edge[0] for i in edge] + [len(ring)], []
+    ring.append(ring[0])
+    for a, b in zip(edge, edge[1:]):
+        out += list(LineString(ring[a:b + 1]).simplify(far).coords)[:-1] if b - a > 1 else [ring[a]]
+    return [Polygon(out)] if len(out) > 2 else []
+
+
+def quantize(ring, unit):
     out = []
     for x, y in ring.exterior.coords[:-1]:
-        q = (round(x * UNIT), round(y * UNIT))
+        q = (round(x * unit), round(y * unit))
         if not out or q != out[-1]:
             out.append(q)
     while len(out) > 1 and out[0] == out[-1]:
@@ -108,30 +131,35 @@ def varint(n, out):
 def main():
     folder = Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/natural-earth')
     big, small = polygons(read(folder, 'ne_50m_land')), polygons(read(folder, 'ne_10m_land'))
-    groups, lakes = {COARSE: [], FINE: [], LAKE: []}, {}
+    groups, lakes = {COARSE: [], MIDDLE: [], FINE: [], LAKE: []}, []
     for p in big:
         if area(p) > 6000:
             groups[COARSE].append(p.simplify(0.22))
-        groups[FINE].append(p.simplify(0.022))
+        groups[MIDDLE].append(p.simplify(0.022))
     # Le isole che alla scala piccola mancano: servono a chi naviga più che a chi guarda da lontano.
     tree = STRtree(big)
     for p in small:
         a, y = area(p), abs(p.centroid.y)
         if a > (0.9 if y < 60 else 40) and not len(tree.query(p, 'intersects')):
-            groups[FINE].append(p.simplify(min(0.02, 0.0035 * a ** 0.5)))
-    for f in read(folder, 'ne_10m_lakes'):
-        name = f['properties'].get('name_it') or f['properties']['name']
-        for p in rings(shape(f['geometry'])):
-            if area(p) > 900 or (name in LAKES and area(p) > 60):
-                groups[LAKE].append(p.simplify(0.012 if name in LAKES else 0.03))
-                lakes[len(lakes)] = (LAKES.get(name, name) or '', area(p))
+            groups[MIDDLE].append(p.simplify(min(0.02, 0.0035 * a ** 0.5)))
+        if a > (0.3 if y < 62 else 2):
+            groups[FINE] += [r for q in pieces(p, CELL[FINE]) for r in trimmed(q, CELL[FINE])]
+    water = [(CASPIAN, Polygon(hole)) for p in small for hole in p.interiors if area(Polygon(hole)) > 1e5]
+    for source, names in (('ne_10m_lakes', LAKES), ('ne_10m_lakes_europe', EUROPE)):
+        for f in read(folder, source):
+            name = f['properties'].get('name_it') or f['properties'].get('name')
+            for p in rings(shape(f['geometry'])):
+                if (area(p) > 900 and names is LAKES) or (name in names and area(p) > 20):
+                    water.append((names.get(name, name) or '', p))
+    for name, p in sorted(water, key=lambda v: -area(v[1])):
+        groups[LAKE].append(p.simplify(0.008 if area(p) > 900 else 0.003)); lakes.append(name)
 
-    data, counts, total = bytearray(), {}, 0
+    data, heads = bytearray(), []
     for kind, group in groups.items():
-        n, last = 0, (0, 0)
-        for p in sorted(group, key=area, reverse=True):
-            for q in pieces(p) if kind != LAKE else [p]:
-                ring = quantize(q)
+        n, points, last, start = 0, 0, (0, 0), len(data)
+        for p in sorted(group, key=area, reverse=True) if kind != LAKE else group:
+            for q in pieces(p, CELL[kind]) if kind < FINE else [p]:
+                ring = quantize(q, UNIT[kind])
                 if not ring:
                     if kind == LAKE:
                         raise ValueError('lago troppo piccolo')
@@ -140,9 +168,9 @@ def main():
                 for x, y in ring:
                     varint(x - last[0], data); varint(y - last[1], data)
                     last = (x, y)
-                n += 1; total += len(ring)
-        counts[kind] = n
-        print(['da lontano', 'da vicino', 'laghi'][kind], n, 'pezzi')
+                n += 1; points += len(ring)
+        heads.append([n, UNIT[kind], CELL[kind], len(data) - start])
+        print(['da lontano', 'da mezza distanza', 'da vicino', 'laghi'][kind], n, 'pezzi', points, 'punti')
 
     # Nomi dei mari: in ogni cella vince il più piccolo, così un golfo non sparisce dentro il suo mare.
     marine = []
@@ -188,10 +216,9 @@ def main():
         places.append([name, round(la, 3), round(lo, 3), 1 if t['SCALERANK'] <= 1 else 2 if t['SCALERANK'] <= 4 else 3])
         if len(places) >= 330:
             break
-    print(len(names) - 1, 'mari,', len(places), 'posti,', total, 'punti')
-    water = [name for name, _ in sorted(lakes.values(), key=lambda v: -v[1])]
-    head = json.dumps({'seas': names, 'lakes': water, 'places': places, 'pieces': [counts[k] for k in (COARSE, FINE, LAKE)], 'raster': len(grid), 'sea': SEA, 'cell': CELL, 'unit': UNIT}, ensure_ascii=False, separators=(',', ':')).encode()
-    body = b'MND1' + struct.pack('<I', len(head)) + head + bytes(data) + bytes(grid)
+    print(len(names) - 1, 'mari,', len(places), 'posti')
+    head = json.dumps({'seas': names, 'lakes': lakes, 'places': places, 'groups': heads, 'sea': SEA}, ensure_ascii=False, separators=(',', ':')).encode()
+    body = b'MND2' + struct.pack('<I', len(head)) + head + bytes(data) + bytes(grid)
     out = Path(__file__).resolve().parents[1] / 'src/assets/mondo.bin'
     out.write_bytes(gzip.compress(body, 9, mtime=0))
     print(out, len(body), 'byte,', out.stat().st_size, 'compressi')

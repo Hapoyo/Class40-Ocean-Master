@@ -89,4 +89,25 @@ test('le coste si scaricano una volta, e se la rete manca si parte lo stesso', a
   assert.equal(lands.ready(HERE), null); const [a, b] = await Promise.all([lands.get(HERE), lands.get({ ...HERE })]); assert.equal(a, b); const once = n; await lands.get(HERE); assert.equal(n, once); assert.ok(lands.ready(HERE).empty);
   const down = new Lands({ get: async () => { throw new TypeError('rete'); } }); assert.equal(await down.soon(HERE), null); assert.ok(down.failed(HERE)); assert.equal(await new Lands({ get: () => new Promise(() => {}) }).soon(HERE, 30), null); assert.equal(await down.soon(null), null);
 });
+/** Un'isola a picco, passata dal filtro che usano i rilievi veri: ogni quota nasce da sei punti per lato, uno ogni `cell` metri. */
+function resampled(ground, cell) {
+  const L = (x) => (Math.abs(x) >= 3 ? 0 : Math.abs(x) < 1e-6 ? 1 : (3 * Math.sin(Math.PI * x) * Math.sin((Math.PI * x) / 3)) / (Math.PI * x) ** 2), known = new Map();
+  const at = (i, j) => { const k = i * 4096 + j; if (!known.has(k)) known.set(k, Math.max(0, ground(i * cell, j * cell))); return known.get(k); };
+  return (x, z) => { const u = x / cell, v = z / cell, i0 = Math.floor(u), j0 = Math.floor(v); if (Math.hypot(x - 2000, z) > 1700) return 0; let sum = 0, all = 0; for (let j = j0 - 2; j <= j0 + 3; j++) for (let i = i0 - 2; i <= i0 + 3; i++) { const w = L(u - i) * L(v - j); sum += w * at(i, j); all += w; } return sum / all; };
+}
+/** Pezzi di terra staccati di una griglia: [celle, cima], dal più grande. */
+function islands({ n, h }, wet = 0.8) {
+  const seen = new Uint8Array(n * n), out = [];
+  for (let k = 0; k < n * n; k++) { if (seen[k] || h[k] <= wet) continue; const q = [k]; seen[k] = 1; let top = 0; for (const c of q) { top = Math.max(top, h[c]); for (const o of [-n - 1, -n, -n + 1, -1, 1, n - 1, n, n + 1]) if (!seen[c + o] && h[c + o] > wet) { seen[c + o] = 1; q.push(c + o); } } out.push([q.length, top]); }
+  return out.sort((a, b) => b[0] - a[0]);
+}
+
+test('attorno a un’isola a picco non restano falsi scogli, e le isole basse vere restano', async () => {
+  const wall = (x, z) => (Math.hypot(x - 2000, z) < 800 ? 300 : 0), ground = resampled(wall, 90), reef = Math.max(...Array.from({ length: 200 }, (_, i) => ground(2000 - 860 - i, 0)));
+  assert.ok(reef > 2.5, `il filtro fa un anello alto ${reef.toFixed(1)} m`);
+  // Un atollo di sabbia lontano dalle pareti: basso, ma vero.
+  const land = await loadLand(relief((x, z) => ground(x, z) + (Math.hypot(x + 3000, z - 2500) < 150 ? 1.6 : 0)), HERE), found = islands(land.near);
+  assert.equal(found.length, 2, `pezzi: ${JSON.stringify(found.slice(0, 5))}`); assert.ok(found[0][1] > 280 && Math.abs(found[0][0] * 1024 - Math.PI * 800 ** 2) < 2.5e5); assert.ok(found[1][1] < 2);
+  for (let a = 0; a < 360; a += 5) { const [x, z] = headingVec(a); assert.ok(land.shore(2000 + x * 1000, z * 1000) > 90, `a ${a}° acqua libera`); }
+});
 test('rotte e distanze restano nel verso giusto', () => { const [x, z] = headingVec(90); assert.ok(x > 0.99 && Math.abs(z) < 1e-9); assert.equal(Math.round(bearing(0, 0, 0, -10)), 0); });
