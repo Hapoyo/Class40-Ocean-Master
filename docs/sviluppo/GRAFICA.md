@@ -11,6 +11,7 @@
 | `src/render/yacht.js` | Barca visibile: equipaggio, pezzi che si muovono, livelli di dettaglio |
 | `src/render/livery.js` | Livree: cinque disegni, nomi, numeri, segni del tempo |
 | `src/render/marks.js` | Boe e barca comitato |
+| `src/render/land.js` | Coste e rilievi veri: maglie, roccia, macchia, neve, foschia |
 | `src/render/foam.js` | Mappa dall'alto di scie, baffi di prua e onde di scafo |
 | `src/render/mirror.js` | Immagine riflessa di barche e boe |
 | `src/render/materials.js` | Luce negli angoli, antisdrucciolo, cavi sottili, tela traslucida, superfici bagnate |
@@ -83,9 +84,18 @@ Tutte seguono gli stessi numeri che spingono la barca: incidenza, flusso staccat
 - **Randa**: ha le stecche, quindi resta sulla forma di progetto. Si smagrisce con il vento, si svergola lascando, fa la bolla all'inferitura quando rifiuta e sbatte quando fileggia.
 - **Altre barche**: la stessa forma di progetto con pieghe e sventate imitate, molto più leggera.
 
+## Coste
+
+Due maglie ricavate dalle quote: una fitta sui 16 km attorno alla regata, una larga fino a 64 km per i monti sull'orizzonte. Si tengono solo i triangoli emersi, da 16.000 a 90.000 secondo la qualità.
+
+- La Terra è curva: a 30 km il piede di un monte sta già sotto il mare. Ciò che è oltre il disco del mare si disegna più vicino e più piccolo, con lo stesso angolo.
+- Il primo vertice in acqua si accosta alla riva vera, così la costa segue la sua linea e dove è alta diventa una falesia.
+- Colore: suolo, macchia, roccia a strati, spiaggia, neve. Aridità e quota della neve dipendono dal posto e dalla stagione.
+- Il mare legge una carta della costa: colore più chiaro sul basso fondale, frangenti a riva, increspature più piccole dove c'è ridosso.
+
 ## Dietro al menu
 
-La barca naviga nelle condizioni scelte. `Stage.compose` riceve la zona lasciata libera dal menu e sposta la barca lì dentro, alla distanza giusta. `CameraRig.glide` scivola verso l'inquadratura adatta al comando aperto, finché chi gioca non trascina la scena.
+La barca naviga nelle condizioni scelte. `Stage.compose` riceve la zona lasciata libera dal menu e sposta la barca lì dentro, alla distanza giusta. `CameraRig.glide` scivola verso l'inquadratura adatta al comando aperto, finché chi gioca non trascina la scena. Se c'è una costa, la barca si mette dove la terra fa da sfondo.
 
 ## Consumo
 

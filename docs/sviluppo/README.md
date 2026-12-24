@@ -4,6 +4,7 @@ Come è fatto Class40 Ocean Master. Per giocare basta la [pagina principale](../
 
 - [FISICA.md](FISICA.md): modello velico, dati delle barche, fonti e stime
 - [GRAFICA.md](GRAFICA.md): cielo, mare, barche, livelli di qualità
+- [MONDO.md](MONDO.md): globo, coste, ridossi e previsioni, con le fonti dei dati
 - [ONLINE.md](ONLINE.md): come funzionano le regate fra amici
 - [CHANGELOG.md](CHANGELOG.md): tutte le modifiche, versione per versione
 
@@ -29,7 +30,7 @@ Per aggiungerne una servono una scheda in `src/boats`, una in `src/render/looks.
 
 Il gioco si apre da <https://hapoyo.github.io/Class40-Ocean-Master/>.
 
-A ogni modifica su `main` GitHub esegue i test, compila il gioco e lo mette online in circa tre minuti. Se un test fallisce resta online la versione di prima. Nel codice non c'è nessuna copia compilata: in **Settings > Pages** la sorgente deve restare **GitHub Actions**.
+A ogni modifica su `main` GitHub esegue i test, compila il gioco e lo mette online in circa tre minuti. Se un test fallisce resta online la versione di prima. Chi ha il gioco sulla schermata Home riceve la versione nuova alla prima apertura con la rete. Nel codice non c'è nessuna copia compilata: in **Settings > Pages** la sorgente deve restare **GitHub Actions**.
 
 ## Lavorare sul codice
 
@@ -43,7 +44,7 @@ npm run dev
 | Comando | Cosa fa |
 |---|---|
 | `npm run dev` | Avvia il gioco su http://localhost:5173, visibile solo dal tuo computer |
-| `npm test` | Esegue i test: vela, vento, mare, urti, regate complete, regate online, carta, meteo, modello 3D |
+| `npm test` | Esegue i test: vela, vento, mare, urti, regate complete, percorsi disegnati, coste, campionato, regata rivista, regate online, meteo, modello 3D |
 | `npm run build` | Crea la versione per un sito in `dist/` (percorsi relativi, va bene anche GitHub Pages) |
 | `npm run build:single` | Crea il file unico in `dist-single/index.html` |
 | `npm run check` | Test e tutte e due le build |
@@ -54,12 +55,14 @@ npm run dev
 |---|---|
 | `src/boats` | Scheda di ogni barca: polare, stabilità, vele, contorno, equipaggio |
 | `src/sim` | Polari, vele, dinamica, urti, vento, onde, navigazione, pilota. Nessuna dipendenza dal browser |
-| `src/race` | Percorsi, partenza, regole (`rules.js`), avversari (`skipper.js`, `tactics.js`, `planner.js`), giri di penalità (`turns.js`), classifica |
+| `src/race` | Percorsi pronti e disegnati (`course.js`), partenza, regole (`rules.js`), avversari (`skipper.js`, `tactics.js`, `planner.js`), giri di penalità (`turns.js`), classifica, campionato (`series.js`), registrazione e analisi della regata (`recorder.js`, `review.js`) |
+| `src/geo` | Coordinate, mappa del mondo, rilievi, riva e ridossi |
 | `src/render` | Mare, cielo, barca, vele, scie, telecamere |
 | `src/net` | Regate fra amici: collegamento, sala, sincronizzazione |
-| `src/ui` | Menu (`menu.js`, la frase in `brief.js`, i disegni in `glyphs.js`), sala, strumenti, carta, comandi, consigli, suoni |
+| `src/ui` | Menu (`menu.js`, la frase in `brief.js`, i disegni in `glyphs.js`), globo, foglio del percorso (`editor.js`), regata rivista (`replay.js`), sala, strumenti, carta, comandi, consigli, suoni |
 | `src/services` | Previsioni Open-Meteo, salvataggi |
-| `tools` | Generatori Python dei modelli 3D |
+| `src/sw.js` | Il gioco senza rete: cosa si tiene da parte e quando si aggiorna |
+| `tools` | Generatori Python dei modelli 3D e della mappa del mondo |
 | `docs/vetrina` | Foto e animazioni della pagina principale, scattate nel gioco |
 | [GRAFICA.md](GRAFICA.md) | Come nascono cielo, mare e barca, e livelli di qualità |
 | [ONLINE.md](ONLINE.md) | Come funzionano le regate fra amici |
@@ -91,11 +94,13 @@ Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori d
 - Le penalità si scelgono nel menu. In secondi: 30 per un contatto, 15 per una boa. A giri: due e uno. La partenza anticipata costa sempre 20 secondi più 2 per ogni secondo di anticipo.
 - Gli avversari evitano quasi tutti i contatti, non tutti: nelle prove con undici barche ne resta circa uno ogni quattro regate con 14 nodi di vento, uno a regata con 24.
 - Le sale passano da due servizi pubblici gratuiti, senza garanzie di funzionamento.
-- Non ci sono coste né fondali.
+- Le coste vengono da rilievi con un punto ogni 30-40 metri: moli, scogli e spiagge piccole non ci sono, e non ci sono i fondali. Servono la rete la prima volta che si va in un posto. Il ridosso è una stima, non un calcolo del flusso.
+- La schermata Home di iPhone tiene i suoi primati, separati da quelli del browser.
+- Dentro un artifact di Claude la rete esterna è chiusa: niente coste né previsioni.
 - Online non c'è un arbitro contro chi bara.
 - Le previsioni Open-Meteo sono gratuite solo per uso non commerciale.
 - Non usare il gioco per navigare.
 
 ## Licenze di terzi
 
-Three.js (MIT), Barlow e Barlow Condensed (SIL OFL 1.1), dati meteo Open-Meteo (CC BY 4.0), dati di barca dai certificati pubblici ORC. Barca, livrea e avversari sono originali e non riproducono uno scafo reale.
+Three.js (MIT), Barlow e Barlow Condensed (SIL OFL 1.1), dati meteo Open-Meteo (CC BY 4.0), dati di barca dai certificati pubblici ORC. Coste Natural Earth (pubblico dominio) e rilievi Terrain Tiles, con le [attribuzioni richieste](MONDO.md#attribuzioni). Barca, livrea e avversari sono originali e non riproducono uno scafo reale.

@@ -1,6 +1,8 @@
 /** Piccoli aiuti per la pagina. */
 export const $ = (id) => document.getElementById(id);
 export const comma = (v, digits = 1) => v.toFixed(digits).replace('.', ',');
+/** Nome come titolo: "mar Tirreno" diventa "Mar Tirreno". */
+export const title = (name) => name && name[0].toUpperCase() + name.slice(1);
 /** Scrive il testo solo se cambia, per non ridisegnare la pagina a ogni fotogramma. */
 export function put(el, text) { if (el.textContent !== text) el.textContent = text; }
 

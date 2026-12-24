@@ -64,6 +64,7 @@ export class WindField {
     this.shiftGrid = makeNoiseGrid(seed + 101);
     this.origin = { x: 0, z: 0 }; this.travel = 0; // centro della mappa e strada fatta dalle celle
     this.time = 0; this.veer = south ? -VEER : VEER;
+    this.land = null; // coste e rilievi che riparano
     const random = rng(seed + 5);
     this.phase = [random() * 6.28, random() * 6.28]; this.period = [240 + random() * 160, 620 + random() * 380];
     this.set({ tws, twd, gust, shift });
@@ -95,14 +96,15 @@ export class WindField {
     const g = sampleGrid(this.grid, u / T, v / T);
     const ripple = sampleGrid(this.shiftGrid, (u * 7.3) / T, (v * 7.3) / T);      // turbolenza di pochi secondi
     const wide = sampleGrid(this.shiftGrid, u / (T * 1.9) + 0.31, v / (T * 1.9) + 0.17);
-    const spread = this.gust - this.tws;
-    const tws = Math.max(0, this.tws + (g > 0 ? g * spread : g * spread * 0.65) + ripple * spread * 0.16);
+    const spread = this.gust - this.tws, open = this.land ? this.land.shelter(x, z) : 1;
+    // Dietro a un rilievo la media cala ma le raffiche arrivano quasi intere, e girano.
+    const tws = Math.max(0, this.tws * open + ((g > 0 ? g * spread : g * spread * 0.65) + ripple * spread * 0.16) * (0.5 + 0.5 * open));
     const slope = (sampleGrid(this.grid, u / T, (v + 25) / T) - sampleGrid(this.grid, u / T, (v - 25) / T)) / 50;
     const puffiness = this.tws > 1 ? clamp(spread / this.tws, 0, 0.6) / 0.25 : 0;
     const fan = clamp(-slope * FAN, -7, 7);
     const slow = 0.62 * Math.sin((this.time / this.period[0]) * Math.PI * 2 + this.phase[0]) + 0.38 * Math.sin((this.time / this.period[1]) * Math.PI * 2 + this.phase[1]);
     const turn = this.shift * (0.65 * slow + 0.55 * wide) + (this.veer * g + fan + ripple * 1.6) * Math.min(1.4, puffiness) * Math.min(1, this.shift / 4);
-    return { tws, twd: wrap360(this.twd + turn), gust: g };
+    return { tws, twd: wrap360(this.twd + turn + (1 - open) * (wide + ripple) * 28), gust: g };
   }
 }
 

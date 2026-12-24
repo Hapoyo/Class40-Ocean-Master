@@ -4,7 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { LuminosityHighPassShader } from 'three/addons/shaders/LuminosityHighPassShader.js';
 import { sampleSky, skyIrradiance, skyTable, transmittance } from '../src/render/atmosphere.js';
+import { BOATS } from '../src/boats/index.js';
+import { Grid } from '../src/geo/land.js';
+import { quarter } from '../src/render/camera.js';
 import { makeDetailTexture } from '../src/render/glsl.js';
+import { climate, landMesh } from '../src/render/land.js';
 
 const sky = (degrees) => {
   const e = (degrees * Math.PI) / 180, dir = [Math.cos(e), Math.sin(e), 0], table = skyTable(Math.sin(e));
@@ -77,4 +81,29 @@ test('ritmo: riduce la risoluzione a gradi, poi la qualità, e risale quando pu�
   const worse = feed(1 / 18, 40); assert.deepEqual(worse.slice(0, 5), ['scala', 'scala', 'scala', 'scala', 'meno']); assert.ok(p.scale < 0.65);
   feed(1 / 30, 400); assert.equal(p.scale, 1);
   p.judge(2, 30); assert.equal(p.times.length, 0, 'una sosta non conta come lentezza');
+});
+
+test('in poppa con il gennaker si guarda da sopravento, senza cambiare lato a ogni onda', () => {
+  for (const spec of Object.values(BOATS)) {
+    const from = (headsail, twa, before = 1) => quarter({ spec, headsail, twa }, before);
+    assert.equal(from('solent', 45), 1); assert.equal(from('solent', 150), 1, 'senza vela volante si resta sottovento');
+    assert.equal(from('gennaker', 145), -1); assert.equal(from('gennaker', -145), -1); assert.equal(from('gennaker', 95), 1);
+    assert.equal(from('gennaker', 106), 1); assert.equal(from('gennaker', 106, -1), -1, 'fra i due limiti vale il lato di prima');
+  }
+});
+
+test('le coste: aride a sud, verdi a nord, neve in quota e più bassa d’inverno', () => {
+  const january = new Date(2026, 0, 15), july = new Date(2026, 6, 15);
+  assert.ok(climate(26, 35, july).dry > climate(38, 13, july).dry && climate(38, 13, july).dry > climate(58, -5, july).dry);
+  assert.ok(climate(46, 9, january).snow < climate(46, 9, july).snow - 1000); assert.ok(climate(-45, 168, july).snow < climate(-45, 168, january).snow, 'a sud le stagioni sono al contrario'); assert.ok(climate(40.8, 13.4, january).snow > 1500);
+});
+
+test('la maglia della costa copre l’isola e segue la riva', () => {
+  const n = 64, step = 32, half = (n * step) / 2, h = Float32Array.from({ length: n * n }, (_, k) => { const d = Math.hypot(((k % n) + 0.5) * step - half, (Math.floor(k / n) + 0.5) * step - half); return d < 500 ? (500 - d) / 4 : -20; }), grid = new Grid(h, { n, step });
+  for (const k of [1, 2]) {
+    const { position, slope } = landMesh(grid, k).attributes; let top = 0, wide = 0;
+    for (let i = 0; i < position.count; i++) { const x = position.getX(i), y = position.getY(i), z = position.getZ(i); assert.ok(Number.isFinite(x + y + z) && Math.hypot(slope.getX(i), slope.getY(i), slope.getZ(i)) > 0.9); top = Math.max(top, y); if (y > -5) wide = Math.max(wide, Math.hypot(x, z)); }
+    assert.ok(Math.abs(top - 120) < 14, `cima ${top.toFixed(0)}`); assert.ok(Math.abs(wide - 500) < 25 * k, `riva a ${wide.toFixed(0)} m`);
+  }
+  assert.equal(new Grid(new Float32Array(n * n).fill(-5), { n, step }).dry, false, 'solo mare: nessuna maglia');
 });

@@ -7,8 +7,10 @@
  * Chi perde la linea ritrova la barca dove l'ha portata il pilota; chi arriva tardi prende una barca del computer.
  */
 import { cleanBoat } from '../boats/index.js';
-import { COURSES } from '../race/course.js';
+import { cleanPlace } from '../geo/geo.js';
+import { COURSES, cleanPlan } from '../race/course.js';
 import { FLEET, LEVELS, cleanCountdown } from '../race/race.js';
+import { RACES, cleanSeries, over, round } from '../race/series.js';
 import { cleanPenalty } from '../race/turns.js';
 import { failure } from './transport.js';
 import { apply, check, pack } from './snapshot.js';
@@ -38,13 +40,23 @@ export function cleanConditions(c = {}) {
   if (out.swell) for (const k of Object.keys(out.swell)) out.swell[k] = r3(out.swell[k]);
   return out;
 }
+/** Percorso, posto e campionato arrivati dalla rete. Null se il percorso non si può correre. */
+function cleanField(r) {
+  const series = cleanSeries(r?.series), leg = series && !over(series) ? round(series).plan : null, plan = r?.courseId === 'mio' ? cleanPlan(r.plan ?? leg) : null;
+  if (!COURSES[r?.courseId] || (r.courseId === 'mio' && !plan)) return null;
+  const shift = Array.isArray(r.shift) && r.shift.every(Number.isFinite) && r.shift.length === 2 ? r.shift.map((v) => Math.min(2e4, Math.max(-2e4, v))) : [0, 0];
+  return { courseId: r.courseId, plan, place: cleanPlace(r.place), shift, series };
+}
+/** Le stesse cose da trasmettere: il percorso disegnato che sta già nel campionato non si ripete, perché le stanze hanno poco posto. */
+const lean = ({ plan, ...rest }) => (plan && !(rest.series && !over(rest.series) && round(rest.series).plan?.id === plan.id) ? { plan, ...rest } : rest);
 /** Programma della regata arrivato dalla rete: null se non è utilizzabile. */
 export function cleanRace(r) {
-  if (!r || !COURSES[r.courseId] || !Array.isArray(r.crew) || !r.crew.length) return null;
+  const ground = cleanField(r);
+  if (!ground || !Array.isArray(r.crew) || !r.crew.length) return null;
   const crew = r.crew.slice(0, FLEET).map((c) => ({ id: String(c?.id ?? '').slice(0, 24), name: cleanName(c?.name) }));
   const seats = {};
   for (const [pid, v] of Object.entries(r.seats ?? {}).slice(0, FLEET)) if (/^pc\d$/.test(v?.id)) seats[String(pid).slice(0, 24)] = { id: v.id, name: cleanName(v.name) };
-  return { no: num(r.no, 1, 1e15, 1), seed: Math.round(num(r.seed, 1, 1e7, 1)), courseId: r.courseId, level: LEVELS[r.level] ? r.level : 'esperto', rivals: Math.round(num(r.rivals, 0, FLEET, 0)), daytime: String(r.daytime ?? 'giorno').slice(0, 12), conditions: cleanConditions(r.conditions), countdown: cleanCountdown(r.countdown), penalties: cleanPenalty(r.penalties), boat: cleanBoat(r.boat), crew, seats };
+  return { no: num(r.no, 1, 1e15, 1), seed: Math.round(num(r.seed, 1, 1e7, 1)), ...ground, level: LEVELS[r.level] ? r.level : 'esperto', rivals: Math.round(num(r.rivals, 0, FLEET, 0)), daytime: String(r.daytime ?? 'giorno').slice(0, 12), conditions: cleanConditions(r.conditions), countdown: cleanCountdown(r.countdown), penalties: cleanPenalty(r.penalties), boat: cleanBoat(r.boat), crew, seats };
 }
 
 export class Session {
@@ -91,11 +103,13 @@ export class Session {
     if (time !== null) this.zero = this.now() - time;
     if (before.length) this.order = [...before.filter((id) => id !== this.pid)];
     const resumed = time === null && this.#resume(saved), racing = this.phase === 'race' && this.race;
+    // Le scelte di chi guidava prima si prendono adesso: fra un attimo il menu comincia a trasmettere quelle di chi guida.
+    const cfg = saved?.host ? null : racing ? { ...racing, races: racing.series?.of ?? 1 } : this.cfg;
     this.crew = [];
     // Tutto in un solo messaggio: chi era in regata non deve credere, nemmeno per un attimo, di essere tornato in sala.
-    this.transport.publish({ host: this.term, owner, pid: this.pid, name: this.name, phase: this.phase, give: null, cfg: null, ...(racing && { race: this.race, t: r3(this.time), calls: this.world?.race.calls.slice(-6) ?? saved?.calls ?? null }) });
+    this.transport.publish({ host: this.term, owner, pid: this.pid, name: this.name, phase: this.phase, give: null, cfg: null, ...(racing && { race: lean(this.race), t: r3(this.time), calls: this.world?.race.calls.slice(-6) ?? saved?.calls ?? null }) });
     if (this.world) { this.world.race.referee = true; this.sent.host = -1; }
-    this.#roster(); this.onLead(this.cfg); if (this.cfg) this.setConfig(this.cfg); this.tend();
+    this.#roster(); this.onLead(cfg); if (this.cfg) this.setConfig(this.cfg); this.tend();
     if (resumed) this.onRace(this.#mine(this.race));
     this.onChange();
   }
@@ -159,7 +173,7 @@ export class Session {
   }
   /** Quanto serve per ritrovare sala e regata dopo una ricarica della pagina. */
   save() {
-    const { world, race } = this, out = { lastNo: this.lastNo, order: this.crew.map((c) => c.id), at: Date.now() };
+    const { world, race } = this, out = { lastNo: this.lastNo, order: this.crew.map((c) => c.id), at: Date.now(), ...(this.hosting && { host: 1 }) };
     if (world && race && this.phase === 'race') Object.assign(out, { race, zero: this.hosting ? this.zero : -(this.offset ?? 0), t: world.time, b: Object.fromEntries(world.race.entries.map((e) => [e.id, pack(e, world.time)])), calls: world.race.calls });
     return out;
   }
@@ -170,11 +184,11 @@ export class Session {
     return !!this.#mine(race).me;
   }
   /** Scelte del comitato, mostrate a chi aspetta. */
-  setConfig(cfg) { this.cfg = cfg; if (this.hosting && this.phase === 'lobby') this.transport.publish({ cfg: { ...cfg, conditions: cleanConditions(cfg.conditions) } }); }
+  setConfig(cfg) { this.cfg = cfg; if (this.hosting && this.phase === 'lobby') this.transport.publish({ cfg: lean({ ...cfg, conditions: cleanConditions(cfg.conditions) }) }); }
   start(spec) {
     const race = cleanRace({ ...spec, seats: {}, no: this.lastNo = Math.max(Date.now(), (this.lastNo ?? 0) + 1), crew: this.crew });
     this.phase = 'race'; this.race = race; this.racing = race.no; this.zero = this.now();
-    this.transport.publish({ phase: 'race', race, cfg: null, t: 0, b: null, calls: null });
+    this.transport.publish({ phase: 'race', race: lean(race), cfg: null, t: 0, b: null, calls: null });
     this.onRace(this.#mine(race));
   }
   backToLobby() {
@@ -207,7 +221,7 @@ export class Session {
       this.race = { ...this.race, seats }; this.#seat();
       this.onNotice(`${seats[pid].name} entra in regata al posto di una barca del computer`);
     }
-    if (seats !== race.seats) this.transport.publish({ race: this.race });
+    if (seats !== race.seats) this.transport.publish({ race: lean(this.race) });
   }
   /** Mette nomi e proprietari sulle barche assegnate a regata iniziata. */
   #seat() {
@@ -265,7 +279,8 @@ export class Session {
     if (key !== this.seen) {
       this.seen = key;
       if (crew.length) this.crew = crew.slice(0, FLEET).map((c) => ({ id: String(c?.id ?? ''), name: cleanName(c?.name), ...(c?.away && { away: 1 }) }));
-      if (s.cfg && COURSES[s.cfg.courseId]) this.cfg = { courseId: s.cfg.courseId, boat: cleanBoat(s.cfg.boat), rivals: num(s.cfg.rivals, 0, FLEET, 0), level: LEVELS[s.cfg.level] ? s.cfg.level : null, countdown: cleanCountdown(s.cfg.countdown), penalties: cleanPenalty(s.cfg.penalties), conditions: cleanConditions(s.cfg.conditions) };
+      const ground = s.cfg && cleanField(s.cfg);
+      if (ground) this.cfg = { ...ground, races: RACES[s.cfg.races] ? s.cfg.races : 1, boat: cleanBoat(s.cfg.boat), rivals: num(s.cfg.rivals, 0, FLEET, 0), level: LEVELS[s.cfg.level] ? s.cfg.level : null, countdown: cleanCountdown(s.cfg.countdown), penalties: cleanPenalty(s.cfg.penalties), conditions: cleanConditions(s.cfg.conditions) };
       const race = s.phase === 'race' ? cleanRace(s.race) : null;
       if (race && Number.isFinite(s.t) && race.no >= (this.racing ?? 0)) {
         this.lastNo = Math.max(this.lastNo ?? 0, race.no); this.race = race; this.#seat();

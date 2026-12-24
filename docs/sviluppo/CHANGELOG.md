@@ -1,5 +1,42 @@
 # Modifiche
 
+## 7.0.0
+
+### Il mondo
+
+- Globo da girare e ingrandire, con coste, laghi, nomi dei mari e porti. Si sceglie un punto toccando l'acqua, cercando un nome, scrivendo le coordinate o a caso, e si scaricano le previsioni di lì.
+- Costa vera attorno alla regata, dai rilievi: in 3D fino all'orizzonte, sulla carta e sotto la barca. Il campo di regata si mette da solo dove c'è acqua a sufficienza.
+- Ridosso dietro ai rilievi, mare che cresce secondo lo spazio libero sopravento, secche. Pilota in Rotta e avversari evitano la riva; a chi timona a mano lo dice il consiglio a schermo, e vicino a terra il tempo torna reale.
+- Le coste già viste restano sul dispositivo. Dentro un artifact di Claude la rete è chiusa e si naviga in mare aperto.
+- A sud dell'equatore il vento nel rinforzo gira a sinistra.
+
+### Percorsi
+
+- Pronti restano il bastone a uno e a due giri. Tolti triangolo e altura, con i loro primati.
+- Percorsi disegnati: fino a 10 boe e 3 giri, lato di ogni boa, arrivo sulla linea di partenza o altrove, primati propri. Validi ovunque, girati col vento, oppure legati a un posto. Il foglio avvisa se un lato passa sulla terra.
+
+### Regata rivista
+
+- Tracce di tutte le barche, avanti e indietro nel tempo, distacco secondo per secondo.
+- I punti persi: partenza, virate, layline, bordo contrario, raffiche mancate, giri di boa, velocità, penalità. Ogni secondo è confrontato con una barca perfetta nello stesso vento, e il totale torna con il tempo vero.
+- Ci si può confrontare con qualunque barca, o guardare la regata dalla sua parte.
+
+### Campionato
+
+- Tre, cinque o sette prove, da soli o con gli amici. Punti pari al posto, uno scarto dalla quarta prova, spareggi secondo l'appendice A del regolamento. Il vento cambia a ogni prova e il percorso, se si vuole, anche.
+- Si interrompe e si riprende. Chi si ritira prende i punti dell'ultimo più uno.
+
+### Visuale e schermata Home
+
+- In poppa con una vela volante la visuale scivola sopravento, su tutte le barche.
+- Il gioco si mette sulla schermata Home, parte a tutto schermo e da solo funziona senza rete.
+
+### Correzioni
+
+- Chi prendeva la guida di una sala imponeva le proprie scelte invece di ereditare quelle di chi c'era prima.
+- Sulla carta le barche scure si distinguono dal fondo.
+- Risultati, menu e carta usano gli stessi nomi per le boe: la stessa boa girata due volte resta la stessa.
+
 ## 6.9.2
 
 - Gennaker costruito dai suoi bordi. Inferitura e balumina hanno la lunghezza dichiarata a ogni angolo di scotta e si incurvano di quanto avanza rispetto alla retta fra gli angoli; le larghezze danno la pancia.

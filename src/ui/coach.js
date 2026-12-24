@@ -1,5 +1,5 @@
 /** Consigli in tempo reale, in ordine di urgenza. Ritorna null se va tutto bene. */
-import { angleDiff } from '../core/math.js';
+import { KN, angleDiff, headingVec } from '../core/math.js';
 
 const SHIFT = { acqua: 'Riempi la zavorra sopravento', equipaggio: 'Manda l’equipaggio in falchetta sopravento', chiglia: 'Porta la chiglia sopravento' };
 /** Vela portante che rifiuta: cosa fare per riaprirla. La vela è maschile o femminile come nella sua scheda. */
@@ -8,6 +8,14 @@ function kiteTip(b, assist) {
   if (!flying || b.headAvailable < 1) return null;
   if (b.fill < 0.5) return b.blanket > 0.4 ? `${name} è copert${end} dalla randa: orza` : `${name} si è sgonfiat${end}: poggia${assist.trim ? '' : ' e cazza'}`;
   return b.curl > 0.55 && !b.sagging && b.blanket < 0.3 ? `${name} rifiuta: ${assist.trim ? 'poggia un poco' : 'cazza o poggia'}` : null;
+}
+/** Metri che mancano alla riva andando avanti così per `seconds`, null se è libero. In rotta il pilota la evita da solo. */
+export function landAhead({ land, pilot, helm, player: b }, seconds = 30) {
+  const run = b.sog * KN * seconds;
+  if (!land || (pilot.mode === 'route' && !helm) || run < 15 || land.shore(b.x, b.z) > run + 40) return null;
+  const [ux, uz] = headingVec(b.cog);
+  for (let d = 10; d < run + 20; d += 10) if (land.shore(b.x + ux * d, b.z + uz * d) < 10) return Math.max(20, d);
+  return null;
 }
 /** Il nome della vela con il suo articolo, a metà frase. */
 const the = ({ call: [name] }) => name[0].toLowerCase() + name.slice(1);
@@ -32,6 +40,8 @@ export function advice(world) {
   const { race, player: b, assist } = world, entry = race.player;
   const { sails, trimWeight } = b.spec, { heads } = sails, heel = Math.abs(b.heelSteady), twa = Math.abs(b.steady?.twa ?? b.twa);
   if (b.irons && b.speed < 2) return 'Sei fermo nel vento: poggia per riprendere velocità';
+  const shore = landAhead(world);
+  if (shore !== null) return `Terra a prua a ${shore} m: cambia rotta`;
   if (heel > 36) return assist.trim ? 'Sbandamento eccessivo: riduci tela o poggia' : 'Sbandamento eccessivo: lasca la randa';
   if (b.kiteStress > 0.45) return `${heads[b.headsail].call[0]} sta per rompersi: ammaina`;
   if (twa > 172 && b.tws > 12) return 'Rischio di strambata: orza un poco';

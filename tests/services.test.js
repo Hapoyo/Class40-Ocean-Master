@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadSettings, recordTime, saveSettings, windBand } from '../src/services/storage.js';
-import { fetchForecast, forecastAt } from '../src/services/weather.js';
+import { PLANS, chosenPlan, forgetRecords, loadSettings, recordKey, recordTime, saveSettings, windBand } from '../src/services/storage.js';
+import { fetchForecast, findPlaces, forecastAt } from '../src/services/weather.js';
 
 const now = Date.parse('2026-12-19T00:00:00Z');
 const time = ['2026-12-19T00:00', '2026-12-19T01:00', '2026-12-19T02:00'];
@@ -57,6 +57,34 @@ test('salvataggi: dati corrotti o memoria bloccata non fermano il gioco', () => 
   for (const v of [2, 3]) { const alone = loadSettings({ getItem: () => `{"version":${v},"level":"nessuno","rivals":7}` }); assert.equal(alone.rivals, 0); assert.equal(alone.level, 'esperto'); }
   assert.equal(loadSettings({ getItem: () => '{"version":4,"level":"medio","rivals":3}' }).rivals, 3);
   assert.equal(saveSettings({}, { setItem() { throw new Error('pieno'); } }), false);
+});
+
+test('dalla 7.0: percorsi tolti, percorsi disegnati, posto e campionato', () => {
+  const load = (o) => loadSettings({ getItem: () => JSON.stringify(o) });
+  const old = load({ version: 4, courseId: 'triangolo', records: { 'triangolo/medio': 900, 'tp52:altura/forte': 5000, 'bastone/medio': 610 } });
+  assert.equal(old.courseId, 'bastone'); assert.deepEqual(old.records, { 'bastone/medio': 610 }); assert.equal(old.version, 5);
+  const plans = [{ id: 'a1', name: 'Giro', marks: [[0, 900], [500, 200]], laps: 2 }, { name: 'rotto' }, { marks: [['x', 1]] }, { marks: [[10, 700]] }];
+  const mine = load({ version: 5, courseId: 'mio', planId: 'a1', plans, place: { lat: 40.8, lon: 13.4, name: 'Ventotene' }, races: 3 });
+  assert.equal(mine.plans.length, 2, 'i percorsi rotti si lasciano'); assert.equal(chosenPlan(mine).name, 'Giro'); assert.ok(mine.plans[1].id); assert.equal(mine.place.name, 'Ventotene');
+  assert.equal(load({ version: 5, courseId: 'mio' }).courseId, 'bastone', 'senza percorsi disegnati si torna al bastone');
+  assert.equal(load({ version: 5, plans: Array(30).fill(plans[0]) }).plans.length, PLANS);
+  assert.equal(load({ version: 5, place: { lat: 95, lon: 0 }, series: { of: 4 } }).place, null); assert.equal(load({ version: 5, series: { of: 3, results: 'no' } }).series, null);
+  const again = load(JSON.parse(JSON.stringify(mine))); assert.deepEqual(again, mine, 'salvare e rileggere non cambia nulla');
+});
+
+test('ogni percorso disegnato ha i suoi primati, e se cambia si azzerano', () => {
+  const s = loadSettings(null), plan = { id: 'a1' };
+  assert.ok(recordTime(s, 'mio', 14, 1200, 'class40', plan)); assert.ok(recordTime(s, 'mio', 14, 1300, 'class40', { id: 'b2' })); assert.ok(!recordTime(s, 'mio', 12, 1250, 'class40', plan));
+  assert.equal(recordKey('mio', 14, 'tp52', plan), 'tp52:mio-a1/medio');
+  forgetRecords(s, 'a1'); assert.deepEqual(Object.keys(s.records), ['mio-b2/medio']);
+});
+
+test('ricerca di un posto per nome', async () => {
+  let asked; const fetchImpl = async (url) => { asked = url; return reply({ results: [{ name: 'Ventotene', latitude: 40.79, longitude: 13.43, admin1: 'Lazio', country: 'Italia' }, { name: 'Roma', latitude: 41.9, longitude: 12.5, admin1: 'Roma', country: 'Italia' }, { name: 'senza posto' }] }); };
+  assert.deepEqual(await findPlaces('vento tène', { fetchImpl }), [{ name: 'Ventotene', lat: 40.79, lon: 13.43, detail: 'Lazio, Italia' }, { name: 'Roma', lat: 41.9, lon: 12.5, detail: 'Italia' }]);
+  assert.match(asked, /name=vento%20t%C3%A8ne.*language=it/);
+  assert.deepEqual(await findPlaces('xyz', { fetchImpl: async () => reply({}) }), []);
+  await assert.rejects(findPlaces('x', { fetchImpl: async () => { throw new TypeError('x'); } }), /non raggiungibile/);
 });
 
 test('primati separati per percorso e fascia di vento', () => {

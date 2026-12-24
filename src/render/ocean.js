@@ -66,6 +66,10 @@ uniform vec2 uWindDir, uCenter;
 uniform vec3 uFoam; // soglia di frangimento, morbidezza, strisce
 uniform vec3 uSkyLight;
 uniform float uTime, uWind, uGustSpread, uPuff, uPixel, uVariance, uHasShadow, uHasMirror;
+#if COAST
+uniform sampler2D uCoast;
+uniform vec3 uCoastAt; // spostamento e lato della carta della costa
+#endif
 centroid varying vec3 vPos; varying vec2 vBase; centroid varying vec4 vHaze; centroid varying float vCloud;
 
 /** Strato di increspature: riquadro di L metri che corre alla velocità di fase della sua onda media. */
@@ -127,7 +131,20 @@ void main() {
   // Raffica locale: increspa e scurisce l'acqua.
   vec2 cell = vec2(dot(vBase, uGustMap.xy), dot(vBase, vec2(-uGustMap.y, uGustMap.x))) - uGustMap.zw;
   float g = texture2D(uGust, cell / ${GUST_TILE.toFixed(1)}).r * 2.0 - 1.0;
-  float wind = max(0.0, uWind + g * uGustSpread);
+  // Sotto costa: ridosso, acqua bassa e chiara, risacca.
+  float open = 1.0, shoal = 0.0, surf = 0.0;
+  #if COAST
+  vec2 at0 = (vBase + uCoastAt.xy) / uCoastAt.z + 0.5;
+  if (at0.x > 0.0 && at0.x < 1.0 && at0.y > 0.0 && at0.y < 1.0) {
+    vec2 coast = texture2D(uCoast, at0).ba;
+    open = coast.y; shoal = 1.0 - coast.x;
+    if (shoal > 0.6) {
+      float m = (1.0 - shoal) * 260.0, wash = texture2D(uDetail, vBase / 47.0 + uTime * 0.008).b, pulse = sin(uTime * 0.55 + wash * 9.0 + m * 0.16);
+      surf = smoothstep(26.0, 3.0, m + (wash - 0.5) * 34.0 + pulse * 5.0) * (0.45 + 0.55 * smoothstep(-0.4, 0.9, pulse));
+    }
+  }
+  #endif
+  float wind = max(0.0, uWind * open + g * uGustSpread * (0.5 + 0.5 * open));
   // Zampata della raffica: bordo a dita sul fronte, pelle d'acqua scura e fitta dentro.
   vec2 w0 = vec2(dot(vBase, uWindDir), dot(vBase, vec2(-uWindDir.y, uWindDir.x)));
   float claws = 0.5;
@@ -203,7 +220,8 @@ void main() {
   // Dove di sicuro non ce n'è si salta tutto: è la maggior parte del mare.
   float edge = uFoam.x * (1.0 - 0.25 * clamp(g, -1.0, 1.0) - 0.13 * paw), soft = uFoam.y, foam = 0.0, thick = 0.0, halo = 0.0, fizz = 0.5;
   vec2 bump = vec2(0.0);
-  if (max(fold.x + soft * 2.3, max(fold.y + soft * 2.0, fold.z + soft * 1.5)) > edge - soft * 0.2 || hull.r > 0.012 || uFoam.z > 0.0) {
+  edge += (1.0 - open) * soft * 4.0; // al ridosso le creste non frangono
+  if (max(fold.x + soft * 2.3, max(fold.y + soft * 2.0, fold.z + soft * 1.5)) > edge - soft * 0.2 || hull.r > 0.012 || uFoam.z > 0.0 || surf > 0.01) {
     vec2 drift = uWindDir * uTime * 0.006;
     float ta = textureGrad(uDetail, vBase * 0.115 + 0.3, gx * 0.115, gy * 0.115).a, tb = textureGrad(uDetail, vBase * 0.41 + drift, gx * 0.41, gy * 0.41).a;
     float streak = textureLod(uDetail, vec2(q.x * 0.21, q.y * 0.042), log2(max(1.0, foot * 60.0))).a;
@@ -222,6 +240,7 @@ void main() {
       cover = max(cover, smoothstep(0.27, 0.46, smoke) * paw * smoothstep(20.0, 34.0, wind) * 0.5);
     }
     #endif
+    cover = max(cover, surf * 0.9);
     cover = 1.0 - (1.0 - cover) * (1.0 - min(0.93, hull.r * (1.0 - 0.22 * clamp(hull.r - 0.5, 0.0, 1.0))));
     float lace = ta * 0.52 + tb * 0.34 + fizz * 0.14, far = 1.0 - exp(-foot * 2.6), w = mix(0.055, 0.40, far);
     float raw = lace - (1.0 - cover);                     // quanto si è dentro la chiazza
@@ -246,6 +265,7 @@ void main() {
   body += vec3(0.0014, 0.0150, 0.0135) * (Es * shade * (0.3 + 1.5 * facing * lean) + uSkyLight * 0.6) * clamp(vPos.y * 0.55 + 0.22, 0.0, 1.3);
   float air = clamp(hull.g * 0.75 + halo * 0.55 + smoothstep(uFoam.x, uFoam.x + uFoam.y * 1.8, fold.y) * 0.4, 0.0, 1.0);
   body = mix(body, vec3(0.014, 0.060, 0.074) * down, air * 0.62);
+  body = mix(body, vec3(0.010, 0.066, 0.070) * down, shoal * shoal * 0.62);
   body *= 1.0 - 0.40 * paw + 0.12 * lull;
   vec3 col = mix(body, mirror, fresnel);
 
@@ -331,13 +351,20 @@ export class Ocean {
       uTime: { value: 0 }, uWind: { value: 10 }, uGustSpread: { value: 3 }, uPuff: { value: 0 }, uPixel: { value: 0.001 }, uVariance: { value: 0.01 }, uHaze: { value: 1e-4 },
       uCenter: { value: new THREE.Vector2() }, uGrowth: { value: GROWTH.media },
       uShadow: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uHasShadow: { value: 0 },
+      uCoast: { value: null }, uCoastAt: { value: new THREE.Vector3(0, 0, 1) },
       uMirror: { value: null }, uMirrorMatrix: { value: new THREE.Matrix4() }, uHasMirror: { value: 0 },
     };
-    this.material = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { LIT_WAVES: LIT.media, BOAT_SHADOW: 1, HULL_WAVES: 1, MIRROR: 1, FINE_WATER: 1 } });
+    this.material = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { LIT_WAVES: LIT.media, BOAT_SHADOW: 1, HULL_WAVES: 1, MIRROR: 1, FINE_WATER: 1, COAST: 0 } });
     this.mesh = new THREE.Group(); scene.add(this.mesh);
     // Il mare si disegna dopo le barche: ciò che coprono non va calcolato.
     this.lid = null;
     this.setQuality('media');
+  }
+  /** Carta della costa, se c'è terra vicina. Senza, il mare non ne sa nulla e non costa nulla. */
+  setCoast(coast) {
+    this.coast = coast; this.uniforms.uCoast.value = coast.map;
+    const on = coast.map ? 1 : 0;
+    if (this.material.defines.COAST !== on) { this.material.defines.COAST = on; this.material.needsUpdate = true; }
   }
   /** `screen`: il riflesso arriva già compresso nei toni (vedi Mirror). */
   setQuality(q, screen = false) {
@@ -367,6 +394,7 @@ export class Ocean {
     const u = this.uniforms, { sea, wind } = world;
     u.uCenter.value.set(focus.x, focus.z); this.mesh.position.set(focus.x, 0, focus.z);
     u.uTime.value = world.time % 4000;
+    if (this.coast?.map) u.uCoastAt.value.set(this.coast.x, this.coast.z, this.coast.size);
     u.uWind.value = wind.tws;
     u.uGustSpread.value = wind.gust - wind.tws;
     u.uPuff.value = clamp((wind.gust - wind.tws) / Math.max(4, wind.tws * 0.28), 0, 1);

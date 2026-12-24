@@ -9,6 +9,7 @@ import { CameraRig } from './camera.js';
 import { GustWisps, Spray } from './effects.js';
 import { FoamMap } from './foam.js';
 import { makeDetailTexture, makeGustTexture, syncWaves } from './glsl.js';
+import { LandView } from './land.js';
 import { CourseView } from './marks.js';
 import { Ocean } from './ocean.js';
 import { Sky } from './sky.js';
@@ -47,6 +48,7 @@ export class Stage {
     this.rig = new CameraRig(this.camera, this.renderer.domElement);
     this.detail = makeDetailTexture();
     this.sky = new Sky(this.scene, this.renderer, this.detail);
+    this.land = new LandView(this.scene, this.sky, this.detail);
     this.spray = new Spray(this.scene);
     this.wisps = new GustWisps(this.scene);
     this.foam = new FoamMap(this.renderer, this.detail);
@@ -71,6 +73,7 @@ export class Stage {
     this.gust = makeGustTexture(world.wind.grid);
     if (!this.ocean) this.ocean = new Ocean(this.scene, this.sky, this.detail, this.gust, this.foam);
     this.ocean.uniforms.uGust.value = this.gust;
+    this.setLand(world.land);
     this.ocean.setQuality(this.quality, !QUALITY[this.quality].bloom);
     this.yachts = world.race.entries.map((e) => new Yacht(this.scene, model, look, { color: e.color, name: e.name === 'Tu' ? 'Ocean Master' : e.name, sail: e.sail, player: !!e.player, detail: this.detail }));
     this.foam.setBoats(world.race.entries.length, ship); this.ocean.setHull(look, world.race.entries.length); this.sky.setReach(13 * look.scale);
@@ -89,6 +92,8 @@ export class Stage {
     renderer.compile(this.scene, this.camera);
     renderer.setRenderTarget(null);
   }
+  /** Terra attorno al campo di regata: si può mettere anche a mondo già in moto, quando i rilievi arrivano dalla rete. */
+  setLand(land) { this.land.set(land ?? null, this.quality); this.ocean?.setCoast(this.land.coast); }
   setSky(daytime, cover) { this.sky.set(daytime, cover); this.setNight(); }
   setNight() { const n = this.sky.light.night > 0; this.yachts.forEach((y) => y.setNight(n)); }
 
@@ -98,6 +103,7 @@ export class Stage {
     this.renderer.shadowMap.enabled = q.shadows;
     this.sky.sun.castShadow = q.shadows;
     this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
+    if (this.world) this.setLand(this.world.land);
     this.ocean?.setQuality(name, !q.bloom); this.foam.setQuality(name); this.sky.setQuality(name); this.mirror.setSize(q.mirror, !q.bloom);
     this.detail.anisotropy = q.filter; this.detail.needsUpdate = true;
     this.composer?.passes.forEach((pass) => pass.dispose()); this.composer?.dispose(); this.composer = null;
@@ -187,6 +193,7 @@ export class Stage {
     if (deck && step) this.spray.rail(deck.rail, player, step);
     this.wisps.update(world, step, this.sky.light);
     this.course.update(world, goal, env.twd, world.time);
+    this.land.update();
     this.sky.update(step, this.camera, this.focus, this.windVec);
     this.foam.update(world.race.entries, world.time, step, player, world.race.floats, moved || this.turn % (this.fps <= 30 ? 2 : 4) === 1, moved || this.fps <= 30 || this.turn % 2 === 0);
     this.ocean.update(world, this.focus, this.windVec, this.camera, this.height, this.yachts);

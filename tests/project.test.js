@@ -39,3 +39,30 @@ test('il vecchio indirizzo gioca/ porta alla pagina e conserva il codice della s
   new Function('location', script)({ hash: from.hash, replace: (path) => { to = new URL(path, from).href; } });
   assert.equal(to, 'https://hapoyo.github.io/Class40-Ocean-Master/#sala=ABCDE');
 });
+
+test('schermata Home: manifesto, icone e pagina senza rete', async () => {
+  const manifest = JSON.parse(await read('public/manifest.webmanifest')), size = async (file) => { const b = await readFile(new URL(`../public/${file}`, import.meta.url)); assert.equal(b.toString('latin1', 1, 4), 'PNG', file); return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`; };
+  for (const icon of manifest.icons) assert.equal(await size(icon.src), icon.sizes); assert.ok(manifest.icons.some((i) => i.purpose === 'maskable') && manifest.icons.some((i) => !i.purpose && i.sizes === '512x512'));
+  assert.equal(await size('icone/icona-180.png'), '180x180', 'per iPhone'); for (const key of ['start_url', 'scope']) assert.equal(manifest[key], './', 'il gioco può stare in una sottocartella');
+  const [worker, config] = await Promise.all([read('src/sw.js'), read('vite.config.js')]);
+  for (const mark of ['self.__FILES__', 'self.__STAMP__']) { assert.equal(worker.split(mark).length, 2, mark); assert.ok(config.includes(`'${mark}'`), `${mark} lo riempie la compilazione`); }
+  new Function(worker.replace('self.__FILES__', '[]').replace('self.__STAMP__', "''")); // si legge senza errori
+  assert.doesNotMatch(worker, /skipWaiting/, 'una versione nuova non toglie i file a una regata in corso');
+});
+
+test('la pagina senza rete risponde nell’ordine giusto', async () => {
+  const code = (await read('src/sw.js')).replace('self.__FILES__', "['./', './assets/a.js']").replace('self.__STAMP__', "'uno'"), at = 'https://sito.it/gioco/', on = {}, boxes = new Map(); let net = async () => { throw new TypeError('rete'); };
+  const key = (r) => new URL(typeof r === 'string' ? r : r.url, at).href.split('?')[0];
+  const box = (name) => { if (!boxes.has(name)) boxes.set(name, new Map()); const m = boxes.get(name); return { put: async (r, v) => { m.set(key(r), v); }, match: async (r) => m.get(key(r)), keys: async () => [...m.keys()], delete: async (k) => m.delete(key(k)), addAll: async (list) => { for (const r of list) m.set(key(r), reply(`vecchio ${key(r)}`)); } }; };
+  const caches = { open: async (n) => box(n), keys: async () => [...boxes.keys()], delete: async (n) => boxes.delete(n), match: async (r) => { for (const n of boxes.keys()) { const v = await box(n).match(r); if (v) return v; } return undefined; } };
+  const reply = (body, ok = true) => ({ body, ok, clone() { return this; } }), Request = class { constructor(u) { this.url = new URL(u, at).href; } };
+  new Function('self', 'caches', 'fetch', 'Request', 'Response', 'setTimeout', code)({ addEventListener: (n, f) => { on[n] = f; }, registration: { scope: at }, location: new URL(at), clients: { claim: async () => {} } }, caches, (r) => net(r), Request, { error: () => reply('errore', false) }, (f) => setTimeout(f, 20));
+  const wait = (name) => { let p; on[name]({ waitUntil: (x) => { p = x; } }); return p; }, ask = (url, mode = 'cors') => { let p = null; on.fetch({ request: { url: new URL(url, at).href, method: 'GET', mode }, respondWith: (x) => { p = x; } }); return p; };
+  boxes.set('gioco-zero', new Map()); await wait('install'); await wait('activate'); assert.deepEqual([...boxes.keys()], ['gioco-uno'], 'la versione di prima si butta');
+  assert.match((await ask('./', 'navigate')).body, /vecchio/, 'senza rete si apre quella tenuta da parte'); assert.match((await ask('./assets/a.js')).body, /vecchio/);
+  net = async () => reply('nuovo'); assert.equal((await ask('./', 'navigate')).body, 'nuovo', 'con la rete vale la pagina nuova'); assert.match((await ask('./assets/a.js')).body, /vecchio/); assert.equal((await ask('./assets/b.js')).body, 'nuovo');
+  net = async () => reply('guasto', false); assert.match((await ask('./', 'navigate')).body, /vecchio/, 'se il sito risponde con un errore'); assert.equal((await ask('./assets/c.js')).ok, false);
+  net = () => new Promise(() => {}); assert.match((await ask('./index.html', 'navigate')).body, /vecchio/, 'se la rete non risponde mai');
+  assert.equal(ask('https://api.open-meteo.com/v1/forecast'), null, 'le previsioni non passano da qui'); assert.equal(ask('./gioca/', 'navigate'), null, 'né il vecchio indirizzo');
+  net = async () => reply('rilievo'); await ask('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/5/1/2.png'); net = async () => { throw new TypeError('rete'); }; assert.equal((await ask('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/5/1/2.png')).body, 'rilievo', 'una costa già vista resta');
+});

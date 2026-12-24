@@ -1,4 +1,4 @@
-/** Boe, barca comitato, linea di partenza e waypoint. */
+/** Boe, barca comitato, linee di partenza e d'arrivo, waypoint. */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MIRROR_LAYER } from './mirror.js';
@@ -120,16 +120,19 @@ export class CourseView {
       return object;
     };
     if (!free) {
-      course.marks.forEach((m, i) => add(buoy(String(i + 1), '#f07a2a'), race.floats[i]));
+      course.buoys.forEach((m, i) => add(buoy(String(i + 1), '#f07a2a'), race.floats[i]));
+      course.finish.buoys?.forEach((m, i) => { add(buoy('A', '#2f9e6b'), race.floats[course.buoys.length + i]).userData.size = 0.8; });
       const [pinBody, boatBody] = race.floats.slice(-2);
       add(buoy('P', '#f0c22e'), pinBody).userData.size = 0.8;
       this.committee = add(committeeBoat(), boatBody);
       this.signals = [[CLASS_FLAG, 1.35, race.signals[0].at, 0], [P_FLAG, -1.35, race.signals[1].at, race.signals[2].at]].map(([draw, x, up, down]) => { const flag = signalFlag(draw); flag.position.set(x, 2.2, -1); flag.visible = false; this.committee.add(flag); return { flag, up, down }; });
       const { pin, committee } = course.line;
-      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(61 * 3), 3));
-      this.line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.85 }));
-      this.line.frustumCulled = false; this.lineEnds = [pin, committee];
-      this.group.add(this.line);
+      this.lines = [[pin, committee], course.finish.buoys].filter(Boolean).map((ends) => {
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(60 * 3), 3));
+        const mesh = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.85 }));
+        mesh.frustumCulled = false; this.group.add(mesh);
+        return { mesh, ends };
+      });
     }
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.8, 60, 12, 1, true), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uColor: { value: new THREE.Color(0xffc069) } },
@@ -159,13 +162,17 @@ export class CourseView {
         s.flag.position.y = 2.2 + 2.8 * s.h; s.flag.rotation.y = Math.PI / 2;
         const v = s.flag.geometry.attributes.position; for (let i = 0; i < v.count; i++) v.setZ(i, Math.sin(v.getX(i) * 2.8 - time * 8 + s.up) * 0.13 * v.getX(i)); v.needsUpdate = true;
       }
-      const [a, b] = this.lineEnds, q = this.line.geometry.attributes.position;
-      for (let i = 0; i < 60; i++) {
-        const f2 = (Math.floor(i / 2) + (i % 2 ? 0.6 : 0)) / 30, x = a.x + (b.x - a.x) * f2, z = a.z + (b.z - a.z) * f2;
-        q.setXYZ(i, x - origin.x, world.sea.heightAt(x, z) + 0.15, z - origin.z);
+      for (const { mesh, ends: [a, b] } of this.lines) {
+        // Lontano dalla barca il tratteggio non si vede: non serve seguire le onde.
+        mesh.visible = Math.hypot((a.x + b.x) / 2 - origin.x, (a.z + b.z) / 2 - origin.z) < 1500;
+        if (!mesh.visible) continue;
+        const q = mesh.geometry.attributes.position;
+        for (let i = 0; i < 60; i++) {
+          const f2 = (Math.floor(i / 2) + (i % 2 ? 0.6 : 0)) / 30, x = a.x + (b.x - a.x) * f2, z = a.z + (b.z - a.z) * f2;
+          q.setXYZ(i, x - origin.x, world.sea.heightAt(x, z) + 0.15, z - origin.z);
+        }
+        q.needsUpdate = true;
       }
-      q.setXYZ(60, 0, -50, 0); q.needsUpdate = true;
-      this.line.geometry.setDrawRange(0, 60);
     }
     this.beam.visible = !!goal;
     if (goal) this.beam.position.set(goal.x - origin.x, 30, goal.z - origin.z);

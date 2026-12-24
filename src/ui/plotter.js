@@ -1,6 +1,8 @@
 /** Plotter tattico e diagramma polare. Disegno e tocco usano la stessa trasformazione. */
 import { clamp, headingVec, rad } from '../core/math.js';
 import { laylines } from '../sim/nav.js';
+import { drawCoast } from './coast.js';
+import { ink } from './ink.js';
 
 const C = { grid: 'rgba(214,232,240,.10)', text: '#b4c6cf', white: '#f2f5f4', accent: '#f07a3a', gold: '#ffd27a', wind: '#8fd0ff', current: '#5fe0c4', port: '#ff5a4d', stbd: '#35cf7b' };
 
@@ -66,6 +68,7 @@ export class Plotter {
     const g = this.ctx, { race } = world, b = world.player;
     this.#fit(world, goal);
     if (this.scale > 0.012) this.#gusts(world);
+    drawCoast(g, this, world.land);
     // Griglia a passo tondo con scala in metri o miglia.
     const steps = [50, 100, 200, 500, 926, 1852, 3704, 9260];
     const step = steps.find((s) => s * this.scale > 34) ?? 18520;
@@ -77,10 +80,11 @@ export class Plotter {
 
     if (goal) this.#laylines(world, goal);
     if (!race.free) {
-      const { pin, committee } = race.course.line;
-      g.strokeStyle = C.gold; g.lineWidth = 2; g.beginPath(); g.moveTo(...this.toScreen(pin.x, pin.z)); g.lineTo(...this.toScreen(committee.x, committee.z)); g.stroke();
-      race.course.marks.forEach((m, i) => {
-        const [x, y] = this.toScreen(m.x, m.z), done = i < race.player.leg;
+      const { line, finish, marks, buoys } = race.course, { leg } = race.player;
+      for (const [a, b, color] of [[line.pin, line.committee, C.gold], ...(finish.buoys ? [[...finish.buoys, C.stbd]] : [])]) { g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); g.moveTo(...this.toScreen(a.x, a.z)); g.lineTo(...this.toScreen(b.x, b.z)); g.stroke(); }
+      buoys.forEach((m, i) => {
+        // Spenta quando non serve più, cioè quando non resta un giro in cui ripassarci.
+        const [x, y] = this.toScreen(m.x, m.z), done = !marks.some((k, n) => n >= leg && k.buoy === i);
         g.globalAlpha = done ? 0.35 : 1; g.fillStyle = C.accent; g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fill();
         g.fillStyle = C.white; g.font = '600 12px Barlow, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(String(i + 1), x + 8, y); g.globalAlpha = 1;
       });
@@ -90,7 +94,7 @@ export class Plotter {
       this.trail.forEach(([x, y], i) => { const p = this.toScreen(x, y); if (i) g.lineTo(...p); else g.moveTo(...p); });
       g.lineTo(...this.toScreen(b.x, b.z)); g.stroke();
     }
-    for (const e of race.entries.slice(1)) this.#boat(e.boat, `#${e.color.toString(16).padStart(6, '0')}`, 5);
+    for (const e of race.entries.slice(1)) this.#boat(e.boat, ink(e.color), 5);
     this.#route(world);
     if (world.pilot.course !== null && world.pilot.course !== undefined) {
       const [x, y] = this.toScreen(b.x, b.z), [dx, dz] = headingVec(world.pilot.course);

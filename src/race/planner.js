@@ -13,6 +13,7 @@ const FAN = [7, -7, 14, -14, 22, -22, 32, -32, 45, -45, 62, -62, 85, -85, 110, -
 const ACT = 7, HOPE = 3;             // s: chi ha diritto tiene la rotta e si scosta solo se il contatto è più vicino di così (RRS 14); meno se l'altro sta già accostando
 const TRUST = 4;                    // s sotto i quali, fra computer, chi ha diritto smette di contare sull'altro
 const PATIENCE = 4;                 // s di attesa prima di farsi largo per virare
+const BEACH = 34;                   // m dalla riva sotto cui non si vuole passare
 
 /** Traiettoria prevista: x, z, direzione dello scafo e andatura, secondo per secondo. */
 function roll(boat, heading, luff, tws, twd, out = new Float32Array((HORIZON + 1) * 5)) {
@@ -104,7 +105,8 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null, s
   }
   const floats = race.floats.filter((f) => Math.hypot(f.x - boat.x, f.z - boat.z) < 90);
   const free = { heading: want, luff, urgent: false, risk: 0 }; // via libera
-  if (!near.length && !floats.length && (early <= 0 || early > 60)) return free;
+  const land = race.land && race.land.shore(boat.x, boat.z) < Math.max(150, boat.speed * KN * (HORIZON + 3) + BEACH) ? race.land : null;
+  if (!near.length && !floats.length && !land && (early <= 0 || early > 60)) return free;
 
   const locked = stuck(entry, near);
   if (locked) return locked === 'spinge' ? { heading: wrap360(env.twd - (Math.sign(boat.twa) || 1) * 80), luff: true, urgent: true, risk: 999 } : { ...free, luff: false };
@@ -141,6 +143,10 @@ export function lookAhead(entry, race, env, want, { luff = false, last = null, s
     for (const f of floats) for (let i = 5; i < path.length; i += 5) {
       const d = toSegment(f.x, f.z, path[i], path[i + 1], path[i + 2], path[i + 3]) - BEAM - f.radius, water = f.heavy ? 6 : 3.5;
       if (d < water) cost += (d < 0.5 ? 200 : 40 * (1 - d / water) ** 2) * (1 - i / 110);
+    }
+    if (land) for (let t = 1, i = 5; t <= HORIZON; t++, i += 5) {
+      const d = land.shore(path[i], path[i + 1]) - nose;
+      if (d < BEACH) { cost += (d < 9 ? 160 : 34 * (1 - d / BEACH) ** 2) * (1 - t / 22); if (cost > limit) return cost; }
     }
     // Oltre la linea prima del via si paga: meglio frenare.
     for (let t = 1, i = 5; t <= HORIZON && t < early - 0.3; t++, i += 5) if (lineSide(race.course, path[i] + path[i + 2] * nose, path[i + 1] + path[i + 3] * nose) > -1.5) cost += 30;

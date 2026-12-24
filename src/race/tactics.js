@@ -13,6 +13,7 @@ const WAIT = [0, 15, 30, 50, 75, Infinity]; // s dopo cui si cambia bordo nelle 
 const COST = { up: 7, down: 8 };         // s persi in una virata e in una strambata
 const CORNER = 6;                         // s di rischio a finire nell'angolo del campo: lì non si sfruttano più i salti e non c'è spazio per virare
 const NEAR = 260;                        // m entro cui la scia di un'altra barca conta
+const SHALLOW = 60;                      // m dalla riva a cui si è costretti a cambiare bordo
 
 export class Tactician {
   /** `side`: lato del campo preferito, da -1 a 1, diverso da barca a barca. */
@@ -35,7 +36,7 @@ export class Tactician {
   /** Secondi stimati per arrivare al punto cambiando bordo dopo `wait` secondi. */
   #sail(boat, race, env, nav, target, others, wait) {
     const up = nav.mode === 'up', { polar } = boat.spec, { current } = race, drift = up ? 3 : 1;
-    let { x, z } = boat, tack = nav.tack, lost = 0, done = false, corner = 0;
+    let { x, z } = boat, tack = nav.tack, lost = 0, done = false, corner = 0, turned = 0;
     for (let t = 0; t < SIGHT; t += STEP) {
       const air = race.forecast(x, z, t);
       let { tws } = air;
@@ -45,8 +46,8 @@ export class Tactician {
       const range = Math.hypot(target.x - x, target.z - z);
       if (range < 40) return t + lost + corner * CORNER + range / (Math.max(2, best.vmg) * KN);
       corner = Math.max(corner, lean(rel, limit, range, this.side));
-      const across = up ? tack * rel <= -limit : tack * rel < 0 && Math.abs(rel) <= limit;
-      if (across) { tack = -tack; lost += COST[nav.mode]; done = true; }
+      const across = up ? tack * rel <= -limit : tack * rel < 0 && Math.abs(rel) <= limit, ashore = race.land && race.land.shore(x, z) < SHALLOW;
+      if (across || (ashore && t > turned)) { turned = t + 3 * STEP; tack = -tack; lost += COST[nav.mode]; done = true; }
       const direct = up ? tack * rel >= limit : Math.abs(rel) <= limit && tack * rel > 0; // oltre la layline si va dritti
       const twa = direct ? Math.abs(rel) : best.twa, course = direct ? brg : wrap360(air.twd - tack * (twa + drift));
       const v = (direct ? polar.speed(tws, twa) : best.speed) * boat.skill * KN * STEP, [cx, cz] = headingVec(course), [wx, wz] = headingVec(current.dir), w = current.speed * KN * STEP;

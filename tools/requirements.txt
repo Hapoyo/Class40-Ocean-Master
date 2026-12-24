@@ -3,3 +3,4 @@ trimesh>=4.0
 embreex>=2.17
 scikit-image>=0.22
 fast-simplification>=0.1.7
+shapely>=2.0

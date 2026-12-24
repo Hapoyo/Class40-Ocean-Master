@@ -1,5 +1,5 @@
 /** Mondo simulato a passo fisso: vento, mare, barche e regata. Nessuna dipendenza dal browser. */
-import { KN, headingVec, wrap360 } from '../core/math.js';
+import { KN, angleDiff, bearing, clamp, headingVec, wrap360 } from '../core/math.js';
 import { BOATS } from '../boats/index.js';
 import { Race } from '../race/race.js';
 import { Skipper, planningTwa } from '../race/skipper.js';
@@ -9,21 +9,25 @@ import { Sea, seaFromWind } from './sea.js';
 import { WindField, windShadow } from './wind.js';
 
 export const STEP = 1 / 60;
+const TOUCH = 7; // m dalla riva a cui il bulbo tocca il fondo
 /** Resa persa con gli aiuti: chi regola e manovra bene a mano va più forte. */
 const AID_COST = { trim: 0.02, crew: 0.01, route: 0.01 };
 
 export class World {
-  /** conditions: { tws, twd, gust, shift, hs, tp, waveFrom, swell: { hs, tp, from }, currentSpeed, currentDir } */
-  constructor({ conditions, courseId, level, rivals, seed = 11, crew, me, countdown, penalties, boat = 'class40' }) {
+  /** conditions: { tws, twd, gust, shift, hs, tp, waveFrom, swell: { hs, tp, from }, currentSpeed, currentDir }. `land`: la terra attorno, se c'è. */
+  constructor({ conditions, land = null, courseId, plan, level, rivals, seed = 11, crew, me, countdown, penalties, boat = 'class40' }) {
     this.ship = BOATS[boat] ?? BOATS.class40; // tutte le barche in acqua sono della stessa classe
     this.conditions = { ...conditions };
     const c = this.conditions;
-    this.wind = new WindField({ ...c, seed });
+    this.land = land && !land.empty ? land : null;
+    this.wind = new WindField({ ...c, seed, south: land?.lat < 0 });
+    this.wind.land = this.land; this.land?.setWind(c.twd);
     this.current = { speed: c.currentSpeed ?? 0, dir: c.currentDir ?? 0 };
     this.sea = new Sea({ ...this.#seaState(), seed });
     this.base = seaFromWind(c.tws);
-    this.race = new Race({ courseId, twd: c.twd, tws: c.tws, level, rivals, seed, current: this.current, crew, me, countdown, penalties, ship: this.ship });
+    this.race = new Race({ courseId, plan, twd: c.twd, tws: c.tws, level, rivals, seed, current: this.current, crew, me, countdown, penalties, ship: this.ship });
     this.race.forecast = (x, z, ahead) => this.wind.at(x, z, ahead); // ciò che si legge sull'acqua
+    this.race.land = this.land;
     this.pilot = new Pilot();
     this.assist = { trim: true, crew: false };
     this.helm = 0;
@@ -47,7 +51,7 @@ export class World {
   /** Cambia condizioni in corsa. Il mare segue in circa `seconds`, oppure resta com'è se vale 0. */
   setConditions(next, seconds = 10) {
     const c = Object.assign(this.conditions, next);
-    this.wind.set(c, this.player);
+    this.wind.set(c, this.player); this.land?.setWind(this.wind.twd);
     this.base = seaFromWind(c.tws);
     this.current.speed = c.currentSpeed ?? 0;
     this.current.dir = c.currentDir ?? 0;
@@ -133,6 +137,7 @@ export class World {
         boat.step(span, this.#env(air)); boat.events.length = 0; // colpi e manovre degli altri non li racconta nessuno
       }
     });
+    if (this.land) for (const entry of this.race.entries) if (!(entry.remote && entry.fresh)) this.#ground(dt, entry);
     for (const f of this.race.floats) f.step(dt, this.sea, this.current, this.wind.at(f.x, f.z));
     this.race.step(dt, before);
     const wp = this.waypoint;
@@ -140,6 +145,20 @@ export class World {
       this.route.shift();
       this.race.emit('waypoint', this.race.player, { left: this.route.length });
     }
+  }
+
+  /** In secca: la barca si pianta, l'equipaggio la gira con la prua al largo e si riparte. */
+  #ground(dt, entry) {
+    const { boat } = entry, room = this.land.shore(boat.x, boat.z) - TOUCH;
+    if (room > 0) { if (room > 12) entry.aground = false; return; }
+    const [ux, uz] = this.land.seaward(boat.x, boat.z), [hx, hz] = headingVec(boat.heading), into = -(hx * ux + hz * uz);
+    boat.x -= ux * room; boat.z -= uz * room; entry.ahead = null;
+    if (!entry.aground) { entry.aground = true; if (boat.speed > 4 && into > 0.2) boat.damage = Math.min(0.6, boat.damage + boat.speed * 0.012); this.race.emit('aground', entry, { speed: boat.speed }); }
+    if (into < -0.25) return;
+    boat.speed *= Math.exp(-dt * (into > 0 ? 3 : 0.8));
+    // Rotta verso il largo che riempia ancora le vele.
+    const out = bearing(0, 0, ux, uz), twa = angleDiff(boat.twd, out), away = Math.abs(twa) < 55 ? wrap360(boat.twd - (Math.sign(twa) || 1) * 55) : out;
+    boat.heading = wrap360(boat.heading + clamp(angleDiff(away, boat.heading), -14 * dt, 14 * dt));
   }
 
   #coast(dt, entry) {
@@ -196,7 +215,7 @@ export class World {
     this.spinning = spin !== null;
     this.starting = this.pilot.mode === 'route' && !this.waypoint && !this.race.free && this.race.clock < 0;
     const auto = this.helm ? null : this.spinning ? spin : this.starting && !this.pilot.manoeuvre ? this.pilot.follow(boat, skipper.start(dt, entry, this.race, this.air))
-      : this.pilot.update(boat, dt, this.destination(), { ...this.air, current: this.current }, this.race.free ? null : (want) => this.#lookout(dt, entry, want));
+      : this.pilot.update(boat, dt, this.destination(), { ...this.air, current: this.current, land: this.land }, this.race.free && !this.land ? null : (want) => this.#lookout(dt, entry, want));
     entry.intent = this.spinning ? null : this.pilot.course; entry.easing = skipper.luff; // a mano nessuno sa dove andrai: gli altri guardano come giri
     boat.rudderCmd = auto ?? this.helm;
     boat.skill = 1 - (this.assist.trim ? AID_COST.trim : 0) - (this.assist.crew ? AID_COST.crew : 0) - (this.pilot.mode === 'route' ? AID_COST.route : 0);

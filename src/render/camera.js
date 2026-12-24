@@ -5,12 +5,21 @@ import { origin } from './space.js';
 
 export const CAMERAS = { segui: 'Insegui', timone: 'Timoniere', alto: 'Dall’alto' };
 const MODES = Object.keys(CAMERAS);
+const ASTERN = { 1: 24, [-1]: -36 }; // gradi: da quanto di lato si guarda la barca che si insegue, sottovento e sopravento
+const RUNNING = [112, 100];          // angolo al vento oltre cui, con una vela volante a riva, si passa sopravento, e sotto cui si torna
+
+/** Da che parte sta chi insegue: 1 sottovento, -1 sopravento. In poppa sottovento la randa nasconde il gennaker. */
+export function quarter(boat, before = 1) {
+  const flying = !!boat.spec?.sails.heads[boat.headsail]?.flying, twa = Math.abs(boat.steady?.twa ?? boat.twa);
+  return flying && twa > (before < 0 ? RUNNING[1] : RUNNING[0]) ? -1 : 1;
+}
 
 export class CameraRig {
   constructor(camera, element) {
     this.camera = camera; this.mode = 'segui';
     this.yaw = 0; this.pitch = 0; this.zoom = 1;
-    this.heading = null; this.focus = new THREE.Vector3(); this.side = 1; this.snap = true;
+    this.heading = null; this.focus = new THREE.Vector3(); this.snap = true;
+    this.side = this.tack = this.lee = 1; this.off = ASTERN[1]; // bordo su cui si naviga, lato da cui si guarda e angolo di adesso
     this.lift = 8.2; // quota inquadrata; più bassa sugli schermi bassi per non coprire lo scafo
     this.aim = null; // inquadratura verso cui scivolare
     this.framed = false; this.room = 1; this.lean = new THREE.Vector3(); // barca nello spazio libero: distanza giusta e centro spostato con lo sbandamento
@@ -58,6 +67,11 @@ export class CameraRig {
     let d = boat.heading - this.heading; d -= Math.round(d / 360) * 360;
     this.heading += d * k;
     this.side += (Math.sign(boat.awa || 1) - this.side) * (this.snap ? 1 : Math.min(1, dt * 0.7));
+    // Nel menu l'inquadratura è scelta a mano: resta sottovento.
+    this.lee = this.framed ? 1 : quarter(boat, this.lee);
+    const awa = boat.steady?.awa ?? boat.awa;
+    if (Math.abs(awa) < 172 || this.snap) this.tack = Math.sign(awa) || 1; // in poppa piena il lato non cambia a ogni onda
+    this.off += (ASTERN[this.lee] * this.tack - this.off) * (this.snap ? 1 : 1 - Math.exp(-dt * 0.55));
     const x = boat.x - origin.x, z = boat.z - origin.z;
     const portrait = clamp(1.25 / cam.aspect, 1, 2.4);
 
@@ -74,7 +88,7 @@ export class CameraRig {
     } else {
       const top = this.mode === 'alto';
       const radius = (top ? 120 * portrait : 33 * this.size * (this.framed ? this.room : portrait)) * this.zoom;
-      const yaw = rad(this.heading + (top ? 0 : 24 * this.side) + this.yaw);
+      const yaw = rad(this.heading + (top ? 0 : this.off) + this.yaw);
       const pitch = rad(clamp((top ? 52 : 8) + this.pitch, 2, 88));
       this.focus.set(x, (top ? 0 : this.lift) + pose.heave * 0.35, z);
       if (this.framed) { this.focus.x += this.lean.x; this.focus.z += this.lean.z; }

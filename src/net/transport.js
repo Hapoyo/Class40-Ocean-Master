@@ -10,7 +10,7 @@
 import { Mqtt } from './mqtt.js';
 import { every } from './ticker.js';
 
-const PREFIX = 'class40om5'; // cambia quando cambia il linguaggio fra i giocatori
+const PREFIX = 'class40om6'; // cambia quando cambia il linguaggio fra i giocatori
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // senza lettere e cifre che si confondono
 export const CODE_LENGTH = 5;
 /** Sale pubbliche fisse: ci sono sempre, vuote o piene. */

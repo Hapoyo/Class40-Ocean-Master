@@ -1,5 +1,16 @@
 # Novità
 
+## 7.0 · Tutto il mondo
+
+- **Il globo.** Giralo, tocca il mare e vacci, oppure lascia scegliere al caso. Arrivano la costa vera con i suoi rilievi e le previsioni di quel posto.
+- **La terra conta.** Dietro un'isola il vento cala e gira, con il vento da terra il mare resta basso, e chi sbaglia finisce in secca. La vedi in acqua e sulla carta, e gli avversari la evitano.
+- **Il tuo percorso.** Posi le boe sull'acqua, scegli da che lato lasciarle, quanti giri fare e dove arrivare. Vale ovunque oppure solo lì, magari attorno a Santo Stefano. Funziona anche con gli amici.
+- **Rivedi la regata.** Le tracce di tutti, il tempo avanti e indietro, e i secondi persi uno per uno: partenza, virate, layline, raffiche mancate.
+- **Campionato.** Tre, cinque o sette prove con vento e percorso che cambiano, da solo o con gli amici. Dalla quarta si scarta la peggiore.
+- **Schermata Home.** Il gioco parte a tutto schermo come un'app e da solo va anche senza rete.
+- In poppa la visuale passa sopravento: il gennaker si vede quasi tutto.
+- I percorsi pronti sono due, il bastone a uno e a due giri.
+
 ## 6.9 · Vele di tela
 
 - Il gennaker ha le proporzioni dei certificati di stazza: balumina pulita, mura sul bompresso, bugna sopra la coperta.

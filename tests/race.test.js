@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { angleDiff } from '../src/core/math.js';
-import { buildCourse, crossesLine, lineSide, roundsMark } from '../src/race/course.js';
+import { buildCourse, cleanPlan, crossesLine, lineSide, roundsMark } from '../src/race/course.js';
 import { keepClear } from '../src/race/rules.js';
 import { hullContact } from '../src/sim/bodies.js';
 import { STEP, World } from '../src/sim/world.js';
@@ -47,9 +47,11 @@ function run(options, minutes = 60) {
   return { w, events };
 }
 
-for (const [courseId, tws] of [['bastone', 8], ['bastone', 30], ['doppio', 16], ['triangolo', 20], ['altura', 18]]) {
-  test(`regata completa: ${courseId} con ${tws} nodi`, () => {
-    const { w, events } = run({ conditions: { tws, twd: 220, gust: tws * 1.25, shift: 7 }, courseId, seed: 4 }, 180);
+// Un triangolo e un lungo giro di boe lontane, disegnati come li disegnerebbe chi gioca.
+const DRAWN = { triangolo: { laps: 2, marks: [[0, 1100], [780, 380]] }, altura: { marks: [[600, 2600], [3400, 1900, 'starboard'], [-900, -700]], finish: [0, 900] } };
+for (const [courseId, tws, drawn] of [['bastone', 8], ['bastone', 30], ['doppio', 16], ['mio', 20, 'triangolo'], ['mio', 18, 'altura']]) {
+  test(`regata completa: ${drawn ?? courseId} con ${tws} nodi`, () => {
+    const { w, events } = run({ conditions: { tws, twd: 220, gust: tws * 1.25, shift: 7 }, courseId, plan: drawn && cleanPlan(DRAWN[drawn]), seed: 4 }, 180);
     for (const e of w.race.entries) {
       assert.ok(e.finished, `${e.name} non arriva`);
       assert.equal(e.leg, w.race.course.marks.length);

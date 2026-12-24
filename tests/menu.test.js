@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BOATS } from '../src/boats/index.js';
-import { COURSES } from '../src/race/course.js';
+import { COURSES, buildCourse, cleanPlan } from '../src/race/course.js';
 import { loadSettings } from '../src/services/storage.js';
 import { beaufort } from '../src/sim/wind.js';
 import { brief, company } from '../src/ui/brief.js';
@@ -10,13 +10,17 @@ import { boatGlyph, courseGlyph } from '../src/ui/glyphs.js';
 
 const settings = (more) => ({ ...loadSettings(null), ...more });
 /** La frase intera, come si legge nella pagina. */
-const say = (s, c) => { const w = brief(s, c); return `${w.course} in ${[w.boat, w.wind, w.rivals, w.start, w.rules, w.light].filter(Boolean).join(', ')}.`; };
+const say = (s, c) => { const w = brief(s, c); return `${w.course} ${w.place} su un ${[w.boat, w.wind, w.rivals, w.start, w.rules, w.light].filter(Boolean).join(', ')}.`; };
+const ventotene = { lat: 40.8, lon: 13.43, name: 'Ventotene' };
 
 test('la frase racconta la regata scelta', () => {
-  assert.equal(say(settings(), { tws: 14 }), 'Bastone in Class40, 14 nodi, contro 10 esperti, via fra 5 minuti, di giorno.');
-  assert.equal(say(settings({ courseId: 'altura', boat: 'tp52', rivals: 1, level: 'facile', countdown: 60, penalties: 'giri', daytime: 'alba' }), { tws: 21.6, place: 'Ventotene, ore 15' }),
-    'Altura 12 miglia in TP52, 22 nodi (Ventotene, ore 15), contro un principiante, via fra 1 minuto, penalità a giri, all’alba.');
-  assert.equal(say(settings({ courseId: 'libera', penalties: 'giri', daytime: 'notte' }), { tws: 8 }), 'Uscita libera in Class40, 8 nodi, di notte.');
+  assert.equal(say(settings(), { tws: 14 }), 'Bastone a un giro in mare aperto su un Class40, 14 nodi, contro 10 esperti, via fra 5 minuti, di giorno.');
+  assert.equal(say(settings({ courseId: 'doppio', boat: 'tp52', place: ventotene, rivals: 1, level: 'facile', countdown: 60, penalties: 'giri', daytime: 'alba' }), { tws: 21.6, from: 318, hour: 'ore 15' }),
+    'Bastone a due giri al largo di Ventotene su un TP52, 22 nodi da NO (ore 15), contro un principiante, via fra 1 minuto, penalità a giri, all’alba.');
+  assert.equal(say(settings({ courseId: 'libera', penalties: 'giri', daytime: 'notte' }), { tws: 8 }), 'Uscita libera in mare aperto su un Class40, 8 nodi, di notte.');
+  assert.match(say(settings({ courseId: 'mio', plan: { name: 'Giro delle isole' }, place: { ...ventotene, name: 'golfo di Gaeta' } }), { tws: 12 }), /^Giro delle isole nel golfo di Gaeta su un Class40/);
+  assert.match(say(settings({ races: 5 }), { tws: 14 }), /^Campionato di 5 prove in mare aperto/);
+  assert.match(say(settings({ races: 5, courseId: 'doppio', leg: { no: 3, of: 5 } }), { tws: 14 }), /^Prova 3 di 5: bastone a due giri/);
   assert.match(say(settings()), /vento da scaricare/);
 });
 
@@ -28,10 +32,10 @@ test('amici, computer o nessuno: in acqua ci stanno undici barche', () => {
 });
 
 test('ogni percorso ha il suo disegno, con tutte le boe e dentro il riquadro', () => {
-  const seen = new Set();
-  for (const [id, { legs }] of Object.entries(COURSES)) {
-    const { path, marks, line } = courseGlyph(id);
-    seen.add(path); assert.equal(marks.length, legs.length); assert.equal(!!line, legs.length > 0); assert.doesNotMatch(path, /NaN|undefined/);
+  const seen = new Set(), drawn = cleanPlan({ marks: [[0, 900], [700, 300], [-1200, 2400, 'starboard']], finish: [300, 1200] });
+  for (const id of Object.keys(COURSES)) {
+    const plan = id === 'mio' ? drawn : null, { path, marks, line } = courseGlyph(id, plan), all = buildCourse(id, 0, 5, 1, plan).buoys.length;
+    seen.add(path); assert.equal(marks.length, all); assert.equal(!!line, all > 0); assert.doesNotMatch(path, /NaN|undefined/);
     for (const v of path.replace(/A[^ ]+ [^ ]+ 0 0 [01] /g, ' ').match(/-?\d+(\.\d+)?/g).map(Number)) assert.ok(v >= 1 && v <= 63, `${id}: ${v} fuori dal riquadro`);
   }
   assert.equal(seen.size, Object.keys(COURSES).length);

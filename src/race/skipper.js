@@ -1,6 +1,6 @@
 /** Avversario artificiale: usa la stessa barca e le stesse polari del giocatore. */
 import { KN, angleDiff, bearing, clamp, distance, headingVec, interp, wrap360 } from '../core/math.js';
-import { Navigator, steerTo } from '../sim/nav.js';
+import { Navigator, shoreAhead, steerTo } from '../sim/nav.js';
 import { Crew, autoTrim } from '../sim/sails.js';
 import { lookAhead } from './planner.js';
 import { Tactician } from './tactics.js';
@@ -20,7 +20,7 @@ export function planningTwa(entry, race, twd) {
   // In un lato di bolina si poggia solo per dare acqua o per ripresentarsi alla boa: non è il momento del gennaker.
   if (mark && Math.abs(angleDiff(twd, bearing(mark.prev.x, mark.prev.z, mark.x, mark.z))) < 50) return (Math.sign(twa) || 1) * Math.min(Math.abs(twa), 60);
   if (!mark || distance(boat.x, boat.z, mark.x, mark.z) > Math.max(70, boat.speed * KN * (boat.spec.handling.headsailTime + 9))) return twa;
-  const next = race.course.marks[entry.leg + 1] ?? { x: 0, z: 0 };
+  const next = race.course.marks[entry.leg + 1] ?? race.course.finish;
   const after = Math.max(40, Math.abs(angleDiff(twd, bearing(mark.x, mark.z, next.x, next.z))));
   return Math.abs(twa) > after ? Math.sign(twa || 1) * after : twa;
 }
@@ -53,7 +53,7 @@ export class Skipper {
   static destination(entry, course) {
     if (!entry.started) return Skipper.startPoint(entry.boat, course);
     const mark = course.marks[entry.leg];
-    if (!mark) return { x: 0, z: 0 };
+    if (!mark) return { x: course.finish.x, z: course.finish.z };
     const { boat } = entry;
     const legLength = distance(mark.prev.x, mark.prev.z, mark.x, mark.z);
     const fx = (mark.x - mark.prev.x) / legLength, fz = (mark.z - mark.prev.z) / legLength;
@@ -173,6 +173,7 @@ export class Skipper {
     if (key !== this.legKey) { this.legKey = key; this.nav.reset(); }
     if (this.tactician) { if (this.tactician.advise(dt, entry, race, env, this.nav, target) && this.#room(entry, race, env)) this.nav.escape(); }
     else this.#cleanAir(dt, entry, race, env);
+    if (shoreAhead(race.land, entry.boat, this.nav)) this.nav.escape();
     this.plan = this.nav.plan(entry.boat, target, { ...env, current: race.current }, dt);
     return this.plan.heading;
   }

@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { Session, cleanConditions, cleanName, cleanRace } from '../src/net/session.js';
 import { check, pack } from '../src/net/snapshot.js';
 import { cleanCode, newCode } from '../src/net/transport.js';
+import { PLAN, cleanPlan } from '../src/race/course.js';
+import { newSeries, score } from '../src/race/series.js';
 import { World } from '../src/sim/world.js';
 
 /** Rete finta con ritardo e sussulti, ordinata come quelle vere, guidata da un orologio virtuale. */
@@ -206,4 +208,37 @@ test('due persone aprono insieme la stessa sala vuota: guida una sola', async ()
   await Promise.all([enter(net, a, { lead: true }), enter(net, b, { lead: true })]);
   for (let i = 0; i < 60; i++) { net.run(0.1); for (const s of all) s.tend(); }
   assert.equal(all.filter((s) => s.hosting).length, 1); assert.equal(a.crew.length, 2); assert.deepEqual(a.crew, b.crew);
+});
+
+/** Un campionato di sette prove quasi finito, con un percorso disegnato lungo: il caso più pesante da trasmettere. */
+function championship(crew) {
+  const plan = cleanPlan({ id: 'giro1', name: 'Il giro delle isole', laps: 1, marks: Array.from({ length: PLAN.marks }, (_, i) => [900 * Math.sin(i) - 12000, 900 * Math.cos(i) + 21000, 'starboard']), finish: [-15000, 15000], at: { lat: 40.79712, lon: 13.43128, name: 'Santo Stefano' } });
+  const series = newSeries({ of: 7, seed: 123456, wind: 14, boat: 'class40', level: 'esperto', rivals: 10, courses: [['mio', plan], ['bastone', null], ['doppio', null]] });
+  for (let i = 0; i < 6; i++) score(series, [...crew.map((c) => ({ id: c.id, name: c.name })), ...Array.from({ length: 8 }, (_, k) => ({ id: `pc${k}`, name: 'Vent Debout' }))]);
+  return { plan, series };
+}
+
+test('campionato fra amici: posto, percorso disegnato e punti arrivano uguali a tutti', async () => {
+  const { net, all, run } = await room(['Massimiliano', 'Bruno', 'Carla']), { plan, series } = championship(all[0].crew), place = { lat: 40.79712, lon: 13.43128, name: 'Santo Stefano' };
+  all[0].setConfig({ ...spec, courseId: 'mio', plan, place, races: 7, series }); run(1);
+  assert.deepEqual(all[2].cfg.plan, plan); assert.deepEqual(all[2].cfg.place, place); assert.deepEqual(all[2].cfg.series, series); assert.equal(all[2].cfg.races, 7);
+  all[0].start({ ...spec, courseId: 'mio', plan, place, shift: [1200, -800], series }); run(6);
+  for (const s of all) { assert.deepEqual(s.race.series, series); assert.deepEqual(s.race.shift, [1200, -800]); assert.equal(s.world.race.course.name, plan.name); assert.equal(s.world.race.course.marks.length, PLAN.marks); }
+  const [a, b] = all.map((s) => s.world.race.course.marks.map((m) => [m.x, m.z].map(Math.round).join())); assert.deepEqual(a, b);
+  assert.ok(net.biggest < 4096, `stato troppo grande per la stanza: ${net.biggest}`);
+});
+
+test('chi subentra alla guida eredita posto, percorso e campionato, non mette i suoi', async () => {
+  for (const when of ['in sala', 'in regata']) {
+    const { all, run } = await room(['Anna', 'Bruno', 'Carla'], 2), [a, b, c] = all, { plan, series } = championship(a.crew), place = { lat: 40.79712, lon: 13.43128, name: 'Santo Stefano' };
+    // Il menu di chi ascolta: a ogni novità, se guida, trasmette le proprie scelte. È qui che si perdevano quelle degli altri.
+    let menu = { ...spec, courseId: 'doppio', place: null, races: 1, series: null }, led = null;
+    b.onLead = (cfg) => { led = cfg; if (cfg) menu = { ...menu, courseId: cfg.courseId, plan: cfg.plan, place: cfg.place, races: cfg.races, series: cfg.series }; };
+    b.onChange = () => { if (b.hosting) b.setConfig(menu); };
+    a.setConfig({ ...spec, courseId: 'mio', plan, place, races: 7, series }); run(1);
+    if (when === 'in regata') { a.start({ ...spec, rivals: 2, courseId: 'mio', plan, place, shift: [0, 0], series }); run(20); }
+    a.close(); run(12);
+    assert.ok(b.hosting, when); assert.deepEqual(led.place, place, when); assert.equal(led.races, 7); assert.deepEqual(led.series, series); assert.equal(led.plan.id, 'giro1'); assert.deepEqual(b.cfg.place, place);
+    if (when === 'in sala') { run(1); assert.deepEqual(c.cfg.place, place); assert.deepEqual(c.cfg.series, series); } else { assert.equal(c.phase, 'race'); b.backToLobby(); run(1); assert.deepEqual(c.cfg.series, series); }
+  }
 });

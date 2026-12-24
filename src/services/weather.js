@@ -2,15 +2,6 @@
 import { angleDiff, lerp, wrap360 } from '../core/math.js';
 import { seaFromWind } from '../sim/sea.js';
 
-export const PLACES = [
-  { name: 'Ventotene', lat: 40.75, lon: 13.35 },
-  { name: 'Golfo di Gaeta', lat: 41.1, lon: 13.6 },
-  { name: 'Bocche di Bonifacio', lat: 41.3, lon: 9.1 },
-  { name: 'Canale di Sicilia', lat: 37.2, lon: 11.6 },
-  { name: 'Golfo del Leone', lat: 42.6, lon: 4.2 },
-  { name: 'Golfo di Biscaglia', lat: 45.5, lon: -5.5 },
-  { name: 'Nord Atlantico', lat: 45, lon: -35 },
-];
 const KNOTS = { kn: 1, 'km/h': 0.539957, 'm/s': 1.943844, 'mp/h': 0.868976, mph: 0.868976 };
 
 const number = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -29,6 +20,20 @@ async function getJson(url, label, fetchImpl, signal) {
   const data = await response.json();
   if (data?.error) throw new Error(`${label}: ${data.reason || 'dati non disponibili'}.`);
   return data;
+}
+
+/** Posti con questo nome, dal più conosciuto: { name, lat, lon, detail }. */
+export async function findPlaces(text, { fetchImpl = globalThis.fetch, timeout = 9000 } = {}) {
+  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const data = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(text)}&count=7&language=it&format=json`, 'Ricerca', fetchImpl, controller.signal);
+    return (data.results ?? []).filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude)).map((r) => ({ name: r.name, lat: r.latitude, lon: r.longitude, detail: [r.admin1, r.country].filter((v, i, all) => v && v !== r.name && all.indexOf(v) === i).join(', ') }));
+  } catch (error) { throw explain(error); } finally { clearTimeout(timer); }
+}
+/** Gli errori di rete detti in modo comprensibile. */
+function explain(error) {
+  if (error?.name === 'AbortError') return new Error('Il servizio meteo non ha risposto in tempo. Riprova.');
+  return error instanceof TypeError ? new Error('Servizio meteo non raggiungibile. Controlla la connessione.') : error;
 }
 
 /**
@@ -50,11 +55,7 @@ export async function fetchForecast(latitude, longitude, { fetchImpl = globalThi
       getJson(windUrl, 'Vento', fetchImpl, controller.signal),
       getJson(seaUrl, 'Mare', fetchImpl, controller.signal).catch((error) => { if (error.name === 'AbortError') throw error; return null; }),
     ]);
-  } catch (error) {
-    if (error?.name === 'AbortError') throw new Error('Il servizio meteo non ha risposto in tempo. Riprova.');
-    if (error instanceof TypeError) throw new Error('Servizio meteo non raggiungibile. Controlla la connessione.');
-    throw error;
-  } finally { clearTimeout(timer); }
+  } catch (error) { throw explain(error); } finally { clearTimeout(timer); }
 
   const seaIndex = new Map((sea?.hourly?.time ?? []).map((t, i) => [t, i]));
   const w = wind.hourly ?? {}, s = sea?.hourly ?? {};

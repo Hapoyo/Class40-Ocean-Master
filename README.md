@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://hapoyo.github.io/Class40-Ocean-Master/"><img src="docs/vetrina/gioca.png" alt="Gioca ora" width="260"></a></p>
 
-<p align="center">Gratis, in italiano, su telefono e computer. Niente da installare.<br><sub>Senza rete? <a href="https://hapoyo.github.io/Class40-Ocean-Master/Gioca.html">Scarica il file unico</a> e aprilo con un doppio clic.</sub></p>
+<p align="center">Gratis, in italiano, su telefono e computer. Niente da installare.<br><sub>Sul telefono mettilo nella schermata Home: parte a tutto schermo e da solo va anche senza rete.<br>Sul computer puoi <a href="https://hapoyo.github.io/Class40-Ocean-Master/Gioca.html">scaricare il file unico</a> e aprirlo con un doppio clic.</sub></p>
 
 <p align="center"><img src="docs/vetrina/volo.webp" alt="L'IMOCA 60 corre al lasco e solleva spruzzi" width="640"></p>
 
@@ -28,6 +28,21 @@
 | Al lasco con 20 nodi di vento | 14,7 nodi | 14,8 nodi | 16,1 nodi | 27,3 nodi |
 | Arma segreta | chiglia basculante | 750 litri di zavorra | 900 kg di equipaggio | foil |
 
+## Scegli il mare
+
+<p align="center"><img src="docs/vetrina/costa.jpg" alt="Il Class40 sotto gennaker davanti a Ventotene" width="100%"></p>
+
+Gira il globo e tocca l'acqua dove vuoi: Ventotene, il Garda, Capo Horn, un posto a caso. Trovi la costa vera, con i suoi rilievi, e il vento di oggi. Un'isola ripara, e a tirare troppo il bordo sotto riva si finisce in secca.
+
+<table>
+<tr>
+<td width="25%"><img src="docs/vetrina/globo.jpg" alt="Il globo con il punto scelto nel Tirreno e le previsioni"><br><b>Il globo</b><br>Tocchi il mare e arrivano le previsioni.</td>
+<td width="25%"><img src="docs/vetrina/percorso.jpg" alt="Un percorso disegnato attorno a Santo Stefano"><br><b>Il tuo percorso</b><br>Posi le boe, scegli i giri, corri.</td>
+<td width="25%"><img src="docs/vetrina/campionato.jpg" alt="La classifica dopo cinque prove, con gli scarti"><br><b>Il campionato</b><br>Tre, cinque o sette prove, con lo scarto.</td>
+<td width="25%"><img src="docs/vetrina/rivedi.jpg" alt="Le tracce della regata e i punti dove si è perso tempo"><br><b>La regata rivista</b><br>Dove hai perso, secondo per secondo.</td>
+</tr>
+</table>
+
 ## Cosa ti aspetta in acqua
 
 - **Il vento si vede.** Le raffiche corrono sull'acqua come zampate scure. Chi le legge per primo guadagna.
@@ -35,8 +50,7 @@
 - **Il mare cresce con il vento**, fino alla burrasca. Al lasco si surfa.
 - **Dieci avversari esperti.** Partono in velocità, coprono, conoscono le precedenze. Le conosci anche tu?
 - **Partenza vera.** Bandiere, cinque minuti, linea. Se anticipi paghi.
-- **Quattro percorsi**, dal bastone di dieci minuti all'altura da 12 miglia. Oppure uscita libera, senza orologio.
-- **Il vento di oggi.** Scegli un mare e ci regati sopra con le previsioni reali.
+- **Un bastone o le tue boe.** Uno o due giri, il percorso che disegni tu, oppure uscita libera senza orologio.
 
 <p align="center"><img src="docs/vetrina/strambata.webp" alt="Il Class40 stramba e il gennaker si riapre dall'altra parte" width="640"></p>
 <p align="center"><img src="docs/vetrina/regata.jpg" alt="In mezzo alla flotta sotto gennaker, con gli strumenti di bordo" width="100%"></p>
@@ -75,4 +89,4 @@ Alla prima regata lascia scotte e manovre in automatico e pensa solo a timonare.
 
 <p align="center"><a href="docs/NOVITA.md">Novità</a> · <a href="docs/AMICI.md">Regate fra amici</a> · <a href="docs/sviluppo/README.md">Dietro le quinte</a></p>
 
-<p align="center"><sub>È un gioco: non usarlo per navigare. Barche, livree e avversari sono inventati. Le prestazioni partono dai certificati pubblici ORC, le previsioni sono di Open-Meteo, la grafica usa Three.js. Le licenze sono in <a href="docs/sviluppo/README.md#licenze-di-terzi">Dietro le quinte</a>.</sub></p>
+<p align="center"><sub>È un gioco: non usarlo per navigare. Barche, livree e avversari sono inventati. Le prestazioni partono dai certificati pubblici ORC, le previsioni sono di Open-Meteo, le coste di Natural Earth e Terrain Tiles, la grafica usa Three.js. Le licenze sono in <a href="docs/sviluppo/README.md#licenze-di-terzi">Dietro le quinte</a>.</sub></p>

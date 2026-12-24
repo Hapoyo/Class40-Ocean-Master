@@ -1,0 +1,20 @@
+{
+  "name": "Class40 Ocean Master",
+  "short_name": "Class40",
+  "description": "Regate a vela in 3D, da solo o con gli amici.",
+  "lang": "it",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#0b1e2b",
+  "theme_color": "#0b1e2b",
+  "categories": ["games", "sports"],
+  "icons": [
+    { "src": "icone/icona-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icone/icona-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icone/icona-piena-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

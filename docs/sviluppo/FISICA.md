@@ -112,7 +112,7 @@ Quattordici punti lungo lo scafo ricevono la spinta dell'acqua che hanno sotto. 
 
 ## Mare
 
-- Crescita con vento e fetch secondo JONSWAP (Hasselmann 1973), fino al mare sviluppato. Fetch: 60 km nei percorsi brevi, 120 in uscita libera, 250 in altura.
+- Crescita con vento e fetch secondo JONSWAP (Hasselmann 1973), fino al mare sviluppato. Fetch: 60 km in regata, 120 in uscita libera. Vicino a una costa si misura: è lo spazio di mare libero da cui arriva il vento, su cinque direzioni.
 - 17 onde di mare vivo e 5 di onda lunga, con dispersione direzionale di Mitsuyasu (1975).
 - Quando le condizioni cambiano, ogni onda si spegne e al suo posto cresce la nuova, una alla volta: l'energia del mare passa da uno stato all'altro senza vuoti.
 - Onda su corrente: conservazione dell'azione d'onda (Longuet-Higgins e Stewart).
@@ -121,6 +121,8 @@ Quattordici punti lungo lo scafo ricevono la spinta dell'acqua che hanno sotto. 
 ## Vento
 
 Celle di raffica che viaggiano all'80% del vento, con fronte ripido e coda di circa un minuto. Nel rinforzo il vento ruota fino a 5° a destra e si apre ai lati della cella. Sopra ci sono turbolenza breve e due oscillazioni lente. Dietro le vele di un'altra barca il vento cala fino al 40% circa e si riprende in un paio di centinaia di metri.
+
+Dietro a un rilievo cala per una distanza pari a una quindicina di volte la sua altezza, fino all'80% in meno sotto una parete. Le raffiche arrivano quasi intere e la direzione oscilla di più, come succede sotto costa. È una stima: non c'è il calcolo del flusso attorno all'isola, né brezza né vento che accelera ai capi.
 
 ## Urti
 

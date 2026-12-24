@@ -158,7 +158,7 @@ export class Lobby {
         const info = news.rooms[code], note = $(`port-${code}`), n = Math.min(FLEET, Math.max(0, Math.round(+info?.n || 0)));
         const names = (Array.isArray(info?.names) ? info.names.slice(0, FLEET) : []).map((x) => cleanName(x));
         online.push(...names.map((x) => `${x} (${HARBOURS[code]})`));
-        put(note, info === undefined ? 'Guardo chi c’è…' : !n ? 'Vuota: entra e guida tu' : `${names.length ? list(names) : `${n} ${n === 1 ? 'giocatore' : 'giocatori'}`}, ${info.race ? 'in regata' : 'in attesa'}${COURSES[info.course] ? `. ${BOATS[cleanBoat(info.boat)].name}, ${COURSES[info.course].name.toLowerCase()}` : ''}${Number.isFinite(info.tws) ? `, ${Math.round(info.tws)} nodi` : ''}`);
+        put(note, info === undefined ? 'Guardo chi c’è…' : !n ? 'Vuota: entra e guida tu' : `${names.length ? list(names) : `${n} ${n === 1 ? 'giocatore' : 'giocatori'}`}, ${info.race ? 'in regata' : 'in attesa'}${COURSES[info.course] ? `. ${BOATS[cleanBoat(info.boat)].name}, ${info.course === 'mio' ? 'percorso disegnato' : COURSES[info.course].name.toLowerCase()}` : ''}${Number.isFinite(info.tws) ? `, ${Math.round(info.tws)} nodi` : ''}`);
         note.classList.toggle('busy', !!n);
       }
       put($('people'), online.length ? `Online adesso: ${list(online.slice(0, 14))}${online.length > 14 ? ` e altri ${online.length - 14}` : ''}.` : 'Online adesso ci sei solo tu.');

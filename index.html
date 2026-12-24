@@ -4,9 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Class40 Ocean Master</title>
-<meta name="claude:search" content="Simulatore di regata 3D in italiano con quattro barche: Mini 6.50, Class40, TP52 e IMOCA 60. Si timona, si regolano randa, fiocco e gennaker, si prendono terzaroli e si sposta il peso sopravento in regate con avversari, partenza, boe e classifica. Funziona su telefono e computer. Barca bianca e arancio su mare blu.">
+<meta name="claude:search" content="Simulatore di regata 3D in italiano con quattro barche: Mini 6.50, Class40, TP52 e IMOCA 60. Si timona, si regolano randa, fiocco e gennaker, si prendono terzaroli e si sposta il peso sopravento in regate con avversari, partenza, boe, classifica e campionato. Un globo per scegliere dove navigare, con coste e previsioni vere, percorsi da disegnare e la regata da rivedere sulla carta. Funziona su telefono e computer. Barca bianca e arancio su mare blu.">
 <meta name="theme-color" content="#0b1e2b">
-<meta name="description" content="Regate a vela in 3D, nel browser. Quattro barche, dieci avversari esperti o gli amici, vento e mare che cambiano.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Class40">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Regate a vela in 3D, nel browser. Quattro barche, dieci avversari esperti o gli amici, e tutto il mondo in cui andare.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Class40 Ocean Master">
 <meta property="og:description" content="Regate a vela in 3D, nel browser. Da solo contro dieci avversari o in acqua con gli amici.">
@@ -43,20 +47,28 @@
     </section>
 
     <div id="folds">
-      <section class="fold" id="foldCourse" data-fold="course"><div><div id="courses" class="glyphs"></div><p id="record" class="note"></p></div></section>
+      <section class="fold" id="foldCourse" data-fold="course"><div>
+        <div id="pickCourse"><div id="courses" class="glyphs"></div>
+          <div id="mine" hidden><div id="plans" class="chips" role="group" aria-label="Percorsi disegnati"></div><div class="doors two"><button type="button" class="btn" id="newPlan">Disegnane uno</button><button type="button" class="btn" id="editPlan">Modifica</button></div></div>
+          <div id="racesBox"><div class="seg" id="races"></div><label class="check" id="mixBox"><input type="checkbox" id="mix"><span>Cambia percorso a ogni prova</span></label></div></div>
+        <div id="underway" hidden><table class="points"><tbody id="underRows"></tbody></table><button type="button" class="btn" id="endSeries">Chiudi il campionato</button></div>
+        <p id="record" class="note"></p></div></section>
+      <section class="fold" id="foldPlace" data-fold="place"><div><div class="spot"><button type="button" id="openGlobe" aria-label="Apri il globo"><canvas id="miniGlobe"></canvas></button>
+        <div><strong id="placeName"></strong><p id="placeNote" class="note" role="status"></p></div></div>
+        <div class="doors two"><button type="button" class="btn" id="toGlobe">Scegli sul globo</button><button type="button" class="btn" id="openSea">Mare aperto</button></div></div></section>
       <section class="fold" id="foldBoat" data-fold="boat"><div><div id="boats" class="glyphs"></div><p id="boatNote" class="note"></p></div></section>
       <section class="fold" id="foldWind" data-fold="wind"><div>
         <div class="seg" id="source"></div>
         <div id="local"><input id="setWind" type="range" min="6" max="38" step="1" aria-label="Intensità del vento in nodi"><p id="seaNote" class="note"></p>
-          <details id="seaBox"><summary>Onda lunga e corrente</summary>
+          <details id="seaBox"><summary>Direzione, onda lunga e corrente</summary>
+            <div class="seg small" id="windFrom" aria-label="Da dove soffia il vento"></div>
             <div class="slider"><label for="setSwell">Onda</label><input id="setSwell" type="range" min="0" max="4" step="0.2"><output id="setSwellOut"></output></div>
             <div class="seg" id="swellFrom"></div>
             <div class="slider"><label for="setCurrent">Corrente</label><input id="setCurrent" type="range" min="0" max="3" step="0.1"><output id="setCurrentOut"></output></div>
             <div class="seg" id="currentFrom"></div></details></div>
         <div id="live" hidden>
-          <div class="fields"><select id="place" aria-label="Zona"></select><span id="point" hidden><input id="lat" inputmode="text" autocomplete="off" aria-label="Latitudine"><input id="lon" inputmode="text" autocomplete="off" aria-label="Longitudine"></span><button type="button" class="btn" id="loadWx" hidden>Aggiorna</button></div>
           <div id="wxResult" hidden><canvas id="wxChart" aria-label="Vento, raffiche e onde nelle prossime ore"></canvas><input id="wxHour" type="range" min="0" value="0" aria-label="Ora della partenza"></div>
-          <p id="wxStatus" class="note" role="status"></p>
+          <p id="wxStatus" class="note" role="status"></p><button type="button" class="btn" id="loadWx" hidden>Riprova</button>
           <p class="note">Dati <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0), uso non commerciale. Non per navigare.</p></div>
       </div></section>
       <section class="fold" id="foldRivals" data-fold="rivals"><div><div id="fleet"><svg id="sailsRow" viewBox="0 0 220 30" aria-hidden="true"></svg><input id="setRivals" type="range" min="0" max="10" step="1" aria-label="Barche avversarie"></div><div class="seg" id="levels"></div><p class="note" id="levelNote"></p></div></section>
@@ -64,7 +76,7 @@
       <section class="fold" id="foldLight" data-fold="light"><div><div class="seg" id="daytimes"></div></div></section>
     </div>
 
-    <p id="brief"><span><button type="button" data-word="course" data-fold="course" aria-controls="foldCourse"></button></span> <span>in <button type="button" data-word="boat" data-fold="boat" aria-controls="foldBoat"></button>,</span> <span><button type="button" data-word="wind" data-fold="wind" aria-controls="foldWind"></button>,</span> <span><button type="button" data-word="rivals" data-fold="rivals" aria-controls="foldRivals"></button>,</span> <span><button type="button" data-word="start" data-fold="start" aria-controls="foldStart"></button>,</span> <span><button type="button" data-word="rules" data-fold="start" aria-controls="foldStart"></button>,</span> <span><button type="button" data-word="light" data-fold="light" aria-controls="foldLight"></button>.</span></p>
+    <p id="brief"><span class="long"><button type="button" data-word="course" data-fold="course" aria-controls="foldCourse"></button></span> <span class="long"><button type="button" data-word="place" data-fold="place" aria-controls="foldPlace"></button></span> <span>su un <button type="button" data-word="boat" data-fold="boat" aria-controls="foldBoat"></button>,</span> <span><button type="button" data-word="wind" data-fold="wind" aria-controls="foldWind"></button>,</span> <span><button type="button" data-word="rivals" data-fold="rivals" aria-controls="foldRivals"></button>,</span> <span><button type="button" data-word="start" data-fold="start" aria-controls="foldStart"></button>,</span> <span><button type="button" data-word="rules" data-fold="start" aria-controls="foldStart"></button>,</span> <span><button type="button" data-word="light" data-fold="light" aria-controls="foldLight"></button>.</span></p>
     <p id="tap" class="note" hidden>Tocca una parola sottolineata per cambiarla.</p>
     <div class="go"><button class="btn main" id="start">Salpa</button><button type="button" class="btn" id="goOnline">Con gli amici</button><button type="button" class="btn" id="goSolo" hidden>Da solo</button><button type="button" class="btn" id="cancelJoin" hidden>Annulla</button><button type="button" class="btn" id="leaveRoom" hidden>Esci</button></div>
   </form>
@@ -122,7 +134,7 @@
 </div>
 
 <dialog id="paused"><h2 id="pausedTitle" tabindex="-1" autofocus>Pausa</h2><p id="pausedNote" class="note" hidden></p>
-  <div class="ends"><button class="btn main" id="resume">Riprendi</button><button class="btn" id="restart">Ricomincia</button><button class="btn" id="toMenu">Torna al menu</button></div>
+  <div class="ends"><button class="btn main" id="resume">Riprendi</button><button class="btn" id="restart">Ricomincia</button><button class="btn" id="retire" hidden>Ritirati</button><button class="btn" id="toMenu">Torna al menu</button></div>
   <details id="optBox"><summary>Opzioni</summary><div class="rows">
     <div class="row"><span>Grafica</span><div class="seg" id="quality"></div></div>
     <div class="row"><span>Consumo</span><div class="seg" id="fpsMode"></div></div>
@@ -132,6 +144,7 @@
     <div class="row"><span>Scotte</span><div class="seg" id="aidTrim"></div></div>
     <div class="row"><span>Manovre</span><div class="seg" id="aidCrew"></div></div>
     <p class="note">Gli automatismi costano un filo di velocità: 2% le scotte, 1% terzaroli, vele di prua e pesi a bordo.</p>
+    <div id="homeBox" hidden><button type="button" class="btn" id="install">Metti il gioco sulla schermata Home</button><p class="note" id="homeNote"></p></div>
   </div></details>
   <details id="helpBox"><summary>Come si gioca</summary><div class="help">
     <details name="help"><summary>Comandi</summary><ul class="keys" id="keys"></ul>
@@ -142,6 +155,9 @@
       <p>Boe e barche sono oggetti veri: se le tocchi le sposti, e un urto forte danneggia l’attrezzatura.</p></details>
     <details name="help"><summary>Precedenze</summary>
       <p>Le mure a sinistra danno strada alle mure a dritta, chi è sopravento a chi è sottovento, chi è dietro a chi è davanti. Chi vira o cambia rotta lascia agli altri il tempo di scostarsi. Alle boe l’interno ha diritto allo spazio se era ingaggiato a tre lunghezze.</p></details>
+    <details name="help"><summary>Campionato</summary>
+      <p>Tre, cinque o sette prove, da soli o con gli amici. Il primo prende un punto, il secondo due e così via: vince chi ne ha meno. Dalla quarta prova si scarta il risultato peggiore. A pari punti conta chi ha i piazzamenti migliori, poi chi è andato meglio nell’ultima prova.</p>
+      <p>Chi è ancora in acqua quando passi alla prova dopo prende il posto che ha in quel momento. Chi si ritira prende i punti dell’ultimo più uno. Puoi uscire dal gioco e riprendere il campionato un altro giorno.</p></details>
     <details name="help"><summary>Vele, assetto e vento</summary>
       <p>La tacca sui cursori di randa e fiocco segna la regolazione giusta per il vento apparente del momento. Se lasci troppo, la vela fileggia. Se cazzi troppo, la barca sbanda e rallenta.</p>
       <p>Oltre i 25° di sbandamento la barca rallenta: sposta il peso sopravento o prendi una mano. Il peso è la zavorra d’acqua sul Class40, l’equipaggio in falchetta sul TP52, la chiglia che bascula su Mini e IMOCA.</p>
@@ -150,11 +166,46 @@
     <details name="help"><summary>Pilota e carta</summary>
       <p>La targhetta con la luce dice chi timona. Verde: governa il pilota. Arancio: governi tu. Toccala per scegliere il modo e correggere la rotta. Se prendi la barra il pilota si fa da parte, e riprende appena la lasci.</p>
       <p>Prua tiene una rotta bussola, Vento tiene l’angolo al vento reale, Rotta sceglie da sola i bordi verso la prossima boa e costa l’1% di velocità.</p>
+      <p>Se si naviga vicino a una costa vera, sulla carta c’è anche la terra. Il pilota in Rotta la evita, negli altri modi no: se finisci in secca la barca si pianta e l’equipaggio la gira verso il largo. Dietro ai rilievi il vento cala e gira.</p>
       <p>Tocca la carta piccola per aprirla. Trascina per spostarti, tocca per posare il punto, trascina il punto per metterlo dove vuoi. Da tastiera lo muovi con le frecce. Poi premi Naviga qui. Puoi aggiungere più tappe.</p></details>
   </div></details>
 </dialog>
-<dialog id="results"><h2 id="resultTitle" tabindex="-1" autofocus>Arrivo</h2><p id="resultNote"></p><table><thead><tr><th>Pos.</th><th>Barca</th><th>Tempo</th><th>Penalità</th></tr></thead><tbody id="resultRows"></tbody></table>
-  <div class="ends"><button class="btn" id="resultMenu">Torna al menu</button><button class="btn" id="resultStay">Continua a navigare</button><button class="btn main" id="resultAgain">Altra regata</button></div></dialog>
+<dialog id="results"><h2 id="resultTitle" tabindex="-1" autofocus>Arrivo</h2><p id="resultNote"></p>
+  <div class="seg" id="resultTab" hidden></div>
+  <table id="raceTable"><thead><tr><th>Pos.</th><th>Barca</th><th>Tempo</th><th>Penalità</th></tr></thead><tbody id="resultRows"></tbody></table>
+  <table id="seriesTable" class="points" hidden><thead><tr><th>Pos.</th><th>Barca</th><th>Prove</th><th>Punti</th></tr></thead><tbody id="seriesRows"></tbody></table>
+  <div class="ends"><button class="btn main" id="resultAgain">Altra regata</button><button class="btn" id="resultReplay">Rivedi la regata</button><button class="btn" id="resultStay">Continua a navigare</button><button class="btn" id="resultMenu">Torna al menu</button></div></dialog>
+
+<section id="globe" class="sheet" hidden aria-label="Globo">
+  <canvas id="earth" tabindex="0" aria-label="Globo: trascina per girarlo, pizzica o usa la rotella per avvicinarti, tocca il mare per scegliere il posto"></canvas>
+  <div class="chart-top"><form id="seek" role="search"><input id="seekText" type="search" autocomplete="off" enterkeyhint="search" placeholder="Cerca un posto o scrivi le coordinate" aria-label="Cerca un posto o scrivi le coordinate"><ul id="found" hidden></ul></form><button class="btn" id="closeGlobe">Chiudi</button></div>
+  <div class="chart-zoom"><button class="icon" id="globeIn" aria-label="Avvicina">+</button><button class="icon" id="globeOut" aria-label="Allontana">−</button></div>
+  <div class="chart-foot panel"><strong id="spotName"></strong><p id="spotNote" role="status"></p><div><button class="btn main" id="goSpot">Vai qui</button><button class="btn" id="dice">Un posto a caso</button></div>
+    <p class="note">Coste <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a>, rilievi <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noreferrer">Terrain Tiles</a>, nomi e previsioni <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>. Non per navigare.</p></div>
+</section>
+
+<section id="editor" class="sheet" hidden aria-label="Disegna il percorso">
+  <canvas id="drawing" tabindex="0" aria-label="Percorso: tocca l’acqua per aggiungere una boa, trascina una boa per spostarla"></canvas>
+  <div class="chart-top"><input id="planName" maxlength="22" autocomplete="off" placeholder="Nome del percorso" aria-label="Nome del percorso"><button class="btn" id="closeEditor">Annulla</button></div>
+  <div class="chart-zoom"><button class="icon" id="planIn" aria-label="Ingrandisci">+</button><button class="icon" id="planOut" aria-label="Riduci">−</button><button class="icon" id="planFit" aria-label="Mostra tutto il percorso"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+  <div class="chart-foot panel"><p id="planInfo" role="status"></p>
+    <div id="markTools" hidden><div class="seg" id="markSide"></div><button class="btn" id="dropMark">Togli</button></div>
+    <div class="seg" id="planFrame" hidden></div>
+    <div id="planTools"><div class="seg" id="planLaps"></div><button class="btn" id="planFinish">Arrivo altrove</button></div>
+    <div><button class="btn main" id="savePlan">Salva e usa</button><button class="btn" id="undoPlan">Indietro</button><button class="btn" id="deletePlan">Elimina</button></div></div>
+</section>
+
+<section id="replay" class="sheet" hidden aria-label="Rivedi la regata">
+  <canvas id="film" tabindex="0" aria-label="Carta della regata: trascina per spostarti, pizzica o usa la rotella per lo zoom, tocca una barca per seguirla"></canvas>
+  <div class="chart-top"><p id="filmInfo" class="panel"></p><button class="btn" id="closeReplay">Chiudi</button></div>
+  <div class="chart-zoom"><button class="icon" id="filmIn" aria-label="Ingrandisci">+</button><button class="icon" id="filmOut" aria-label="Riduci">−</button><button class="icon" id="filmFit" aria-label="Mostra tutto il percorso"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+  <div id="filmFoot" class="panel">
+    <div class="reel"><button class="icon" id="filmPlay" aria-label="Avvia"></button><div class="strip"><canvas id="gapChart"></canvas><input type="range" id="filmTime" min="0" max="1000" value="0" aria-label="Momento della regata"></div><button class="icon" id="filmSpeed" aria-label="Velocità"></button></div>
+    <div class="verdict"><strong id="lostTitle"></strong><p id="lostNote" class="note"></p></div>
+    <ol id="lostList"></ol>
+    <div id="filmBoats" class="chips" role="group" aria-label="Barca da confrontare"></div>
+  </div>
+</section>
 <noscript>Per giocare serve JavaScript attivo.</noscript>
 <script type="module" src="/src/main.js"></script>
 </body>

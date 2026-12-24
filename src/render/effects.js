@@ -1,6 +1,6 @@
 /** Spruzzi e flusso del vento apparente. */
 import * as THREE from 'three';
-import { clamp, headingVec, rad, rng } from '../core/math.js';
+import { clamp, headingVec, rng } from '../core/math.js';
 import { origin } from './space.js';
 
 const MAX_DROPS = 1600;

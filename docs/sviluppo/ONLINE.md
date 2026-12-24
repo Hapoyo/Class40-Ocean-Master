@@ -9,6 +9,9 @@ Le istruzioni per chi gioca sono in [AMICI.md](../AMICI.md).
 | La propria barca, le boe girate, l'arrivo, le penalità | Il dispositivo di chi la governa |
 | Orologio, barche del computer, contatti | Chi guida in quel momento |
 | Vento, raffiche, onde | Nessuno: nascono da un seme comune e sono uguali per tutti |
+| Posto, percorso, campionato | Chi guida: viaggiano nel programma della regata. La costa la scarica ognuno per conto suo |
+
+Se a qualcuno la costa non arriva entro sette secondi, parte in mare aperto: vede gli altri dove sono, ma non la riva. Chi prende la guida eredita le scelte e i punti di chi c'era prima.
 
 Ogni barca trasmette il proprio stato circa cinque volte al secondo, dieci se un altro giocatore è vicino. Quelle del computer quattro. Chi riceve continua a simularla con gli stessi comandi e assorbe lo scarto in un terzo di secondo. Con 60-100 ms di ritardo lo scarto medio resta sotto i 60 cm, e i test lo controllano.
 

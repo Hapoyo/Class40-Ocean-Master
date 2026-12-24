@@ -1,33 +1,41 @@
 /** Avvio e ciclo di gioco: menu, navigazione, pausa e risultati. */
 import './style.css';
-import { clamp, distance, formatTime, wrap360 } from './core/math.js';
+import { clamp, distance, formatTime, headingVec, wrap360 } from './core/math.js';
 import { BOATS } from './boats/index.js';
 import { CAMERAS } from './render/camera.js';
 import { DAYTIMES } from './render/sky.js';
 import { QUALITY, Stage, detectQuality } from './render/stage.js';
 import { loadSettings, recordTime, saveSettings } from './services/storage.js';
+import { Lands } from './geo/lands.js';
+import { samePlace } from './geo/geo.js';
+import { buildCourse, field } from './race/course.js';
 import { spell } from './race/race.js';
+import { Recorder } from './race/recorder.js';
+import { over, sailed, score } from './race/series.js';
 import { World } from './sim/world.js';
-import { advice } from './ui/coach.js';
+import { advice, landAhead } from './ui/coach.js';
 import { Controls, KEYS } from './ui/controls.js';
 import { HARBOURS } from './net/transport.js';
 import { every } from './net/ticker.js';
 import { Chart } from './ui/chart.js';
 import { $, put, segmented } from './ui/dom.js';
+import { offerHome } from './ui/home.js';
 import { Hud } from './ui/hud.js';
 import { Lobby } from './ui/lobby.js';
-import { Menu } from './ui/menu.js';
+import { Menu, seriesRows } from './ui/menu.js';
 import { Plotter } from './ui/plotter.js';
 import { Sound } from './ui/audio.js';
 
 const roomLabel = (code) => HARBOURS[code] ?? code;
 const WARPS = [1, 2, 4, 8];
 const REACH = 115; // angolo al vento della barca dietro al menu: al lasco, con il gennaker finché si può
+const ROOM = 420;  // m dalla riva a cui la barca dietro al menu torna al largo
 
 class Game {
   constructor() {
     this.settings = loadSettings();
     this.state = 'boot'; this.warp = 1; this.last = performance.now(); this.tickUi = 0;
+    this.lands = new Lands(); this.tape = null;
   }
   get active() { return this.state === 'sail'; }
   /** Regata fra amici in corso: il tempo è comune, quindi niente pausa né accelerazione. */
@@ -54,6 +62,7 @@ class Game {
       setTimeout(() => { $('boot').hidden = true; }, 600);
       requestAnimationFrame((t) => this.#frame(t));
       this.lobby.resume();
+      if (this.menu.at) this.#visit(this.menu.at); // il posto dell'ultima volta
       // Le altre barche si preparano finché si sta nel menu, una alla volta: così la scelta è immediata.
       const prepare = async ([id, ...rest]) => { if (this.state === 'menu') await this.stage.load(id).catch(() => {}); if (rest.length) setTimeout(prepare, 700, rest); };
       setTimeout(prepare, 2500, Object.keys(BOATS));
@@ -70,9 +79,10 @@ class Game {
     this.plotter = new Plotter($('plotter'));
     const big = new Plotter($('bigplot'), true); big.trail = this.plotter.trail;
     this.chart = new Chart(this, big); $('chart').onclick = () => this.chart.show();
-    this.menu = new Menu(this.settings, (options) => this.sail(options));
+    this.menu = new Menu(this.settings, this.lands, (options) => this.sail(options)); offerHome();
     this.menu.onBoat = () => { if (this.state === 'menu') this.#cut(() => { this.#demo(); this.#shot(this.menu.open); }); };
     this.menu.onWind = () => this.#weather();
+    this.menu.onPlace = (place) => this.#visit(place);
     this.menu.onLook = () => this.#cut(() => { this.lightSeg(this.settings.daytime); this.stage.setSky(this.settings.daytime, this.cover); this.#shot(this.menu.open); });
     this.menu.onView = (key) => { if (this.state === 'menu') this.#shot(key); };
     this.menu.onLeave = () => $('scene').classList.add('dark');
@@ -82,7 +92,7 @@ class Game {
       onRace: (race, session) => this.sailTogether(race, session), onLobby: () => { this.session = null; this.shared = false; $('results').close(); $('paused').close(); this.openMenu(); },
       onEnd: (text) => this.#alone(text || 'Sala chiusa.'), onNotice: (text, alert) => { if (this.state !== 'menu') this.say(text, alert, 4); }, onChange: () => this.menu.refresh(),
       onOpen: () => this.menu.setMode('online'),
-      onLead: (cfg) => { if (cfg) this.menu.adopt(cfg); if (this.state !== 'menu') this.#dress(); },
+      onLead: (cfg) => { if (cfg) this.menu.adopt(cfg, !!this.online); if (this.state !== 'menu') this.#dress(); },
     });
     this.menu.refresh();
     this.controls = new Controls(this);
@@ -105,17 +115,19 @@ class Game {
     $('windNow').oninput = (e) => { const tws = +e.target.value; this.world.setConditions({ tws, gust: tws * 1.25, hs: undefined, tp: undefined }, 5); put($('windNowOut'), `${tws} kn`); };
     $('resume').onclick = () => this.resume();
     $('restart').onclick = () => { $('paused').close(); this.sail(this.options); };
+    $('retire').onclick = () => this.retire();
     $('toMenu').onclick = () => { $('paused').close(); this.#leaveRoom(); this.openMenu(); };
     $('paused').addEventListener('cancel', (e) => { e.preventDefault(); this.resume(); });
     $('paused').addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.target.closest('button, input, summary')) { e.preventDefault(); this.resume(); } });
     $('resultMenu').onclick = () => { $('results').close(); this.#leaveRoom(); this.openMenu(); };
-    $('resultAgain').onclick = () => { $('results').close(); if (this.online) { if (this.session.hosting) this.session.backToLobby(); } else this.sail(this.options); };
+    $('resultAgain').onclick = () => this.again(); $('resultReplay').onclick = () => this.replay();
+    this.tab = segmented('resultTab', { prova: 'Questa prova', serie: 'Campionato' }, (v) => { this.board = v; this.#results(); });
     $('resultStay').onclick = () => $('results').close();
     this.#showSound();
     addEventListener('resize', () => { this.#compose(); this.stage.resize(); });
     addEventListener('visibilitychange', () => { if (document.hidden) { this.controls.release(); if (this.active && !this.online) this.pause(); } });
     // Con la pagina in secondo piano la regata online continua: la barca resta collegata.
-    every(250, () => { if (document.hidden && this.online) { this.world.helm = 0; this.session.step(); this.#events(); } });
+    every(250, () => { if (document.hidden && this.online) { this.world.helm = 0; this.session.step(); this.tape?.sample(this.world); this.#events(); } });
     // Uscendo dal gioco la sala resta aperta: al ritorno, o dopo una ricarica, ci si ritrova dentro.
     addEventListener('pagehide', () => this.lobby.sleep());
     for (const name of ['visibilitychange', 'pageshow', 'online', 'focus']) addEventListener(name, () => { if (document.hidden) return; this.lobby.wake(); if (this.active) this.#stayAwake(); });
@@ -128,14 +140,27 @@ class Game {
   }
 
   /* ---- dietro al menu ---- */
-  /** Una barca naviga da sola nelle condizioni scelte. */
+  /** Una barca naviga da sola nelle condizioni scelte, davanti alla costa vera se c'è. */
   #demo() {
-    const conditions = this.menu.scene(), { boat } = this.settings, ship = BOATS[boat], { reef, headsail } = ship.sails.recommend(conditions.tws, REACH);
-    this.world = new World({ conditions, courseId: 'libera', rivals: 0, seed: 5, boat });
+    const conditions = this.menu.scene(), { boat, place } = this.menu.race, ship = BOATS[boat] ?? BOATS.class40, { reef, headsail } = ship.sails.recommend(conditions.tws, REACH), heading = wrap360(conditions.twd - REACH);
+    let land = this.lands.ready(place);
+    if (land && !land.empty) {
+      // Con la terra sullo sfondo dell'inquadratura e un quarto d'ora di mare libero davanti alla prua.
+      const [hx, hz] = headingVec(heading), path = [0, 0.33, 0.66, 1].map((f) => [hx * 3300 * f, hz * 3300 * f, 600]), side = Math.sign(REACH) * 24, shift = land.facing(heading + side, path) ?? land.settle(path) ?? land.settle([[0, 0, 500]]);
+      land = shift ? land.moved(...shift) : null;
+    }
+    this.world = new World({ conditions, land, courseId: 'libera', rivals: 0, seed: 5, boat: ship.id });
     this.world.assist = { trim: true, crew: true };
-    Object.assign(this.world.player, { reef, reefTarget: reef, headsail, headsailTarget: headsail, heading: wrap360(conditions.twd - REACH), speed: ship.polar.speed(conditions.tws, REACH) * 0.9, twa: REACH });
+    Object.assign(this.world.player, { reef, reefTarget: reef, headsail, headsailTarget: headsail, heading, speed: ship.polar.speed(conditions.tws, REACH) * 0.9, twa: REACH });
     this.world.pilot.set('wind', this.world.player); this.world.pilot.target = REACH;
     this.stage.setWorld(this.world); this.cover = conditions.cover ?? 0.25; this.stage.setSky(this.settings.daytime, this.cover);
+  }
+  /** Scelto un altro posto: si scarica la costa e la barca dietro al menu ci va. */
+  async #visit(place) {
+    const again = () => { this.menu.refresh(true); if (this.state === 'menu' && samePlace(place, this.menu.race.place)) this.#cut(() => { this.#demo(); this.#shot(this.menu.open); }); };
+    if (!place || this.lands.ready(place)) { again(); return; }
+    await this.lands.get(place).catch(() => {}); // se non arriva lo dice il menu, e si naviga in mare aperto
+    again();
   }
   /** Vento e mare scelti nel menu: la barca li sente subito, e l'equipaggio cambia le vele. */
   #weather() {
@@ -148,7 +173,7 @@ class Game {
   }
   /** Inquadratura adatta a ciò che si sta scegliendo. */
   #shot(key) {
-    const { rig } = this.stage, sun = DAYTIMES[this.settings.daytime].azimuth - rig.heading - 24 * rig.side;
+    const { rig } = this.stage, sun = DAYTIMES[this.settings.daytime].azimuth - rig.heading - rig.off;
     rig.glide({ course: { yaw: 10, pitch: 24, zoom: 1.3 }, boat: { yaw: 126, pitch: -4, zoom: 0.94 }, wind: { yaw: -12, pitch: -5, zoom: 1.08 }, light: { yaw: sun, pitch: -5, zoom: 1.15, still: true } }[key] ?? { yaw: rig.yaw, pitch: -2, zoom: 1 });
   }
   /** Spazio lasciato libero dal menu: sopra, oppure a destra se lo schermo è largo. */
@@ -182,7 +207,7 @@ class Game {
   }
   openOptions() {
     put($('pausedTitle'), 'Opzioni'); $('pausedNote').hidden = true; put($('resume'), 'Fatto');
-    $('toMenu').hidden = $('restart').hidden = $('lightRow').hidden = true;
+    $('toMenu').hidden = $('restart').hidden = $('retire').hidden = $('lightRow').hidden = true;
     this.#showOptions(true);
   }
   /** Pausa e opzioni sono lo stesso pannello: in pausa le regolazioni restano richiuse. */
@@ -191,16 +216,28 @@ class Game {
     $('paused').classList.toggle('setup', open); $('optBox').open = open; $('helpBox').open = false; $('paused').showModal();
   }
 
+  /**
+   * Programma della regata con le scelte di adesso. Vicino a una costa il campo si sposta nel punto più vicino in cui
+   * il percorso sta tutto in acqua; un percorso disegnato per quel posto resta dov'è.
+   */
+  #spec({ conditions }) {
+    const { courseId, plan, place, level, rivals, boat } = this.menu.race, { countdown, penalties } = this.settings, land = this.lands.ready(place), scale = BOATS[boat].length / BOATS.class40.length;
+    let shift = [0, 0], where = place;
+    if (land && !land.empty && !plan?.at) { shift = land.settle(field(buildCourse(courseId, conditions.twd, 11, scale, plan))); if (!shift) { where = null; shift = [0, 0]; } }
+    this.crowded = place && !where; // qui attorno il percorso non ci sta: si corre in mare aperto
+    return { conditions, courseId, plan, place: where, shift, level, rivals, countdown, penalties, boat, seed: 1 + Math.floor(Math.random() * 1e6), series: this.menu.series ? structuredClone(this.menu.series) : null };
+  }
   sail(options) {
     this.options = options;
-    const s = this.settings, { evolve, conditions } = options, spec = { conditions, courseId: s.courseId, level: s.level, rivals: s.rivals, countdown: s.countdown, penalties: s.penalties, boat: s.boat, seed: 1 + Math.floor(Math.random() * 1e6) };
+    const spec = this.#spec(options);
     if (this.lobby.hosting) { this.lobby.session.start(spec); return; } // la regata torna da sailTogether, uguale per tutti
     this.session = null; this.shared = false;
-    this.#launch(spec, evolve);
+    this.#launch(spec, options.evolve);
   }
-  /** Regata fra amici: il programma arriva dalla sala. */
-  sailTogether(race, session) {
-    this.session = session; this.shared = true;
+  /** Regata fra amici: il programma arriva dalla sala. Prima di partire si prende la costa, se c'è. */
+  async sailTogether(race, session) {
+    const turn = this.turn = {}; this.session = session; this.shared = true; this.menu.shared = race.series;
+    if (race.place && !this.lands.ready(race.place)) { this.lobby.status('Arriva la costa…'); await this.lands.soon(race.place, 7000); this.lobby.status(''); if (this.turn !== turn || this.session !== session || session.ended || session.race?.no !== race.no) return; }
     this.#launch(race);
     const back = session.bind(this.world);
     if (back) this.say('Sei rientrato in regata', false, 4);
@@ -218,16 +255,18 @@ class Game {
   #dress() {
     const { online } = this, host = online?.hosting;
     $('toMenu').hidden = $('lightRow').hidden = false;
-    $('warp').hidden = $('restart').hidden = !!online || !!this.shared; $('resultAgain').hidden = (!!online && !host) || (!online && !!this.shared);
-    put($('resultAgain'), host ? 'Torna in sala con tutti' : 'Altra regata'); put($('toMenu'), online ? 'Esci dalla regata' : 'Torna al menu'); put($('resultMenu'), online ? 'Esci dalla sala' : 'Torna al menu');
+    const series = !!this.spec?.series, under = series && this.world.race.clock >= 0 && !this.world.race.player.finished;
+    $('warp').hidden = !!online || !!this.shared; $('restart').hidden = !!online || !!this.shared || series; $('retire').hidden = !under || !!online || !!this.shared;
+    put($('toMenu'), online ? 'Esci dalla regata' : 'Torna al menu'); put($('resultMenu'), online ? 'Esci dalla sala' : 'Torna al menu');
     put($('pausedTitle'), online ? 'Regata in corso' : 'Pausa'); $('pausedNote').hidden = !online; put($('pausedNote'), online ? (host ? `Sala ${roomLabel(online.code)}. La regata non si ferma. Se esci la guida passa a un altro.` : `Sala ${roomLabel(online.code)}. La regata non si ferma mentre leggi.`) : '');
     put($('resume'), online ? 'Torna a bordo' : 'Riprendi');
     $('libero').hidden = !(this.world.race.free && !this.evolve && !online);
   }
   #launch(spec, evolve = null) {
     const s = this.settings, { conditions } = spec;
-    clearTimeout(this.clouding); $('scene').classList.add('dark'); this.stage.compose(null);
-    this.world = new World(spec);
+    clearTimeout(this.clouding); $('scene').classList.add('dark'); this.stage.compose(null); $('results').close();
+    this.spec = spec; this.world = new World({ ...spec, land: this.lands.ready(spec.place)?.moved(...(spec.shift ?? [0, 0])) });
+    this.tape = this.world.race.free ? null : new Recorder(this.world); this.board = 'prova';
     if (this.session) this.session.world = this.world;
     this.evolve = evolve; this.evolveAt = 0; this.controls.fit(this.world.ship);
     this.world.assist = { trim: s.trim, crew: s.crew };
@@ -246,7 +285,10 @@ class Game {
     document.activeElement?.blur?.();
     const touch = matchMedia('(pointer: coarse)').matches;
     if (!s.seenHelp) { this.say(touch ? 'Il pilota è inserito. Per timonare tu, trascina la barra in basso' : 'Il pilota è inserito. Per timonare tu, usa A e D', false, 8); s.seenHelp = true; this.save(); }
-    else if (!this.world.race.free && !this.shared) this.say(`${spell(this.world.race.countdown).replace(/^./, (c) => c.toUpperCase())} al via. ${touch ? '×1 in alto' : 'Il tasto X'} accelera l’attesa`, false, 6);
+    else if (!this.world.race.free && !this.shared) {
+      const { series } = spec, first = series ? `Prova ${sailed(series) + 1} di ${series.of}. ` : '';
+      this.say(this.crowded ? 'Qui il percorso non ci sta fra le coste: si corre al largo' : `${first}${spell(this.world.race.countdown).replace(/^./, (c) => c.toUpperCase())} al via. ${touch ? '×1 in alto' : 'Il tasto X'} accelera l’attesa`, false, 6);
+    }
   }
 
   pause() { if (!this.active || $('paused').open) return; if (!this.online) this.state = 'pause'; this.controls.release(); this.#dress(); this.#showOptions(false); }
@@ -272,7 +314,8 @@ class Game {
     if (waypoint) return waypoint;
     if (race.free || e.finished) return null;
     if (!e.started) return { x: 0, z: 0, name: 'Partenza' };
-    return race.course.marks[e.leg] ?? { x: 0, z: 0, name: 'Arrivo' };
+    const { marks, finish } = race.course;
+    return marks[e.leg] ?? { x: finish.x, z: finish.z, name: 'Arrivo' };
   }
 
   #events() {
@@ -304,6 +347,8 @@ class Game {
         if (e.impulse > 260 && world.time - this.hitAt > 0.35) { this.hitAt = world.time; this.stage.impact(e.x, e.z, force, boats); if (boats.includes(0)) { this.sound.thud(force, !!e.float && !e.float.heavy); this.#buzz(60 + force * 120); } }
         continue;
       }
+      if (e.seconds && ['ocs', 'touch', 'contact'].includes(e.type)) this.tape?.note(e.type, e.entry, { seconds: e.seconds });
+      if (e.type === 'aground') { if (mine) { this.sound.slam(1); this.stage.rig.jolt(0.8); this.#buzz(180); this.say('In secca! L’equipaggio gira la barca verso il largo', true, 5); } continue; }
       if (e.type === 'signal') { this.sound.horn(0.5); if (e.signal.at < world.race.countdown) this.say(e.signal.text, false, 4); }
       if (e.type === 'gun') { this.sound.horn(); if (!world.race.player.ocs) this.say('Partiti!'); }
       if (e.type === 'ocs' && mine) this.say(`Partenza anticipata di ${e.early} s: ${e.seconds} secondi di penalità`, true, 6);
@@ -321,21 +366,55 @@ class Game {
   #buzz(ms) { if (this.settings.sound) navigator.vibrate?.(Math.round(ms)); }
   #finish(entry) {
     this.warp = Math.min(this.warp, 2);
-    this.newRecord = recordTime(this.settings, this.settings.courseId, this.world.conditions.tws, entry.time, this.world.ship.id);
-    this.save();
-    setTimeout(() => { if (this.active && this.world.race.player === entry) { this.#results(); $('results').showModal(); this.controls.release(); } }, 1400);
+    const { courseId, plan } = this.spec, foreign = plan && !this.settings.plans.some((p) => p.id === plan.id); // percorso di un amico: niente primato
+    this.newRecord = !foreign && recordTime(this.settings, courseId, this.world.conditions.tws, entry.time, this.world.ship.id, plan);
+    this.#tally(); this.save();
+    setTimeout(() => { if (this.active && this.world.race.player === entry) this.#showResults(); }, 1400);
+  }
+  #showResults() { this.#results(); if (!$('results').open) $('results').showModal(); this.controls.release(); }
+  /** Ritirarsi da una prova: si prendono i punti dell'ultimo più uno e si passa oltre. */
+  retire() { $('paused').close(); if (this.state === 'menu') return; this.state = 'sail'; const { player } = this.world.race; player.out = true; player.finished = true; this.#tally(); this.save(); this.#showResults(); }
+  /**
+   * Aggiorna il campionato con l'ordine di questo momento: chi è ancora in acqua vale per il posto che ha.
+   * Si riparte sempre dai punti di prima della prova, quindi si può rifare quante volte si vuole.
+   */
+  #tally() {
+    const { series } = this.spec ?? {}, { race } = this.world;
+    if (!series || race.free || !(race.player.finished || this.menu.shared !== null)) return;
+    const next = score(structuredClone(series), race.standings().map(({ entry: e }) => ({ id: e.id, name: e.player && !this.shared ? 'Tu' : e.name, out: !!e.out })));
+    if (this.shared) this.menu.shared = next; else this.settings.series = next;
+    return next;
+  }
+  /** Dal quadro dei risultati si va avanti: altra regata, prova successiva, oppure in sala con tutti. */
+  again() {
+    const next = this.spec?.series ? this.#tally() : null; this.save();
+    if (this.online && !this.session.hosting) return;
+    if (next && !over(next)) { this.menu.pass(); const options = this.menu.options(); if (options) { $('results').close(); this.sail(options); return; } }
+    $('results').close();
+    if (this.online) this.session.backToLobby(); else if (next) this.openMenu(); else this.sail(this.options);
+  }
+  async replay() {
+    if (!this.tape?.n) return;
+    const { Replay } = await import('./ui/replay.js'); this.player ??= new Replay();
+    $('results').close(); this.player.show(this.tape, () => { if (this.active) this.#showResults(); });
   }
   #results() {
-    const { race } = this.world, me = race.player, list = race.standings();
-    const place = list.find((s) => s.entry === me).place;
-    const { online } = this;
-    put($('resultTitle'), race.entries.length > 1 ? `${place}ª su ${race.entries.length}` : 'Arrivo');
-    put($('resultNote'), `${race.course.name} in ${formatTime(me.time)}${this.newRecord ? '. Nuovo primato personale' : ''}${online && !online.hosting ? `. Aspetta che ${online.hostName} riporti tutti in sala` : ''}`);
+    const { race } = this.world, me = race.player, list = race.standings(), place = list.find((s) => s.entry === me).place, { online } = this, host = !online || online.hosting;
+    const series = this.spec?.series ? this.#tally() : null, no = series ? sailed(series) : 0, last = series && over(series), board = series ? this.board ?? 'prova' : 'prova';
+    $('resultTab').hidden = !series; if (series) { this.tab(board); put($('resultTab').querySelector('span'), `Prova ${no}`); }
+    $('raceTable').hidden = board !== 'prova'; $('seriesTable').hidden = board !== 'serie';
+    const mine = series ? [...seriesRows(series, me.id)] : [], rank = mine.findIndex((tr) => tr.className === 'me') + 1;
+    put($('resultTitle'), board === 'serie' ? (last ? (rank === 1 ? 'Campionato vinto' : `${rank}ª nel campionato`) : `${rank}ª dopo ${no === 1 ? 'una prova' : `${no} prove`} su ${series.of}`) : me.out ? 'Ritirata' : race.entries.length > 1 ? `${place}ª su ${race.entries.length}` : 'Arrivo');
+    const wait = online && !online.hosting ? `. ${series && !last ? `La prossima prova la fa partire ${online.hostName}` : `Aspetta che ${online.hostName} riporti tutti in sala`}` : '';
+    put($('resultNote'), `${race.course.name}${me.out ? '' : ` in ${formatTime(me.time)}`}${this.newRecord && !me.out ? '. Nuovo primato personale' : ''}${wait}`);
+    put($('resultAgain'), series ? (last ? (online ? 'Torna in sala con tutti' : 'Fine') : `Prova ${no + 1} di ${series.of}`) : online ? 'Torna in sala con tutti' : 'Altra regata');
+    $('resultAgain').hidden = !host || (!online && !!this.shared); $('resultStay').hidden = !!series || !!me.out; $('resultReplay').hidden = !this.tape || this.tape.n < 60;
     $('resultRows').replaceChildren(...list.map(({ entry, place: p }) => {
       const tr = document.createElement('tr'); if (entry === me) tr.className = 'me';
-      for (const text of [`${p}ª`, online && entry === me ? `${entry.name} (tu)` : entry.name, entry.finished ? formatTime(entry.time) : 'in regata', entry.penalty ? `+${entry.penalty} s` : '–']) { const td = document.createElement('td'); td.textContent = text; tr.append(td); }
+      for (const text of [entry.out ? '–' : `${p}ª`, online && entry === me ? `${entry.name} (tu)` : entry.name, entry.out ? 'ritirata' : entry.finished ? formatTime(entry.time) : 'in regata', entry.penalty ? `+${entry.penalty} s` : '–']) { const td = document.createElement('td'); td.textContent = text; tr.append(td); }
       return tr;
     }));
+    if (series) $('seriesRows').replaceChildren(...mine);
   }
 
   #frame(now) {
@@ -347,6 +426,7 @@ class Game {
   /** Fotogrammi al secondo che servono adesso. In pausa e nei menu quasi nulla si muove: lì si risparmia. */
   fps() {
     if (document.hidden) return 0;
+    if (document.body.dataset.sheet) return this.online ? 10 : 1; // globo, percorso o replay coprono la scena
     const coarse = matchMedia('(pointer: coarse)').matches, { lobby } = this;
     if (this.state === 'pause') return 2;
     // Il menu è vivo finché lo si usa, poi rallenta.
@@ -364,6 +444,7 @@ class Game {
       // Vicino a una boa si torna a tempo reale.
       const near = this.warp > 2 && goal && world.race.clock >= 0 && distance(world.player.x, world.player.z, goal.x, goal.z) < 160;
       if (near) { this.warp = 1; this.say('Boa vicina: tempo reale', false, 2); }
+      if (this.warp > 1 && landAhead(world, 60) !== null) { this.warp = 1; this.say('Terra a prua: tempo reale', true, 3); }
       // L'ultimo minuto prima del via si vive in tempo reale.
       const { race } = world;
       if (this.warp > 1 && !race.free && race.clock < 0 && race.clock > -63) { this.warp = 1; this.say('Un minuto al via: tempo reale', false, 3); }
@@ -373,9 +454,11 @@ class Game {
         const next = this.evolve(world.time), { sea } = world;
         world.setConditions(next, Math.hypot(next.hs - sea.hs, next.swell.hs - (sea.swell?.hs ?? 0)) > 0.05 ? 40 : 0);
       }
+      this.tape?.sample(world);
       this.#countdown();
     } else if (this.state === 'menu') {
       world.advance(dt);
+      if (world.land && !this.changes?.length && world.land.shore(world.player.x, world.player.z) < ROOM) this.#cut(() => this.#demo());
       // La camera gira piano attorno alla barca, anche mentre scivola verso un'altra inquadratura.
       const { rig } = stage; if (!rig.calm && !rig.aim?.still) (rig.aim ?? rig).yaw += dt * 1.6;
     }

@@ -87,6 +87,13 @@ export class Navigator {
   }
 }
 
+/** Vero se bordeggiando si sta finendo a riva: è ora di cambiare bordo. */
+export function shoreAhead(land, boat, nav) {
+  if (!land || nav.mode === 'reach' || !nav.tack || nav.held < 8) return false;
+  const run = Math.max(60, boat.sog * KN * 16), c = rad(boat.cog);
+  return land.shore(boat.x, boat.z) < run + 60 && land.crosses(boat, { x: boat.x + Math.sin(c) * run, z: boat.z - Math.cos(c) * run }, 32);
+}
+
 /** Rotte di layline su cui si raggiunge l'obiettivo: rilevamenti DAL segno verso fuori. */
 export function laylines(twd, tws, mode, polar) {
   const best = polar.targets(tws);
@@ -144,6 +151,7 @@ export class Pilot {
     if (this.mode === 'heading') return this.#steer(boat, this.target);
     if (this.mode === 'wind') return this.#steer(boat, wrap360(wind.twd - this.target), 0.05);
     if (this.mode === 'route' && destination) {
+      if (shoreAhead(wind.land, boat, this.navigator)) this.navigator.escape();
       this.plan = this.navigator.plan(boat, destination, wind, dt);
       if (this.stay && (this.stay.left -= dt) > 0) { this.plan.heading = wrap360(wind.twd - this.stay.twa); return this.#steer(boat, this.plan.heading); }
       this.stay = null;

@@ -3,7 +3,7 @@ import { KN, distance, headingVec, rng, wrap360 } from '../core/math.js';
 import { Boat } from '../sim/boat.js';
 import { class40 } from '../boats/class40.js';
 import { collideHulls, Float } from '../sim/bodies.js';
-import { MARK_RADIUS, buildCourse, crossesLine, lineSide, roundsMark } from './course.js';
+import { MARK_RADIUS, buildCourse, crossesLine, finishes, lineSide, roundsMark } from './course.js';
 import { Skipper } from './skipper.js';
 import { Umpire } from './rules.js';
 import { TURNS, UNDONE, cleanPenalty, countTurn } from './turns.js';
@@ -49,11 +49,11 @@ const FEND = 0.9; // m/s di scarto quando ci si respinge da fermi
 const HARD_HIT = 3200; // N·s oltre i quali l'attrezzatura si danneggia
 
 export class Race {
-  constructor({ courseId = 'bastone', twd = 0, tws = 14, level = 'esperto', rivals = 4, seed = 11, current = { speed: 0, dir: 0 }, crew = [{ id: 'io', name: 'Tu' }], me = crew[0].id, countdown = 300, ship = class40, penalties = 'secondi' } = {}) {
+  constructor({ courseId = 'bastone', plan = null, twd = 0, tws = 14, level = 'esperto', rivals = 4, seed = 11, current = { speed: 0, dir: 0 }, crew = [{ id: 'io', name: 'Tu' }], me = crew[0].id, countdown = 300, ship = class40, penalties = 'secondi' } = {}) {
     this.ship = ship; this.nose = ship.length / 2; const k = ship.length / 12.19; // spazi in proporzione alla barca
     this.free = courseId === 'libera';
     const others = this.free ? 0 : Math.max(0, Math.min(rivals, RIVALS.length, FLEET - crew.length));
-    this.course = buildCourse(courseId, twd, crew.length + others, k);
+    this.course = buildCourse(courseId, twd, crew.length + others, k, plan);
     this.referee = true; // chi decide i contatti: online lo fa solo chi ha aperto la sala
     this.turns = cleanPenalty(penalties) === 'giri'; // contatti e boe si scontano girando, l'anticipo resta in secondi
     this.umpire = new Umpire(this);
@@ -64,9 +64,9 @@ export class Race {
     this.events = [];
     const random = rng(seed);
     // Boe e comitato sono corpi galleggianti: il percorso resta legato all'ancora, il contatto a dove stanno davvero.
-    const { pin, committee } = this.course.line;
+    const { line: { pin, committee }, buoys, finish } = this.course;
     this.floats = this.free ? [] : [
-      ...this.course.marks.map((m) => new Float(m, { radius: MARK_RADIUS, mark: m })),
+      ...[...buoys, ...(finish.buoys ?? [])].map((m) => new Float(m, { radius: MARK_RADIUS, mark: m })),
       new Float(pin, { radius: MARK_RADIUS * 0.8, mass: 300, mark: { ...pin, name: 'Boa di partenza' } }),
       new Float(committee, { radius: 2.6, mass: 7000, slack: 2.5, heavy: true, mark: { ...committee, name: 'Barca comitato' } }),
     ];
@@ -150,7 +150,7 @@ export class Race {
         e.splits.push(this.clock);
         this.emit('mark', e, { mark });
       }
-    } else if (crossesLine(this.course, a, b) === -1) {
+    } else if (finishes(this.course, a, b)) {
       e.finished = true;
       e.undone = e.owed; e.penalty += e.owed * UNDONE; e.owed = 0; // i giri non fatti si pagano cari
       e.time = this.clock + e.penalty;
@@ -208,12 +208,14 @@ export class Race {
     if (e.finished) return 0;
     let { x, z } = e.boat, total = 0;
     for (const m of this.course.marks.slice(e.leg)) { total += distance(x, z, m.x, m.z); x = m.x; z = m.z; }
-    return total + distance(x, z, 0, 0) + (e.started ? 0 : 1);
+    const { finish } = this.course;
+    return total + distance(x, z, finish.x, finish.z) + (e.started ? 0 : 1);
   }
 
   /** Classifica: prima gli arrivati per tempo corretto, poi gli altri per distanza residua. */
   standings() {
     return [...this.entries].sort((a, b) => {
+      if (!!a.out !== !!b.out) return a.out ? 1 : -1; // chi si è ritirato sta in fondo
       if (a.finished && b.finished) return a.time - b.time;
       if (a.finished !== b.finished) return a.finished ? -1 : 1;
       return (this.remaining(a) + (a.penalty + a.owed * 30) * 3) - (this.remaining(b) + (b.penalty + b.owed * 30) * 3);
