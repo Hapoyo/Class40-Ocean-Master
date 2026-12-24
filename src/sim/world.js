@@ -130,7 +130,7 @@ export class World {
         if (entry.finished && !(entry.remote && entry.fresh)) this.#heaveTo(entry, span, i);
         else if (entry.remote && entry.fresh) this.#follow(span, entry);
         else entry.skipper.update(span, entry, this.race, { ...entry.air, shade: air.shade });
-        boat.step(span, this.#env(air));
+        boat.step(span, this.#env(air)); boat.events.length = 0; // colpi e manovre degli altri non li racconta nessuno
       }
     });
     for (const f of this.race.floats) f.step(dt, this.sea, this.current, this.wind.at(f.x, f.z));

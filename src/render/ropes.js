@@ -25,11 +25,12 @@ export class Rope {
     const far = Math.hypot(p[0] - a.x, p[1] - a.y, p[2] - a.z) > 4 || Math.hypot(p[last] - b.x, p[last + 1] - b.y, p[last + 2] - b.z) > 4;
     if (!this.ready || far) { for (let i = 0; i < N; i++) { const t = i / (N - 1); for (const [k, c] of ['x', 'y', 'z'].entries()) p[i * 3 + k] = o[i * 3 + k] = a[c] + (b[c] - a[c]) * t; } this.ready = true; }
     this.slack += (slack - this.slack) * Math.min(1, dt * 5);
+    const swing = Math.min(1, 0.08 + this.slack * 14) * STEP * STEP; // in forza peso e vento non la piegano
     const span = via ? via.distanceTo(a) + via.distanceTo(b) : Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z), rest = (span * (1.001 + this.slack)) / (N - 1);
     this.carry = Math.min(this.carry + dt, STEP * 4);
     while (this.carry >= STEP) {
       this.carry -= STEP;
-      for (let i = 1; i < N - 1; i++) for (let k = 0; k < 3; k++) { const q = i * 3 + k, v = (p[q] - o[q]) * 0.985; o[q] = p[q]; p[q] += v + force[k] * STEP * STEP; }
+      for (let i = 1; i < N - 1; i++) for (let k = 0; k < 3; k++) { const q = i * 3 + k, v = (p[q] - o[q]) * 0.985; o[q] = p[q]; p[q] += v + force[k] * swing; }
       for (let it = 0; it < 7; it++) {
         p[0] = a.x; p[1] = a.y; p[2] = a.z; p[last] = b.x; p[last + 1] = b.y; p[last + 2] = b.z;
         if (via) { p[MID] = via.x; p[MID + 1] = via.y; p[MID + 2] = via.z; }

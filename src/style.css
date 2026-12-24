@@ -178,6 +178,7 @@ body.sails-open #sails { display: grid; }
 .sheet-head h2 { font-size: 19px; }
 #sails .seg span { min-height: 34px; font-size: 13.5px; padding: 2px 3px; }
 #sails .slider { min-height: 34px; grid-template-columns: 70px minmax(0, 1fr) 46px; gap: 8px; font-size: 15px; } #sails output { font-size: 17px; }
+#sails .trim label { line-height: 1.1; } #sails .trim small { display: block; color: var(--soft); font-size: 12px; } #sails .trim small.off { color: var(--gold); }
 #sails .row { grid-template-columns: 70px minmax(0, 1fr); gap: 8px; font-size: 15px; }
 #sails .aids { display: flex; gap: 8px; justify-content: space-between; border-top: 1px solid var(--edge); }
 .aids .check { gap: 6px; font-size: 13px; white-space: nowrap; min-height: 36px; }

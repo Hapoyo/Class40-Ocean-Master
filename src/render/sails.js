@@ -1,12 +1,14 @@
 /**
- * Vele parametriche. Ogni sezione orizzontale è una corda che parte dall'inferitura,
- * ruota dell'angolo di scotta più lo svergolamento e si gonfia verso sottovento.
- * Assi barca: prua +Z, sinistra +X.
+ * Vele disegnate con gli stessi numeri che spingono la barca: incidenza, flusso staccato, riempimento, raffica.
+ * La randa ha le stecche e segue la sua forma di progetto. Le vele di prua di chi gioca sono tela simulata, quelle delle altre barche
+ * ne imitano i gesti con molto meno lavoro. Assi barca: prua +Z, sinistra +X.
  */
 import * as THREE from 'three';
-import { clamp, lerp, rad, rng, smoothInterp, smoothstep } from '../core/math.js';
+import { KN, approach, clamp, lerp, rad, rng, smoothInterp, smoothstep } from '../core/math.js';
+import { Fabric } from './fabric.js';
 import { canvas } from './materials.js';
 import { Rope } from './ropes.js';
+import { belly, headShape, onSail } from './shapes.js';
 
 /** Stecche della randa, come frazione dell'altezza. */
 const BATTENS = [0.10, 0.27, 0.44, 0.61, 0.77, 0.90];
@@ -169,32 +171,29 @@ class Cloth {
     this.group = new THREE.Mesh(this.geometry, this.material); this.group.castShadow = this.group.receiveShadow = true;
     parent.add(this.group);
   }
-  /** shape(v) descrive una sezione: origine, corda, angolo, profondità. */
-  /** Angolo positivo = vela verso sinistra; `lee` da -1 a 1 dice da che parte sta la pancia. */
-  write(shape, { lee, luffing, time, v0 = 0, limit, flutter = 0 }) {
+  /**
+   * Scrive la forma dalle sezioni `shape(s)`: origine, corda, angolo, profondità. Angolo positivo = vela verso sinistra; `lee` da -1 a 1
+   * dice da che parte sta la pancia. `luffing`: tela che sbatte; `curl`: ingresso che rifiuta, con la pancia al contrario vicino all'inferitura.
+   */
+  write(shape, { lee, luffing, curl = 0, time, v0 = 0, limit, flutter = 0 }) {
     const p = this.position.array, uv = this.geometry.attributes.uv.array;
-    let i = 0;
-    for (let r = 0; r <= this.rows; r++) {
-      const s = r / this.rows, sec = shape(s);
-      const ca = Math.cos(sec.angle), sa = Math.sin(sec.angle);
-      for (let c = 0; c <= this.cols; c++, i++) {
+    for (let r = 0, i = 0; r <= this.rows; r++) {
+      const s = r / this.rows, sec = shape(s), fold = curl * (0.8 + 0.25 * Math.sin(time * 2.6 + s * 8) + 0.1 * Math.sin(time * 13 - s * 11)) * 1.1 * sec.depth * sec.chord;
+      for (let c = 0; c <= this.cols; c++, i += 3) {
         const u = c / this.cols;
-        const belly = Math.sin(Math.PI * Math.pow(u, 0.78)) * sec.depth * sec.chord * (1 - luffing * 0.85);
         const wave = luffing * Math.sin(time * 15 - u * 9 + s * 6) * 0.085 * sec.chord * Math.pow(u, 0.6) + Math.sin(time * 4.2 + s * 5 - u * 4) * 0.008 * sec.chord * u
           + flutter * Math.sin(time * 27 + s * 23 - u * 15) * 0.011 * sec.chord * u ** 5; // balumina che frulla in raffica
-        const off = belly + wave;
-        const run = u * sec.chord;
-        p[i * 3] = sec.x + sa * run + lee * ca * off;
-        p[i * 3 + 1] = sec.y + (sec.rise ?? 0) * u - (sec.droop ?? 0) * Math.sin(Math.PI * u);
-        const z = sec.z - ca * run + lee * sa * off;
-        p[i * 3 + 2] = limit ? limit(p[i * 3] * Math.sign(lee), z, p[i * 3 + 1]) : z;
-        uv[i * 2 + 1] = lerp(v0, 1, s);
+        onSail(sec, u, lee, p, i, wave - belly(sec, u) * luffing * 0.85 - (u < 0.42 ? fold * Math.sin(Math.PI * (u / 0.42) ** 0.7) : 0));
+        if (limit) p[i + 2] = limit(p[i] * Math.sign(lee), p[i + 2], p[i + 1]);
+        uv[(i / 3) * 2 + 1] = lerp(v0, 1, s);
       }
     }
-    this.position.needsUpdate = true;
     if (v0 !== this.v0) { this.v0 = v0; this.geometry.attributes.uv.needsUpdate = true; }
-    this.#normals();
+    this.#finish();
   }
+  /** Prende la forma dalla tela simulata. */
+  wear(fabric) { fabric.skin(this.position.array); this.#finish(); }
+  #finish() { this.position.needsUpdate = true; this.#normals(); }
   /** Normali dalle differenze fra vicini di griglia: molto più leggere del calcolo per triangoli. */
   #normals() {
     const { rows, cols } = this, p = this.position.array, n = this.normal.array, w = cols + 1;
@@ -246,7 +245,8 @@ export class SailSet {
     this.headLine = new Rope(this.group, 0xe8e2cf, reach, detail ? lying : {});
     this.kiteLine = new Rope(this.group, 0x3f8fb8, reach);
     if (detail) this.lazyLine = new Rope(this.group, 0xe8e2cf, reach, lying); // scotta sopravento, sempre in bando
-    this.lee = 1; this.luffMain = 0; this.luffHead = 0;
+    this.lee = 1; this.luffMain = 0; this.luffHead = 0; this.curlMain = 0; this.fill = 1; this.slack = 0;
+    if (detail) { this.fabrics = {}; this.flown = null; this.blocks = [[0, 0, 0], [0, 0, 0]]; this.lengths = [99, 99]; this.knot = [0, 0, 0]; this.wall = {}; }
     this.swing = null; this.swingRate = 0; this.mainLee = 1; this.gust = 0; this.force = [0, -9.8, 0];
     this.tmp = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     if (detail) this.#makeTelltales();
@@ -269,61 +269,104 @@ export class SailSet {
   }
   /** Aggiorna forma e posizione di tutte le vele dallo stato della barca. */
   update(boat, time, dt) {
-    const target = Math.sign(boat.awa || 1);
+    const target = Math.sign(boat.awa || 1), a = Math.abs(boat.awa), ease = Math.min(1, dt * 5);
     this.lee += (target - this.lee) * Math.min(1, dt * 2.4);
-    const lee = this.lee;
-    const luff = (sheet, ideal) => clamp((sheet - ideal - 4) / 18, 0, 1);
-    const inIrons = Math.abs(boat.awa) < 16 ? 1 : 0;
-    const ease = Math.min(1, dt * 4);
-    this.luffMain += (Math.max(inIrons, luff(boat.mainSheet, boat.idealMain)) - this.luffMain) * ease;
-    this.luffHead += (Math.max(inIrons, luff(boat.headSheet, boat.idealHead)) - this.luffHead) * ease;
+    const lee = this.lee, { main: MAIN, heads } = this.look, cuts = this.plan.cut, id = boat.headsail, sail = this.plan.heads[id];
+    // Quanto morde il vento su ogni vela: 1 = incidenza ideale, 0 = tela nel letto del vento.
+    const biteMain = (a - boat.mainSheet - boat.wash) / this.plan.mainIdeal, bite = (a - boat.headSheet) / sail.ideal;
+    this.luffMain += (boat.mainFlap - this.luffMain) * ease; this.luffHead += (boat.headFlap - this.luffHead) * ease;
+    this.curlMain += (smoothstep(0.72, 0.3, biteMain) - this.curlMain) * ease;
     // Una vela lasca si dispone nel letto del vento invece di restare all'angolo di scotta.
-    const limitMain = Math.min(boat.mainSheet, Math.max(2, Math.abs(boat.awa) - 2));
-    const limitHead = Math.min(boat.headSheet, Math.max(5, Math.abs(boat.awa) - 2));
+    const limitMain = Math.min(boat.mainSheet, Math.max(2, a - 2)), limitHead = Math.min(boat.headSheet, Math.max(5, a - 2));
 
-    const { main: MAIN, heads } = this.look, cuts = this.plan.cut, cut = cuts[boat.reef], next = cuts[boat.reefTarget > boat.reef ? boat.reef + 1 : Math.max(0, boat.reef - 1)];
+    const cut = cuts[boat.reef], next = cuts[boat.reefTarget > boat.reef ? boat.reef + 1 : Math.max(0, boat.reef - 1)];
     const progress = boat.reefTimer > 0 ? 1 - boat.reefTimer / this.look.spec.handling.reefTime : 0;
     const v0 = lerp(cut, next, boat.reef === boat.reefTarget ? 0 : progress);
     // Le crocette acquartierate fermano la randa poco oltre i 66 gradi.
     const stop = rad(Math.min(limitMain, 66)), angle = this.#boomSwing(boat, stop, dt);
     const twist = Math.min(rad(MAIN.twist + limitMain * 0.06 + this.gust * 5), rad(74) - stop);
+    // Con il vento che sale l'equipaggio smagrisce la randa: carrucole di base, cunningham e paterazzo.
+    const flat = 1.08 - 0.3 * smoothstep(9, 27, boat.aws);
     // L'albero alare ruota con la randa e porta con sé l'inferitura e la trozza.
     const { track = 0, rake = 0 } = MAIN, turn = this.wing = track ? clamp(angle * 0.55, -0.42, 0.42) : 0, aside = Math.sin(turn) * track, ahead = (1 - Math.cos(turn)) * track;
     this.main.write((s) => {
       const v = lerp(v0, 1, s), up = (v - v0) * MAIN.luff;
-      return { x: aside, y: MAIN.tack[1] + up, z: MAIN.tack[2] + ahead - up * rake, chord: smoothInterp(MAIN.chord, v), angle: angle + twist * s * this.mainLee, depth: MAIN.depth * (0.8 + 0.5 * s) * (1 + this.gust * 0.12), rise: 0 };
-    }, { lee: this.mainLee, luffing: this.luffMain, time, v0, limit: this.rest, flutter: this.gust });
+      return { x: aside, y: MAIN.tack[1] + up, z: MAIN.tack[2] + ahead - up * rake, chord: smoothInterp(MAIN.chord, v), angle: angle + twist * s * this.mainLee, depth: MAIN.depth * flat * (0.8 + 0.5 * s) * (1 + this.gust * 0.12), rise: 0, droop: 0 };
+    }, { lee: this.mainLee, luffing: this.luffMain, curl: this.curlMain * (1 - this.luffMain), time, v0, limit: this.rest, flutter: this.gust });
     this.boom.rotation.y = -angle; this.boom.position.x = this.boomHome + aside;
 
-    const kite = !!this.plan.heads[boat.headsail].flying, spinnaker = boat.headsail === 'gennaker';
-    const cloth = kite ? this.kite : this.head;
-    const def = heads[boat.headsail], hoist = boat.headAvailable;
-    this.kite.group.visible = this.kiteLine.mesh.visible = kite && hoist > 0.03;
-    this.head.group.visible = this.headLine.mesh.visible = !kite && hoist > 0.03;
-    for (const f of this.furled) f.visible = boat.headsail !== f.userData.sail || hoist < 0.6;
-    // In poppa l'inferitura del gennaker rotola sopravento; al traverso si tende in avanti.
-    const ha = rad(limitHead), ht = rad(def.twist), roll = spinnaker ? smoothstep(0.35, 1.15, ha) : 0, round0 = spinnaker ? def.chord[0][1] * 0.07 : 0;
+    const kite = !!sail.flying, spinnaker = id === 'gennaker', cloth = kite ? this.kite : this.head, def = heads[id], hoist = boat.headAvailable, up = hoist > 0.03;
+    this.kite.group.visible = this.kiteLine.mesh.visible = kite && up;
+    this.head.group.visible = this.headLine.mesh.visible = !kite && up;
+    for (const f of this.furled) f.visible = id !== f.userData.sail || hoist < 0.6;
+    const sheet = rad(limitHead);
     // Lassù la vela portante resta sottovento alla penna della randa, altrimenti si attraverserebbero.
-    const flare = kite ? Math.max(0, Math.abs(angle) + twist + 0.14 - ha - ht) : 0;
-    // Strambata della vela portante: si sgonfia, la bugna gira davanti allo strallo e la vela si riapre dall'altra parte.
+    const flare = kite ? Math.max(0, Math.abs(angle) + twist + 0.14 - sheet - rad(def.twist)) : 0;
+    // Strambata della vela portante: la bugna gira davanti allo strallo e la vela si riapre dall'altra parte.
     this.kiteLee ??= target;
     if (!kite || hoist < 0.5) this.kiteLee = target;
-    else if (this.kiteLee !== target && (this.round || Math.abs(boat.awa) > 90)) { this.round = true; this.kiteLee = clamp(target, this.kiteLee - dt * 0.8, this.kiteLee + dt * 0.8); }
+    else if (this.kiteLee !== target && (this.round || a > 90)) { this.round = true; this.kiteLee = clamp(target, this.kiteLee - dt * 0.8, this.kiteLee + dt * 0.8); }
     if (this.kiteLee === target) this.round = false;
-    const round = kite && this.round, open = round ? Math.abs(this.kiteLee) : 1, side = round ? (this.kiteLee < 0 ? -1 : 1) : lee;
-    const fill = round ? open * open * (3 - 2 * open) : 1;
-    if (hoist > 0.03) {
-      cloth.write((s) => {
-        const v = s * hoist, b = def.bow * Math.sin(Math.PI * v);
-        return {
-          x: lerp(def.tack[0], def.head[0], v) - side * fill * b * (0.5 + 0.6 * roll), y: lerp(def.tack[1], def.head[1], v), z: lerp(def.tack[2], def.head[2], v) + b * (0.35 + (0.4 - 0.3 * roll) * fill), droop: round0 * (1 - s) ** 5,
-          chord: smoothInterp(def.chord, s) * (1 + 0.16 * roll * Math.sin(Math.PI * s)) * (0.35 + 0.65 * hoist) * (0.5 + 0.5 * fill), angle: lerp(Math.PI, ha + (ht + this.gust * 0.08) * s + flare * s ** 6, fill) * side, depth: def.depth * (spinnaker ? 1 - s * 0.25 : 1) * (1 + this.gust * (spinnaker ? 0.16 : 0.10)), rise: spinnaker ? 0.5 * (1 - s) : 0.12 * (1 - s),
-        };
-      }, { lee: side * fill, luffing: Math.max(this.luffHead, (1 - fill) * 0.7), time, flutter: this.gust * (spinnaker ? 1.8 : 1) });
-    }
+    const round = kite && this.round, wide = round ? Math.abs(this.kiteLee) : 1, open = wide * wide * (3 - 2 * wide), side = round ? (this.kiteLee < 0 ? -1 : 1) : this.fabrics ? target : lee;
+    this.slack = 0;
+    if (up) {
+      const look = { sheet, side, open, hoist, gust: this.gust, flare, spinnaker };
+      if (this.fabrics) this.#blow(boat, cloth, def, headShape(def, look), { side, open, bite, kite, hoist, angle, twist, time }, dt);
+      else {
+        const fill = this.fill += (boat.fill - this.fill) * ease, curl = kite ? boat.curl : smoothstep(0.9, 0.4, bite) * (1 - this.luffHead);
+        cloth.write(headShape(def, { ...look, full: fill }), { lee: side * open, luffing: Math.max(this.luffHead, (1 - open) * 0.7, (1 - fill) * 0.75), curl, time, flutter: this.gust * (spinnaker ? 1.8 : 1) });
+      }
+    } else this.flown = null;
     this.#lines(boat, cloth, kite, round ? this.kiteLee : lee, angle, time, dt);
     this.#flyTelltales(boat, time, lee, kite || hoist < 0.9);
   }
+  /** Tela simulata di una vela di prua, tagliata la prima volta che serve. */
+  #fabric(id, def, { rows, cols }) {
+    if (!this.fabrics[id]) {
+      const { flying } = this.plan.heads[id], spinnaker = id === 'gennaker', luff = spinnaker ? 'libera' : flying ? 'cavo' : 'strallo';
+      this.fabrics[id] = new Fabric({ rows: 14, cols: flying ? 11 : 8, luff, dense: (flying ? 0.45 : 0.7) * this.look.scale ** 0.3 }).cut(headShape(def, { sheet: rad(spinnaker ? 58 : 14), spinnaker })).weave(rows, cols);
+    }
+    return this.fabrics[id];
+  }
+  /**
+   * Vela di prua di chi gioca. Finché porta tende alla forma di progetto; quando il vento non la tiene più decide la tela: l'inferitura
+   * si arriccia, la vela si sgonfia, sbatte, si riapre. La scotta la trattiene per la bugna e in virata passa da un lato all'altro.
+   */
+  #blow(boat, cloth, def, shape, { side, open, bite, kite, hoist, angle, twist, time }, dt) {
+    const fabric = this.#fabric(boat.headsail, def, cloth), wind = boat.aws * KN, air = rad(boat.awa), heel = rad(boat.heel), { gust, blocks, lengths, knot } = this;
+    const holds = smoothstep(1, 4.5, wind) * (kite ? smoothstep(0.25, 0.95, boat.fill) : smoothstep(0.02, 0.5, bite)) * (open < 1 ? 0.45 : 1), firm = Math.max(holds, 1 - smoothstep(0.86, 1, hoist));
+    // Al limite l'inferitura respira: è il segno che la vela è regolata bene.
+    const curl = kite ? Math.max(boat.curl, 0.55 * smoothstep(1.14, 0.66, bite)) : smoothstep(0.95, 0.42, bite);
+    fabric.aim(shape, side * open, (s, u) => firm * (1 - clamp(curl * (1 + 0.5 * Math.sin(time * 2.1 + s * 9)), 0, 1) * smoothstep(0.42, 0.02, u)) * (1 - 0.5 * gust * smoothstep(0.75, 1, u)));
+    const guy = this.look.lines3[kite ? 'kite' : 'jib'], tight = side > 0 ? 0 : 1, q = fabric.clew * 3, fresh = this.flown !== fabric;
+    if (fresh) { this.flown = fabric; fabric.settle(); lengths[0] = lengths[1] = 99; }
+    onSail(shape(0), 1, side * open, knot);
+    blocks.forEach((b, k) => {
+      b[0] = guy[0] * (k ? -1 : 1); b[1] = guy[1]; b[2] = guy[2];
+      if (k !== tight) { lengths[k] = 99; return; }
+      const now = Math.hypot(fabric.now[q] - b[0], fabric.now[q + 1] - b[1], fabric.now[q + 2] - b[2]), goal = Math.hypot(knot[0] - b[0], knot[1] - b[1], knot[2] - b[2]) * 1.01;
+      lengths[k] = fresh ? goal : approach(Math.min(lengths[k], now + 1.5), goal, dt * (kite ? 5 : 4) * this.look.scale);
+      this.slack = clamp(lengths[k] / Math.max(0.3, now) - 1, 0, 0.6) * (1 - 0.95 * holds); // in forza è tesa
+    });
+    const { main: M } = this.look, tip = shape(1), { wall } = this;
+    Object.assign(wall, { angle, twist: twist * this.mainLee, lee: this.mainLee < 0 ? -1 : 1, tilt: Math.tan(heel) });
+    fabric.step(dt, { tack: def.tack, head: [tip.x, tip.y, tip.z], blocks, lengths }, { wind: [Math.sin(air) * wind * (1 - 0.75 * boat.blanket), 0, -Math.cos(air) * wind * (1 - 0.75 * boat.blanket)], down: [Math.sin(heel) * 9.8, -Math.cos(heel) * 9.8, 0], sag: kite ? 0.015 : 0.003,
+      keep: this.keep ??= (p, i) => this.#clear(p, i, M) });
+    cloth.wear(fabric);
+  }
+  /** Tiene la tela fuori da albero, randa, coperta e acqua. */
+  #clear(p, i, { tack, luff, rake = 0, chord }) {
+    const { wall } = this, x = p[i], y = p[i + 1], v = (y - tack[1]) / luff;
+    if (y < 2.6 * this.look.scale) { const floor = Math.max(this.look.deck.floorAt(x, p[i + 2]) ?? -9, x * wall.tilt + 0.15) + 0.04; if (y < floor) p[i + 1] = floor; }
+    const z = p[i + 2] - tack[2] + (y - tack[1]) * rake, fat = 0.2 * this.look.scale;
+    if (z > fat || v > 1.02 || Math.abs(x) > 12) return;
+    const far = Math.hypot(x, z); if (far < fat) { const m = fat / (far || 1); p[i] = x * m; p[i + 2] += z * (m - 1); return; }
+    if (v < 0) return;
+    const a = wall.angle + wall.twist * v, sa = Math.sin(a), ca = Math.cos(a), along = x * sa - z * ca, wide = smoothInterp(chord, Math.min(1, v)), k = along / wide; if (k < 0 || k > 1.05) return;
+    const off = (x * ca + z * sa) * wall.lee, least = 0.12 + 0.45 * wide * k * Math.max(0, 1 - k); if (off < least && off > -1.6) { const push = (least - off) * 0.5 * wall.lee; p[i] += ca * push; p[i + 2] += sa * push; }
+  }
+  /** Colpo di prua: le vele di prua scattano in avanti e in basso, poi la scotta le riprende. */
+  jolt(force) { this.flown?.jolt(0, -1.6 * force, 3.2 * force); }
   /**
    * Il boma è un pendolo: il vento lo spinge sottovento, la scotta lo ferma di colpo, il rollio lo
    * fa pesare da una parte. In strambata attraversa la barca accelerando e sbatte a fine corsa.
@@ -366,7 +409,8 @@ export class SailSet {
     this.mainLines.forEach((line, i, { length }) => { const off = (i - (length - 1) / 2) * 0.075; a.x += off; b.x += off; line.set(a, b, loose + this.luffMain * 0.05, force, dt); a.x -= off; b.x -= off; });
     cloth.point(0, cloth.cols, a);
     if (kite) b.set(lee * guy[0], guy[1], guy[2]); else b.set(lee * jib[0], jib[1], jib[2]);
-    (kite ? this.kiteLine : this.headLine).set(a, b, this.luffHead * 0.12 + Math.max(0, 1 - Math.abs(lee)) * 0.25, force, dt);
+    // La scotta fa la pancia quando la vela non tira.
+    (kite ? this.kiteLine : this.headLine).set(a, b, this.fabrics ? this.slack : this.luffHead * 0.12 + (1 - this.fill) * 0.2 + Math.max(0, 1 - Math.abs(lee)) * 0.25, force, dt);
     if (this.lazyLine) {
       this.lazyLine.mesh.visible = !kite && boat.headAvailable > 0.5;
       if (this.lazyLine.mesh.visible) { b.set(-lee * lazy[0], lazy[1], lazy[2]); const c = this.around ??= new THREE.Vector3(0, this.look.deck.floorAt(0, lazy[3]) + 0.04, lazy[3]); this.lazyLine.set(a, b, 0.03, force, dt, c); } // gira davanti all'albero
@@ -383,7 +427,7 @@ export class SailSet {
       if (leech) { c.point(r, c.cols - 1, b); c.point(r, c.cols, a); b.sub(a).negate().normalize(); } else { c.point(r, 1, a); c.point(r, 3, b); b.sub(a).normalize(); }
       n.set(b.z, 0, -b.x).normalize();
       if (Math.sign(n.x) !== side) n.negate();
-      const windward = side !== Math.sign(lee), upset = leech ? clamp((-slack - 5) / 12, 0, 1) : clamp(windward ? (err - 4) / 10 : (-err - 8) / 16, 0, 1);
+      const windward = side !== Math.sign(lee), upset = leech ? clamp(boat.mainStall * 1.6 + (-slack - 9) / 16, 0, 1) : clamp(windward ? (err - 4) / 10 : boat.headStall * 1.5 + (-err - 10) / 20, 0, 1);
       const long = leech ? 0.105 : 0.07, off = leech ? 0 : 0.035;
       for (let i = 0; i < 7; i++) {
         const t = i * long, wave = leech ? Math.sin(time * 17 - i * 1.15 + v * 11) * (0.05 + 0.13 * upset) * (i / 6) : 0;

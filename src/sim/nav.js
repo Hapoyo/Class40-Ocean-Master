@@ -14,7 +14,7 @@ export function smoothWind(state, air, dt, tau = 6) {
 export function steerTo(boat, heading, gain = 0.055) {
   const goal = boat.irons ? wrap360(boat.twd - (Math.sign(boat.twa) || 1) * 62) : heading;
   const err = angleDiff(goal, boat.heading);
-  return clamp(err * gain - boat.yawRate * 0.11, -1, 1);
+  return clamp(err * gain - boat.yawRate * 0.11 - (boat.pull ?? 0) / Math.max(2, boat.helmRate ?? 2), -1, 1); // un buon timoniere sente se la barca tira e compensa
 }
 
 /** Correzione di prua per compensare scarroccio e corrente trasversale. */

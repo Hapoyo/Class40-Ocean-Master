@@ -193,7 +193,7 @@ export class Stage {
   }
   /** Colpo di prua: acqua in aria, in coperta e sulla superficie. */
   slam(boat, force) {
-    this.spray.burst(boat, boat.heave, force); this.foam.slam(0, force); this.yachts[0]?.water?.wash(force); this.rig.jolt(force * 0.55);
+    this.spray.burst(boat, boat.heave, force); this.foam.slam(0, force); this.yachts[0]?.water?.wash(force); this.yachts[0]?.sails.jolt(force); this.rig.jolt(force * 0.55);
     const [fx, fz] = headingVec(boat.heading); this.foam.ripple(boat.x + fx * boat.spec.length * 0.37, boat.z + fz * boat.spec.length * 0.37, force * 0.8, 1.4);
   }
   /** Urto fra corpi nel punto (x, z). `boats` = indici delle barche coinvolte. */

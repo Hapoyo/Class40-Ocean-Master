@@ -2,6 +2,13 @@
 import { angleDiff } from '../core/math.js';
 
 const SHIFT = { acqua: 'Riempi la zavorra sopravento', equipaggio: 'Manda l’equipaggio in falchetta sopravento', chiglia: 'Porta la chiglia sopravento' };
+/** Vela portante che rifiuta: cosa fare per riaprirla. La vela è maschile o femminile come nella sua scheda. */
+function kiteTip(b, assist) {
+  const { call: [name, tight], flying } = b.spec.sails.heads[b.headsail], end = tight.at(-1);
+  if (!flying || b.headAvailable < 1) return null;
+  if (b.fill < 0.5) return b.blanket > 0.4 ? `${name} è copert${end} dalla randa: orza` : `${name} si è sgonfiat${end}: poggia${assist.trim ? '' : ' e cazza'}`;
+  return b.curl > 0.55 && !b.sagging && b.blanket < 0.3 ? `${name} rifiuta: ${assist.trim ? 'poggia un poco' : 'cazza o poggia'}` : null;
+}
 /** Il nome della vela con il suo articolo, a metà frase. */
 const the = ({ call: [name] }) => name[0].toLowerCase() + name.slice(1);
 
@@ -31,12 +38,15 @@ export function advice(world) {
   if (world.shade && (race.free || race.clock > 5)) return `Sei nella coperta di ${world.shade.name}: cerca aria pulita`;
   if (!race.free && race.clock < 0 && race.clock > -130) { const tip = startTip(world, entry); if (tip) return tip; }
   if (b.manoeuvring || world.pilot.manoeuvre) return null;
+  const kite = kiteTip(b, assist);
+  if (kite) return kite;
   if (!assist.trim) {
-    const main = b.mainSheet - b.idealMain, head = b.headSheet - b.idealHead;
+    const main = b.mainSheet - b.idealMain, head = b.headSheet - b.idealHead, [jib, tight] = heads[b.headsail].call;
     if (main > 10) return 'La randa fileggia: cazza';
-    if (head > 10) return `${heads[b.headsail].call[0]} fileggia: cazza`;
-    if (main < -18) return 'La randa è troppo cazzata: lasca';
-    if (head < -18) return `${heads[b.headsail].call[0]} è troppo ${heads[b.headsail].call[1]}: lasca`;
+    if (head > 10) return `${jib} fileggia: cazza`;
+    if (b.wash > 3) return `${jib} è troppo ${tight} e soffia sulla randa: lasca`;
+    if (main < -8 && b.mainStall > 0.45) return 'La randa è stallata: lasca';
+    if (head < -8 && b.headStall > 0.45) return `${jib} è stallat${tight.at(-1)}: lasca`;
   }
   if (!assist.crew && race.clock > 5) {
     const plan = sails.recommend(world.twsSmooth, b.twa, { reef: b.reefTarget, headsail: b.headsailTarget });

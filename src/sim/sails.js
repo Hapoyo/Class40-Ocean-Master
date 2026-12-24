@@ -3,20 +3,9 @@
  * Superfici e soglie di ogni barca stanno nella sua scheda, in src/boats.
  */
 import { KN, approach, clamp, interp, smoothstep } from '../core/math.js';
+import { Aerofoil } from './aero.js';
 
-/**
- * Resa della regolazione (0-1). Troppo lasca: la vela fileggia e perde in fretta.
- * Troppo cazzata: la vela stalla, perde spinta ma continua a sbandare.
- */
-export function trimEfficiency(sheet, ideal) {
-  const err = sheet - ideal;
-  return err > 0 ? 0.03 + 0.97 * Math.exp(-((err / 16) ** 2)) : 0.3 + 0.7 * Math.exp(-((err / 28) ** 2));
-}
-/** Quota di forza laterale: lascando diminuisce, cazzando aumenta leggermente. */
-function sideLoading(sheet, ideal) {
-  const err = sheet - ideal;
-  return err > 0 ? 0.06 + 0.94 * Math.exp(-((err / 15) ** 2)) : 1 + 0.18 * (1 - Math.exp(-((err / 20) ** 2)));
-}
+const MAIN_BEST = 22; // incidenza ideale della randa, in gradi
 /** Forza laterale relativa secondo l'apparente: massima di bolina, quasi nulla in poppa. */
 const sideCoef = (awa) =>
   interp([[0, 0], [14, 0.6], [22, 1], [50, 1], [90, 0.72], [120, 0.4], [150, 0.18], [180, 0.06]], Math.abs(awa));
@@ -39,30 +28,49 @@ export class SailPlan {
    * `enough`: tela di prua oltre la quale non corre di più. Conta per chi va più forte del vento: ferma, con l'apparente al traverso,
    * le basta la vela piatta per partire. `shiftTo`: angolo al vento fino a cui conviene il peso sopravento.
    */
-  constructor(data) { Object.assign(this, { early: 1, enough: Infinity, shiftTo: 125 }, data); this.reefs = data.main.length - 1; }
+  constructor(data) {
+    Object.assign(this, { early: 1, enough: Infinity, shiftTo: 125, mainIdeal: MAIN_BEST }, data); this.reefs = data.main.length - 1;
+    this.mainFoil = new Aerofoil('main', MAIN_BEST, (awa) => this.ideal(awa, 'solent').main);
+    this.headFoils = Object.fromEntries(Object.entries(this.heads).map(([id, h]) => [id, new Aerofoil(id === 'gennaker' ? 'kite' : h.flying ? 'zero' : 'jib', h.ideal, (awa) => this.ideal(awa, id).head)]));
+  }
 
   /** Angolo di scotta ideale per l'angolo di vento apparente. */
   ideal(awa, headsail) {
     const a = Math.abs(awa), head = this.heads[headsail];
-    return { main: clamp(a - 22, 2, 82), head: clamp(a - head.ideal, head.min, head.max) };
+    return { main: clamp(a - MAIN_BEST, 2, 82), head: clamp(a - head.ideal, head.min, head.max) };
   }
   #drive(name, awa) { const h = this.heads[name]; return h.area * interp(h.drive, Math.abs(awa)); }
 
-  /** Spinta rispetto alla velatura ottimale (0-1), più le rese delle singole vele. */
-  power({ reef, headsail, mainSheet, headSheet, headAvailable = 1, awa, tws }) {
-    const ideal = this.ideal(awa, headsail);
-    const mainEff = trimEfficiency(mainSheet, ideal.main), headEff = trimEfficiency(headSheet, ideal.head);
-    const drive = this.main[reef] * mainEff + this.#drive(headsail, awa) * headEff * headAvailable;
+  /**
+   * Come lavorano le due vele: resa in spinta, carico di lato, tela che sbatte, tela stallata.
+   * Un fiocco troppo cazzato scarica il suo flusso sulla randa (`wash`, in gradi) e la fa rifiutare.
+   */
+  loads({ headsail, mainSheet, headSheet, headAvailable = 1, awa, mainLoose = 0, headLoose = 0 }) {
+    const ideal = this.ideal(awa, headsail), a = Math.abs(awa);
+    const wash = 8 * clamp((ideal.head - headSheet - 3) / 12, 0, 1) * (1 - smoothstep(55, 80, a)) * headAvailable;
+    return { ideal, wash, main: this.mainFoil.at(a, mainSheet, { loose: mainLoose, wash }), head: this.headFoils[headsail].at(a, headSheet, { loose: headLoose }) };
+  }
+
+  /** Spinta rispetto alla velatura ottimale, da 0 a 1. `fill`: quanto è piena la vela portante. */
+  power({ reef, headsail, headAvailable = 1, fill = 1, awa, tws }, { main, head }) {
+    const drive = this.main[reef] * main.drive + this.#drive(headsail, awa) * head.drive * headAvailable * fill;
     const best = this.main[0] + Math.min(this.enough, Math.max(this.#drive('solent', awa), this.#drive('code0', awa), this.#drive('gennaker', awa)));
-    return { factor: clamp(drive / (best * neededArea(tws * this.early, awa)), 0, 1), mainEff, headEff, ideal };
+    return clamp(drive / (best * neededArea(tws * this.early, awa)), 0, 1);
   }
 
   /** Momento sbandante in N·m a barca dritta. `aws` in nodi. */
-  heeling({ reef, headsail, mainSheet, headSheet, headAvailable = 1, awa, aws }) {
-    const ideal = this.ideal(awa, headsail), head = this.heads[headsail];
-    const q = 0.5 * 1.225 * (aws * KN) ** 2 * 1.6 * flattening(aws) * sideCoef(awa);
-    return q * (this.main[reef] * this.mainArm[reef] * sideLoading(mainSheet, ideal.main)
-      + head.area * head.arm * head.side * sideLoading(headSheet, ideal.head) * headAvailable);
+  heeling({ reef, headsail, headAvailable = 1, fill = 1, awa, aws }, { main, head }) {
+    const h = this.heads[headsail], q = 0.5 * 1.225 * (aws * KN) ** 2 * 1.6 * flattening(aws) * sideCoef(awa);
+    return q * (this.main[reef] * this.mainArm[reef] * main.side + h.area * h.arm * h.side * head.side * headAvailable * fill);
+  }
+
+  /**
+   * Tendenza a orzare (positiva) o a poggiare per come sono regolate le vele, da -1 a 1. La randa spinge la poppa sottovento, la vela
+   * di prua la prua: con tutte e due a segno la barca è equilibrata.
+   */
+  balance({ reef, headsail, headAvailable = 1, fill = 1, awa }, { main, head }) {
+    const m = this.main[reef], h = this.heads[headsail].area * this.heads[headsail].side * 0.8;
+    return clamp((m * (main.side - 1) - h * (head.side * headAvailable * fill - 1)) / (m + h), -1, 1) * sideCoef(awa); // con la prua al vento non spinge nessuna delle due
   }
 
   /** Vela di prua adatta ad angolo e vento reali. `current` evita cambi continui. */
@@ -91,7 +99,9 @@ export function autoTrim(boat, dt) {
   const ease = clamp((Math.abs(boat.heelSteady) - sails.ease) * 1.5, 0, 22);
   const main = clamp(ideal.main + ease, 0, 85);
   boat.mainSheet = approach(boat.mainSheet, main, (main > boat.mainSheet ? 30 : 14) * dt); // a lasciar correre si fa prima che a cazzare
-  boat.headSheet = approach(boat.headSheet, ideal.head, 14 * dt);
+  // La vela portante si cazza in fretta quando la barca accelera e l'apparente gira a prua, altrimenti si sgonfia.
+  const { flying } = sails.heads[boat.headsail], rush = flying ? clamp((Math.abs(boat.awa) - Math.abs(boat.awaSteady)) * 0.6, -18, 0) : 0, head = Math.max(sails.heads[boat.headsail].min, ideal.head + rush);
+  boat.headSheet = approach(boat.headSheet, head, (flying && head < boat.headSheet ? 26 : 14) * dt);
 }
 
 /**

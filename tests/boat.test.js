@@ -5,7 +5,7 @@ import { Boat } from '../src/sim/boat.js';
 import { class40 } from '../src/boats/class40.js';
 import { tp52 } from '../src/boats/tp52.js';
 import { Sea, seaFromWind } from '../src/sim/sea.js';
-import { autoTrim, trimEfficiency } from '../src/sim/sails.js';
+import { autoTrim } from '../src/sim/sails.js';
 
 const { polar, hull, sails } = class40, ORC = polar.orc;
 const polarSpeed = (tws, twa) => polar.speed(tws, twa), vmgTargets = (tws) => polar.targets(tws);
@@ -94,8 +94,6 @@ test('con assetto giusto si raggiunge la polare', () => {
 });
 
 test('regolazione: lasciare troppo e cazzare troppo rallentano', () => {
-  const ideal = idealSheets(30, 'solent').main;
-  assert.equal(trimEfficiency(ideal, ideal), 1);
   const good = sail({ twa: 60 }).speed;
   const eased = sail({ twa: 60, trim: false, mainSheet: 60, headSheet: 65 }).speed;
   const tight = sail({ twa: 100, trim: false, mainSheet: 2, headSheet: 8 }).speed;

@@ -165,6 +165,9 @@ export class Controls {
     };
     slider('main', b.mainSheet, b.idealMain);
     $('head').min = this.heads[b.headsail].min; slider('head', b.headSheet, b.idealHead);
+    // Come lavora ogni vela, in una parola. In poppa una vela aperta al massimo è a segno anche se il flusso è staccato.
+    const tell = (id, flap, stall, short, { fill = 1, curl = 0 } = {}) => { const word = fill < 0.5 ? 'sgonfio' : flap > 0.35 ? 'fileggia' : curl > 0.55 ? 'rifiuta' : stall > 0.45 && short > 6 ? 'stalla' : 'a segno', el = $(`${id}State`); put(el, word); el.classList.toggle('off', word !== 'a segno'); };
+    tell('main', b.mainFlap, b.mainStall, b.idealMain - b.mainSheet); tell('head', b.headFlap, b.headStall, b.idealHead - b.headSheet, b);
     put($('headLabel'), this.heads[b.headsail].name);
     this.reefSeg(b.reefTarget); this.headSeg(b.headsailTarget); this.ballastSeg(Math.sign(b.ballastTarget));
     for (const v of HEADS) this.headSeg.input(v).disabled = !!b.lost[v];

@@ -22,7 +22,9 @@ export class Boat {
       headAvailable: 1, reefTimer: 0, headTimer: 0, ballast: 0, ballastTarget: 0,
       damage: 0, kiteStress: 0, lost: {}, skill: 1, surfing: false,
       tws: 0, twd: 0, twa: 0, aws: 0, awa: 0, sog: 0, cog: 0, vt: 0, polar: 0, power: 0,
-      mainEff: 0, headEff: 0, idealMain: 0, idealHead: 0, distanceSailed: 0,
+      idealMain: 0, idealHead: 0, distanceSailed: 0,
+      // Vele: quota che sbatte, quota stallata, flusso del fiocco sulla randa in gradi. Vela portante: quanto è piena e quanto si arriccia.
+      mainFlap: 0, headFlap: 0, mainStall: 0, headStall: 0, mainLoose: 0, headLoose: 0, wash: 0, fill: 1, curl: 0, blanket: 0, pull: 0, helmRate: 1, sagging: false, emptied: false, fresh: false,
       steady: null, // strumenti smorzati
       spec: class40, // scheda della barca: polare, scafo, vele
     }, init);
@@ -97,13 +99,15 @@ export class Boat {
     this.awa = this.aws > 0.05 ? angleDiff(deg(Math.atan2(-ax, az)), this.heading) : this.twa;
     this.#detectTackOrGybe(prevTwa, tws);
 
+    this.#fly(dt);
     const plan = { reef: this.reef, headsail: this.headsail, mainSheet: this.mainSheet, headSheet: this.headSheet,
-      headAvailable: this.headAvailable, awa: this.awa };
+      headAvailable: this.headAvailable, awa: this.awa, fill: this.fill, mainLoose: this.mainLoose, headLoose: this.headLoose };
+    const loads = this.#trim(dt, plan);
     const { hull, trimWeight } = this.spec, mass = hull.mass + (trimWeight.adds ? Math.abs(this.ballast) * trimWeight.max : 0);
-    const hm = this.#roll(dt, plan, mass, Math.sign(this.awa) || side);
+    const hm = this.#roll(dt, plan, loads, mass, Math.sign(this.awa) || side);
     const heelAbs = Math.abs(this.heel);
-    this.#surge(dt, { plan, mass, twsWater, rx, rz, heelAbs, sea, base });
-    this.#yaw(dt, side, heelAbs, sea);
+    this.#surge(dt, { plan, loads, mass, twsWater, rx, rz, heelAbs, sea, base });
+    this.#yaw(dt, side, heelAbs, sea, this.spec.sails.balance(plan, loads));
 
     // Scarroccio sottovento, inversamente proporzionale al quadrato della velocità.
     const leewayTarget = -side * clamp(((this.spec.handling.leeway ?? 2.3) * Math.abs(hm)) / 1000 / Math.max(this.speed, 2.6) ** 2, 0, 12) * smoothstep(0.2, 1.5, this.speed);
@@ -122,10 +126,37 @@ export class Boat {
     this.#wear(dt, heelAbs);
   }
 
+  /**
+   * Vela portante. Se l'incidenza scende troppo l'inferitura si arriccia, poi la vela si sgonfia: per riaprirla serve più incidenza di
+   * quella che bastava a tenerla. In poppa piena la randa le toglie il vento. Quando si riempie di colpo dà uno strappo.
+   */
+  #fly(dt) {
+    const head = this.spec.sails.heads[this.headsail];
+    // Sale chiusa e si apre quando è quasi a riva.
+    if (!head.flying || this.headAvailable < 0.7) { this.fill = head.flying ? 0.3 : 1; this.curl = this.blanket = 0; this.sagging = false; this.emptied = this.fresh = !!head.flying; return; }
+    const a = Math.abs(this.awa), x = (a - this.headSheet) / head.ideal, lee = this.blanket = this.headsail === 'gennaker' ? smoothstep(160, 176, a) : 0, [curl, drop] = head.ideal > 30 ? [0.74, 0.44] : [0.5, 0.2];
+    this.curl += (Math.max(smoothstep(curl, drop, x), lee) - this.curl) * Math.min(1, dt * 3);
+    if (x < drop || lee > 0.75) this.sagging = true; else if (x > curl + 0.06 && lee < 0.35) this.sagging = false;
+    const before = this.fill; this.fill = clamp(before + (this.sagging ? -0.75 : 0.5) * dt, lee ? 0.35 : 0.08, 1);
+    if (before >= 0.5 && this.fill < 0.5) { this.emptied = true; this.emit('collapse', { headsail: this.headsail }); }
+    if (this.emptied && this.fill > 0.85) {
+      const force = clamp((this.aws / 24) ** 2, 0, 1) * (this.fresh ? 0.5 : 1);
+      this.heelRate += Math.sign(this.awa) * 0.10 * force; if (!this.fresh) this.kiteStress = Math.min(0.95, this.kiteStress + 0.10 * force);
+      this.emptied = this.fresh = false; this.emit('snap', { force });
+    }
+  }
+  /** Rese delle vele in questo istante. Lo stallo ha memoria: il flusso si stacca in un secondo e ci mette di più a riattaccare. */
+  #trim(dt, plan) {
+    const loads = this.spec.sails.loads(plan), { main, head } = loads, settle = (now, stall) => clamp(now + (stall > 0.55 ? 1.2 : stall < 0.3 ? -0.7 : 0) * dt, 0, 1);
+    this.mainLoose = settle(this.mainLoose, main.stall); this.headLoose = settle(this.headLoose, head.stall);
+    Object.assign(this, { idealMain: loads.ideal.main, idealHead: loads.ideal.head, mainFlap: main.flap, headFlap: head.flap, mainStall: main.stall, headStall: head.stall, wash: loads.wash });
+    return loads;
+  }
+
   /** Equilibrio dinamico fra momento delle vele, forma di carena e zavorra, rispetto alla superficie inclinata dell'onda. */
-  #roll(dt, plan, mass, side) {
+  #roll(dt, plan, loads, mass, side) {
     const phi = rad(this.heel), { hull, sails, trimWeight } = this.spec;
-    const hm = sails.heeling({ ...plan, aws: this.aws }) * Math.cos(phi) ** 2 * side * (1 - this.damage * 0.4);
+    const hm = sails.heeling({ ...plan, aws: this.aws }, loads) * Math.cos(phi) ** 2 * side * (1 - this.damage * 0.4);
     // Zavorra ed equipaggio pesano di lato; la chiglia basculante gira attorno al fondo, quindi conta di quanto si alza il bulbo.
     const swing = trimWeight.cant ? Math.sin(rad(this.ballast * trimWeight.cant) + phi) - Math.sin(phi) : this.ballast * Math.cos(phi);
     const water = trimWeight.max * G * trimWeight.arm * swing;
@@ -140,11 +171,10 @@ export class Boat {
    * Avanzamento. La spinta è quella che, a velatura perfetta, pareggia la resistenza alla
    * velocità certificata dalla polare. Da lì tutto il resto è bilancio di forze.
    */
-  #surge(dt, { plan, mass, twsWater, rx, rz, heelAbs, sea, base }) {
+  #surge(dt, { plan, loads, mass, twsWater, rx, rz, heelAbs, sea, base }) {
     const { polar, hull, sails } = this.spec;
     this.polar = polar.speed(twsWater, this.twa);
-    const power = sails.power({ ...plan, tws: twsWater });
-    Object.assign(this, { power: power.factor, mainEff: power.mainEff, headEff: power.headEff, idealMain: power.ideal.main, idealHead: power.ideal.head });
+    const power = this.power = sails.power({ ...plan, tws: twsWater }, loads);
     const twa = Math.abs(this.twa), target = this.polar * this.skill;
     // Alle andature portanti la spinta segue il quadrato dell'apparente: cala se la barca corre più della polare.
     const [fx, fz] = headingVec(this.heading);
@@ -152,9 +182,9 @@ export class Boat {
     // Una barca con i foil corre più del vento e l'apparente se lo crea da sola: lì la spinta è già quella della polare.
     const follow = hull.foil ? 1 : clamp((this.aws / Math.max(1, awsTarget)) ** 2, 0.2, 3.2);
     const heelFactor = interp([[0, 1], [22, 1], [28, 0.9], [35, 0.68], [45, 0.36], [60, 0.12]], heelAbs);
-    let drive = hull.resistance(target, mass) * power.factor * heelFactor * lerp(1, follow, smoothstep(65, 125, twa))
+    let drive = hull.resistance(target, mass) * power * heelFactor * lerp(1, follow, smoothstep(65, 125, twa))
       * (this.reefTimer > 0 ? 0.82 : 1) * (1 - this.damage * 0.5);
-    this.vt = target * power.factor * heelFactor;
+    this.vt = target * power * heelFactor;
     // Prua al vento: vele che sbattono e alberatura frenano.
     drive -= 0.5 * 1.225 * (this.aws * KN) ** 2 * hull.windage * (1 - smoothstep(polar.noGo - 3, 38, twa)) * Math.min(1, this.speed);
 
@@ -173,10 +203,12 @@ export class Boat {
     this.surfing = fast || (this.surfing && this.speed > Math.max(hull.surf - 1, this.polar * 1.06));
   }
 
-  #yaw(dt, side, heelAbs, sea) {
+  #yaw(dt, side, heelAbs, sea, balance) {
     this.rudder = approach(this.rudder, clamp(this.rudderCmd, -1, 1), dt * 2.6);
     const grip = interp([[0, 1], [27, 1], [38, 0.6], [50, 0.2]], heelAbs);
-    let target = this.rudder * Math.min(this.spec.handling.turnMax, 1.2 + this.speed * this.spec.handling.turn) * grip;
+    this.helmRate = Math.min(this.spec.handling.turnMax, 1.2 + this.speed * this.spec.handling.turn) * grip; // gradi al secondo a timone tutto alla banda
+    this.pull = side * balance * 3.4 * clamp(this.speed / 8, 0, 1.2); // randa cazzata: orza. Fiocco cazzato: poggia
+    let target = this.rudder * this.helmRate + this.pull;
     target += side * Math.max(0, heelAbs - 18) * 0.17 * clamp(this.speed / 8, 0, 1.4); // orziera
     if (sea) target -= clamp(deg(this.sea.twist) * 0.16, -4, 4);                        // l'onda al giardinetto fa straorzare
     if (Math.abs(this.twa) < NO_WAY && this.speed < 1.6) target -= side * 2.6;          // abbatte quando è ferma nel vento

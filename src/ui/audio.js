@@ -45,6 +45,8 @@ export class Sound {
   /** Urto contro uno scafo (secco) o una boa di gomma (cupo). */
   thud(force, soft) { this.#burst(soft ? 70 : 210, soft ? 0.35 : 0.22, 0.4 + force * 0.8, 'lowpass'); if (!soft) this.#burst(900, 0.5, force * 0.35, 'bandpass'); }
   slam(force) { this.#burst(130, 0.5, force * 0.9, 'lowpass'); }
+  /** Vela che si riempie di colpo: schiocco secco della tela e botta sull'attrezzatura. */
+  snap(force) { this.#burst(420, 0.14, 0.25 + force * 0.6, 'bandpass'); this.#burst(80, 0.35, force * 0.7, 'lowpass'); }
   #burst(freq, length, volume, type) {
     if (!this.ctx || !this.enabled) return;
     const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();

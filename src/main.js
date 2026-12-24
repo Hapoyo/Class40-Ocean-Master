@@ -284,6 +284,8 @@ class Game {
       if (e.type === 'broach') this.say('Straorzata!', true);
       if (e.type === 'sailLost') this.say(`${boat.spec.sails.heads[e.headsail].name} esploso`, true, 4);
       if (e.type === 'surf') this.surf = { peak: e.speed };
+      // La vela portante si riempie di colpo: schiocco, scossone, botta sulla mano.
+      if (e.type === 'snap' && this.state === 'sail') { this.sound.snap(e.force); this.stage.rig.jolt(e.force * 0.35); this.#buzz(30 + e.force * 70); }
       if (e.type === 'headsail') this.say(`${boat.spec.sails.heads[e.headsail].name} a riva`, false, 1.8);
       if (e.type === 'reef') this.say(e.reef ? `${e.reef}ª mano presa` : 'Randa piena', false, 1.8);
     }
@@ -383,8 +385,8 @@ class Game {
     stage.fps = this.settings.fps; stage.watching = sailing && !$('results').open && !$('paused').open && now - this.launched > 4000;
     stage.render(dt, goal, running, gap);
     if (this.unlit && !--this.unlit) $('scene').classList.remove('dark');
-    const luffing = clamp((world.player.mainSheet - world.player.idealMain - 6) / 18, 0, 1);
-    this.sound.update(world.player, { active: sailing, luffing });
+    const { player: b } = world;
+    this.sound.update(b, { active: sailing, luffing: Math.max(b.mainFlap, b.headFlap * 0.8, 1 - b.fill) });
     if (!sailing) return;
     this.hud.marker(stage, goal, world); this.hud.names(stage, world);
     this.plotter.track(world.player, world.time);
