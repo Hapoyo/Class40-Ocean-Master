@@ -1,5 +1,12 @@
 # Modifiche
 
+## 6.9.2
+
+- Gennaker costruito dai suoi bordi. Inferitura e balumina hanno la lunghezza dichiarata a ogni angolo di scotta e si incurvano di quanto avanza rispetto alla retta fra gli angoli; le larghezze danno la pancia.
+- Balumina con una curva sola. Nella 6.9.1 rientrava a uncino sopra la bugna.
+- Inferitura meno gonfia, soprattutto in basso: è più lunga della retta fra mura e penna del 4-7%, prima arrivava al 13%.
+- La mura fa angolo sul bompresso e lo scafo si vede. La bugna sale quando si lasca e scende quando si cazza.
+
 ## 6.9.1
 
 - Gennaker con le proporzioni vere. Inferitura, balumina, base e mezza larghezza seguono i certificati di stazza. Prima la superficie era giusta, ma la balumina era più lunga dell'inferitura e la bugna quasi a pelo d'acqua.

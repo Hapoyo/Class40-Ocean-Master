@@ -86,14 +86,21 @@ test('il gennaker ha un contorno regolare: una curva sola dal piede alla penna, 
   }
 });
 
-test('il gennaker disegnato ha le misure di un certificato di stazza', () => {
+test('il gennaker disegnato ha le misure di un certificato di stazza, a ogni angolo di scotta', () => {
   const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), along = (at) => { let sum = 0; for (let i = 0; i < 60; i++) sum += gap(at(i / 60), at((i + 1) / 60)); return sum; };
-  for (const { spec, heads: { gennaker: def } } of Object.values(LOOKS)) for (const sheet of [30, 45, 60, 75]) {
-    const shape = headShape(def, { sheet: rad(sheet) }), at = (s, u) => onSail(shape(s), u, 1, [0, 0, 0]), clew = at(0, 1), what = `${spec.name} a ${sheet}°`;
-    const luff = along((s) => at(s, 0)), leech = along((s) => at(s, 1)), foot = along((u) => at(0, u)), half = along((u) => at(0.5, u)), area = ((luff + leech) / 2) * (foot + 4 * half) / 6;
-    for (const [real, drawn, name] of [[def.luff, luff, 'inferitura'], [def.leech, leech, 'balumina'], [spec.sails.heads.gennaker.area, area, 'superficie']]) assert.ok(Math.abs(drawn / real - 1) < 0.04, `${what}, ${name}: ${drawn.toFixed(1)} contro ${real}`);
-    // La bugna vola sopra la coperta, più in alto della mura, e non oltre un quarto dell'albero.
-    assert.ok(clew[1] > def.tack[1] + 1 && clew[1] < def.head[1] * 0.26, `${what}: bugna a ${clew[1].toFixed(1)} m`);
+  for (const { spec, heads: { gennaker: def } } of Object.values(LOOKS)) {
+    // Le vele da poppa hanno l'inferitura più lunga della retta fra mura e penna del 3-12%, e la balumina più corta di circa un sesto.
+    const round = def.luff / gap(def.tack, def.head); assert.ok(round > 1.03 && round < 1.12 && def.leech / def.luff > 0.82 && def.leech / def.luff < 0.88, `${spec.name}: inferitura ${round.toFixed(2)}, balumina ${(def.leech / def.luff).toFixed(2)}`);
+    for (const sheet of [15, 30, 45, 60, 75, 85]) {
+      const shape = headShape(def, { sheet: rad(sheet) }), at = (s, u) => onSail(shape(s), u, 1, [0, 0, 0]), clew = at(0, 1), what = `${spec.name} a ${sheet}°`;
+      const luff = along((s) => at(s, 0)), leech = along((s) => at(s, 1)), foot = along((u) => at(0, u)), half = along((u) => at(0.5, u)), area = ((luff + leech) / 2) * (foot + 4 * half) / 6;
+      for (const [real, drawn, most, name] of [[def.luff, luff, 0.01, 'inferitura'], [def.leech, leech, 0.01, 'balumina'], [spec.sails.heads.gennaker.area, area, 0.04, 'superficie']]) assert.ok(Math.abs(drawn / real - 1) < most, `${what}, ${name}: ${drawn.toFixed(1)} contro ${real}`);
+      // La bugna vola sopra la coperta, più in alto della mura, e non oltre un quarto dell'albero.
+      assert.ok(clew[1] > def.tack[1] + 1 && clew[1] < def.head[1] * 0.28, `${what}: bugna a ${clew[1].toFixed(1)} m`);
+      // Balumina e inferitura curvano sempre dalla stessa parte: niente uncini sopra la bugna.
+      for (const u of [0, 1]) { const out = Array.from({ length: 19 }, (_, i) => at(i / 20, u)[0] * (u ? 1 : -1)); for (let i = 2; i < 18; i++) assert.ok(out[i - 1] - 2 * out[i] + out[i + 1] < def.luff * (u ? 0.0002 : 0.0018), `${what}: uncino a ${i * 5}% ${u ? 'della balumina' : 'dell’inferitura'}`); }
+      for (const s of [0, 0.25, 0.5, 0.75, 0.9]) { const { depth } = shape(s); assert.ok(depth > 0.08 && depth < 0.42, `${what}: pancia ${depth.toFixed(2)} a ${s}`); }
+    }
   }
 });
 

@@ -2,7 +2,7 @@
 
 ## 6.9 · Vele di tela
 
-- Il gennaker ha le proporzioni dei certificati di stazza: più alto e stretto, con la bugna sopra la coperta.
+- Il gennaker ha le proporzioni dei certificati di stazza: balumina pulita, mura sul bompresso, bugna sopra la coperta.
 - Le vele sono **tela vera**: si gonfiano, sbattono in virata, girano davanti allo strallo in strambata, salgono stropicciate e si aprono di colpo.
 - Stringi troppo con il gennaker e l'inferitura si arriccia. Insisti e si sgonfia. Poggia, e si riempie con uno schiocco.
 - Regolare a mano conta di più: lasca troppo e fileggia, cazza troppo e stalla, e la barca sbanda senza correre.

@@ -224,7 +224,7 @@ export class SailSet {
     const size = (r, c) => [Math.round(r * q), Math.round(c * q)];
     const width = detail ? 1024 : 512;
     const set = ({ color: c, accent, text, title, ink, block, ...plain }) => ({ letters: text || title, map: (text || accent ? sailTexture : commonTexture)({ color: c, accent, text, title, ink, block, ...plain, width }), relief: commonTexture({ ...plain, color: '#808080', width: 512, relief: true }) });
-    const reach = this.reach = new THREE.Sphere(new THREE.Vector3(0, 9.5 * look.scale, 1.5 * look.scale), 15 * look.scale);
+    const reach = this.reach = new THREE.Sphere(new THREE.Vector3(0, 9.5 * look.scale, 1.5 * look.scale), 16 * look.scale);
     const second = `#${new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.82).getHexString()}`;
     const title = name.toUpperCase();
     this.main = new Cloth(this.group, ...size(30, 18), set({ color: cloth.main, text: number, title, ink: cloth.ink, accent: color, block: cloth.block, reefs: this.plan.cut, battens: true }), reach, 0.58, cloth.through);
