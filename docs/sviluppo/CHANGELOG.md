@@ -1,5 +1,23 @@
 # Modifiche
 
+## 6.9.0
+
+### Fisica delle vele
+
+- Ogni vela lavora secondo l'angolo fra vento apparente e corda, su tre altezze. Lascata troppo fileggia, cazzata troppo stalla: spinge meno ma sbanda ancora. Prima contava solo la distanza dalla scotta ideale.
+- Lo stallo ha memoria. Per riattaccare il flusso bisogna lascare un po' più del necessario.
+- Il fiocco troppo cazzato soffia sulla randa e la fa rifiutare.
+- Randa troppo cazzata: la barca orza. Fiocco troppo cazzato: poggia.
+- Gennaker e code 0 si arricciano all'inferitura, si sgonfiano e si riempiono con uno strappo. In poppa piena la randa li copre.
+- Le velocità a regolazione giusta sono quelle di prima.
+
+### Vele di tela
+
+- Le vele di prua di chi gioca sono tela simulata: vento, peso, fili che non si allungano, scotta che trattiene la bugna. Issata, strambata, virata e sventata nascono dalla simulazione.
+- La randa si smagrisce quando il vento sale e fa la bolla quando rifiuta. Le scotte in forza sono tese, quelle in bando pendono.
+- Anche le vele degli avversari si arricciano e si sgonfiano.
+- Schiocco e scossone quando la vela si riempie, tela che sbatte in virata, consigli del tattico su sventata, stallo e copertura della randa.
+
 ## 6.8.2
 
 - Gennaker del Mini 6.50 senza più spalle gonfie fra traverso e lasco. La penna si apre solo in cima, quanto basta per non toccare la randa. La stessa correzione vale per le altre barche.

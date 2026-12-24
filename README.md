@@ -1,105 +1,78 @@
-# Class40 Ocean Master 6.8
+<p align="center"><a href="https://hapoyo.github.io/Class40-Ocean-Master/"><img src="docs/vetrina/copertina.jpg" alt="Class40 Ocean Master: un IMOCA 60 in volo sui foil" width="100%"></a></p>
 
-Simulatore di regata 3D per computer e telefono, con Mini 6.50, Class40, TP52 e IMOCA 60. Da solo contro dieci avversari o online con gli amici.
+<p align="center"><b>Regate a vela in 3D, nel browser.</b><br>Da solo contro dieci avversari esperti, o in acqua con gli amici.</p>
 
-## Giocare subito
+<p align="center"><a href="https://hapoyo.github.io/Class40-Ocean-Master/"><img src="docs/vetrina/gioca.png" alt="Gioca ora" width="260"></a></p>
 
-Apri `Gioca.html` con un doppio clic. È un file unico: non serve installare nulla. La rete serve solo per le regate fra amici e le previsioni reali.
+<p align="center">Gratis, in italiano, su telefono e computer. Niente da installare.<br><sub>Senza rete? <a href="https://hapoyo.github.io/Class40-Ocean-Master/Gioca.html">Scarica il file unico</a> e aprilo con un doppio clic.</sub></p>
 
-Il file non sta nel codice: si scarica da <https://hapoyo.github.io/Class40-Ocean-Master/Gioca.html> oppure si crea con `npm run build:single` (esce in `dist-single/index.html`).
+<p align="center"><img src="docs/vetrina/volo.webp" alt="L'IMOCA 60 corre al lasco e solleva spruzzi" width="640"></p>
 
-## Barche
+## Scegli la barca
+
+<table>
+<tr>
+<td width="50%"><img src="docs/vetrina/mini650.jpg" alt="Mini 6.50 che surfa sotto gennaker"><br><b>Mini 6.50</b><br>Sei solo su sei metri e mezzo di barca. Salta su ogni onda e perdona poco.</td>
+<td width="50%"><img src="docs/vetrina/class40.jpg" alt="Class40 al lasco visto da poppa"><br><b>Class40</b><br>La padrona di casa. In due, con la zavorra d'acqua, a suo agio con ogni vento.</td>
+</tr>
+<tr>
+<td><img src="docs/vetrina/tp52.jpg" alt="TP52 di bolina con l'equipaggio in falchetta"><br><b>TP52</b><br>Dodici persone, otto in falchetta. Nata per il bastone e il corpo a corpo.</td>
+<td><img src="docs/vetrina/imoca60.jpg" alt="IMOCA 60 sollevato sui foil"><br><b>IMOCA 60</b><br>Vola. Dai 9 nodi i foil alzano lo scafo, e al lasco supera il vento.</td>
+</tr>
+</table>
 
 | | Mini 6.50 | Class40 | TP52 | IMOCA 60 |
 |---|---|---|---|---|
-| Lunghezza (m) | 6,50 | 12,19 | 15,85 | 18,28 |
-| Baglio (m) | 3,00 | 4,47 | 4,42 | 5,68 |
-| Pescaggio (m) | 1,98 | 2,97 | 3,49 | 4,46 |
-| Dislocamento | 0,9 t | 4,6 t | 6,8 t | 9,1 t |
-| Equipaggio | 1 | 2 | 12 | 2 |
-| Peso mobile | chiglia, 40° per lato | 750 l d'acqua per lato | 900 kg di persone | chiglia, 38° per lato |
-| Randa, fiocco, gennaker (m²) | 31, 17, 88 | 63, 50, 195 | 98, 66, 270 | 168, 98, 400 |
-| Bolina con 12 nodi | 6,2 kn | 7,7 kn | 8,8 kn | 10,9 kn |
-| Lasco (120°) con 20 nodi | 14,7 kn | 14,8 kn | 16,1 kn | 27,3 kn |
+| Lunghezza | 6,50 m | 12,19 m | 15,85 m | 18,28 m |
+| A bordo | 1 | 2 | 12 | 2 |
+| Al lasco con 20 nodi di vento | 14,7 nodi | 14,8 nodi | 16,1 nodi | 27,3 nodi |
+| Arma segreta | chiglia basculante | 750 litri di zavorra | 900 kg di equipaggio | foil |
 
-L'IMOCA ha anche i foil, che dai 9 nodi in su alzano lo scafo e lo raddrizzano.
+## Cosa ti aspetta in acqua
 
-Si sceglie toccando il suo nome nel menu e vale per tutta la flotta. Per aggiungerne una servono una scheda in `src/boats`, una in `src/render/looks.js` e un modello.
+- **Il vento si vede.** Le raffiche corrono sull'acqua come zampate scure. Chi le legge per primo guadagna.
+- **Le vele sono tela.** Si gonfiano, sbattono in virata, girano davanti allo strallo in strambata. Stringi troppo e il gennaker si sgonfia.
+- **Il mare cresce con il vento**, fino alla burrasca. Al lasco si surfa.
+- **Dieci avversari esperti.** Partono in velocità, coprono, conoscono le precedenze. Le conosci anche tu?
+- **Partenza vera.** Bandiere, cinque minuti, linea. Se anticipi paghi.
+- **Quattro percorsi**, dal bastone di dieci minuti all'altura da 12 miglia. Oppure uscita libera, senza orologio.
+- **Il vento di oggi.** Scegli un mare e ci regati sopra con le previsioni reali.
 
-## Regate fra amici
+<p align="center"><img src="docs/vetrina/strambata.webp" alt="Il Class40 stramba e il gennaker si riapre dall'altra parte" width="640"></p>
+<p align="center"><img src="docs/vetrina/regata.jpg" alt="In poppa sotto gennaker, con gli strumenti di bordo" width="100%"></p>
+<p align="center"><img src="docs/vetrina/notte.jpg" alt="Al timone di notte" width="49%"> <img src="docs/vetrina/tramonto.jpg" alt="TP52 sotto gennaker al tramonto" width="49%"></p>
 
-Nel menu tocca **Con gli amici**. Vedi chi è online, entri in una delle quattro sale pubbliche oppure apri una sala privata e mandi il codice. Se chi guida se ne va, la guida passa a un altro e la regata continua. I dettagli sono in [docs/ONLINE.md](docs/ONLINE.md).
+## Sfida gli amici
 
-## Pagina web
+<p align="center"><img src="docs/vetrina/flotta.jpg" alt="La flotta sotto gennaker colorati mentre il tuo sale" width="100%"></p>
 
-Il gioco si apre da <https://hapoyo.github.io/Class40-Ocean-Master/>.
+Tocca **Con gli amici**, apri una sala e manda il codice di cinque caratteri. Oppure entra in un porto pubblico: Ventotene, Ponza, Capri o Ischia. In acqua ci stanno undici barche, e i posti vuoti li prende il computer.
 
-A ogni modifica su `main` GitHub esegue i test, compila il gioco e lo mette online in circa tre minuti. Se un test fallisce resta online la versione di prima. Nel codice non c'è nessuna copia compilata: in **Settings > Pages** la sorgente deve restare **GitHub Actions**.
+[Come funzionano le sale](docs/AMICI.md)
 
-## Lavorare sul codice
+## Come si governa
 
-Serve Node.js 20.19 o successivo. Nella cartella con `package.json`:
+| | Telefono | Computer |
+|---|---|---|
+| Timone | barra in basso | `A` `D` o frecce |
+| Randa e vela di prua | pulsante **Vele** | `W` `S` e `E` `Q` |
+| Vira o stramba | pulsante **Vira** | `T` |
+| Pilota automatico | targhetta con la luce | `P` |
+| Vista | trascina, pizzica per lo zoom | mouse e rotella, `C` cambia posto |
+| Carta | tocca quella piccola | `V` |
 
-```powershell
-npm ci
-npm run dev
-```
+Alla prima regata lascia scotte e manovre in automatico e pensa solo a timonare. Le altre istruzioni sono nel gioco, in pausa.
 
-| Comando | Cosa fa |
-|---|---|
-| `npm run dev` | Avvia il gioco su http://localhost:5173, visibile solo dal tuo computer |
-| `npm test` | Esegue i test: vela, vento, mare, urti, regate complete, regate online, carta, meteo, modello 3D |
-| `npm run build` | Crea la versione per un sito in `dist/` (percorsi relativi, va bene anche GitHub Pages) |
-| `npm run build:single` | Crea il file unico in `dist-single/index.html` |
-| `npm run check` | Test e tutte e due le build |
+## Trucchi da pozzetto
 
-## Struttura
+1. Guarda l'acqua prima degli strumenti: la macchia scura sopravento è la prossima raffica.
+2. Oltre i 25° di sbandamento vai più piano. Sposta il peso sopravento o prendi una mano.
+3. In partenza conta arrivare sulla linea in velocità, non essere fermi al posto giusto.
+4. Al lasco poggia quando la prua scende dall'onda: la surfata comincia lì.
+5. Con l'IMOCA prima prendi velocità al traverso, poi stringi.
 
-| Cartella | Contenuto |
-|---|---|
-| `src/boats` | Scheda di ogni barca: polare, stabilità, vele, contorno, equipaggio |
-| `src/sim` | Polari, vele, dinamica, urti, vento, onde, navigazione, pilota. Nessuna dipendenza dal browser |
-| `src/race` | Percorsi, partenza, regole (`rules.js`), avversari (`skipper.js`, `tactics.js`, `planner.js`), giri di penalità (`turns.js`), classifica |
-| `src/render` | Mare, cielo, barca, vele, scie, telecamere |
-| `src/net` | Regate fra amici: collegamento, sala, sincronizzazione |
-| `src/ui` | Menu (`menu.js`, la frase in `brief.js`, i disegni in `glyphs.js`), sala, strumenti, carta, comandi, consigli, suoni |
-| `src/services` | Previsioni Open-Meteo, salvataggi |
-| `tools` | Generatori Python dei modelli 3D |
-| `docs/GRAFICA.md` | Come nascono cielo, mare e barca, e livelli di qualità |
-| `docs/ONLINE.md` | Come funzionano le regate fra amici |
-| `docs/FISICA.md` | Come funziona il modello velico, con formule, fonti e limiti |
+---
 
-## Modelli 3D
+<p align="center"><a href="docs/NOVITA.md">Novità</a> · <a href="docs/AMICI.md">Regate fra amici</a> · <a href="docs/sviluppo/README.md">Dietro le quinte</a></p>
 
-I quattro modelli in `src/assets` nascono dai programmi in `tools`, che controllano i limiti di stazza a ogni esportazione:
-
-```powershell
-python -m pip install -r tools/requirements.txt
-python tools/build_mini650_glb.py
-python tools/build_class40_glb.py
-python tools/build_tp52_glb.py
-python tools/build_imoca60_glb.py
-```
-
-Quando si compila il gioco, `src/core/pack.js` li riduce a circa un decimo.
-
-Puoi aprire il GLB in Blender, modificarlo e riesportarlo conservando i colori dei vertici (tinta e ombre di contatto) e applicando posizione, rotazione e scala ai pezzi. Devono restare i nodi elencati in `nodes` dentro `src/render/looks.js`. Le convenzioni sono metri, Y in alto, prua verso +Z, sinistra verso +X e galleggiamento a Y = 0. Le vele non sono nel file: si calcolano in `src/render/sails.js`.
-
-## Limiti
-
-- Le polari sono certificate fra 6 e 20 nodi. Sotto e sopra sono estrapolate.
-- Del TP52 sono stimate la stabilità, le superfici di J4 e code 0 e le mani di terzaroli: il certificato non le riporta. Di Mini e IMOCA anche quelle delle vele di prua.
-- Il calcolo ORC non vede i foil: al lasco le velocità dell'IMOCA vengono da uno studio pubblicato dalla classe e valgono per mare regolare.
-- Gli scow più recenti sono più veloci del Mach 40.3 al lasco.
-- Le precedenze seguono le regole da 10 a 18 in forma ridotta. Lo spazio a un ostacolo vale solo per una barca mure a dritta. Mancano le proteste e i casi più rari.
-- Le penalità si scelgono nel menu. In secondi: 30 per un contatto, 15 per una boa. A giri: due e uno. La partenza anticipata costa sempre 20 secondi più 2 per ogni secondo di anticipo.
-- Gli avversari evitano quasi tutti i contatti, non tutti: nelle prove con undici barche ne resta circa uno ogni quattro regate con 14 nodi di vento, uno a regata con 24.
-- Le sale passano da due servizi pubblici gratuiti, senza garanzie di funzionamento.
-- Non ci sono coste né fondali.
-- Online non c'è un arbitro contro chi bara.
-- Le previsioni Open-Meteo sono gratuite solo per uso non commerciale.
-- Non usare il gioco per navigare.
-
-## Licenze di terzi
-
-Three.js (MIT), Barlow e Barlow Condensed (SIL OFL 1.1), dati meteo Open-Meteo (CC BY 4.0), dati di barca dai certificati pubblici ORC. Barca, livrea e avversari sono originali e non riproducono uno scafo reale.
+<p align="center"><sub>È un gioco: non usarlo per navigare. Barche, livree e avversari sono inventati. Le prestazioni partono dai certificati pubblici ORC, le previsioni sono di Open-Meteo, la grafica usa Three.js. Le licenze sono in <a href="docs/sviluppo/README.md#licenze-di-terzi">Dietro le quinte</a>.</sub></p>

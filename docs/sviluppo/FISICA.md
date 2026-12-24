@@ -72,6 +72,22 @@ Il calcolo ORC non vede i foil. Con poco vento e di bolina stretta valgono le ve
 
 Sono stime mie: stabilità, bulbo da 3.200 kg, spinta dei foil, vele di prua (J2 98, J3 48, FR0 150, A3 400 m²) e tutto ciò che sta oltre i 20 nodi di vento.
 
+## Vele
+
+Il modello sta in `src/sim/aero.js` e `src/sim/sails.js`. Ogni vela è divisa in tre strisce, dal basso alla penna, svergolate l'una rispetto all'altra. Per ogni striscia conta l'incidenza, cioè l'angolo fra vento apparente e corda:
+
+- **poca**: la vela fileggia, non spinge e frena;
+- **giusta**: il flusso resta attaccato. È la regolazione ideale, quella che dà la velocità della polare;
+- **troppa**: il flusso si stacca. La portanza cala, la resistenza sale e la barca continua a sbandare. Di bolina costa molto, in poppa poco, perché lì la resistenza spinge.
+
+Lo stallo ha memoria: una vela stallata riattacca solo dopo aver lascato qualche grado in più.
+
+Le due vele si parlano. Un fiocco troppo cazzato soffia sulla randa e la fa rifiutare all'inferitura. Se una lavora più dell'altra la barca tira: randa troppo cazzata orza, fiocco troppo cazzato poggia. Pilota e avversari compensano col timone, a mano tocca a chi gioca.
+
+**Vele portanti** (gennaker e code 0). Salgono chiuse e si aprono quando sono quasi a riva. Se l'incidenza scende sotto tre quarti di quella ideale (metà per il code 0) l'inferitura si arriccia; più giù la vela si sgonfia e smette di tirare. Per riaprirla serve più incidenza di quella che bastava a tenerla: si poggia o si cazza. Quando si riempie dà uno strappo che affatica la vela e fa sbandare. In poppa piena la randa le toglie il vento. L'automatico cazza in fretta quando la barca accelera e l'apparente gira a prua.
+
+Alla regolazione ideale la resa vale sempre 1, quindi questi effetti non cambiano le polari. Sono stime mie i coefficienti: portanza massima, allungamento efficace, svergolamento, soglie di stallo e di sventata.
+
 ## Avanzamento
 
 La resistenza somma attrito (formula ITTC 1957) e resistenza d'onda per numero di Froude. La spinta a velatura perfetta è quella che pareggia la resistenza alla velocità certificata. Poi si applicano:

@@ -6,6 +6,16 @@
 <title>Class40 Ocean Master</title>
 <meta name="claude:search" content="Simulatore di regata 3D in italiano con quattro barche: Mini 6.50, Class40, TP52 e IMOCA 60. Si timona, si regolano randa, fiocco e gennaker, si prendono terzaroli e si sposta il peso sopravento in regate con avversari, partenza, boe e classifica. Funziona su telefono e computer. Barca bianca e arancio su mare blu.">
 <meta name="theme-color" content="#0b1e2b">
+<meta name="description" content="Regate a vela in 3D, nel browser. Quattro barche, dieci avversari esperti o gli amici, vento e mare che cambiano.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Class40 Ocean Master">
+<meta property="og:description" content="Regate a vela in 3D, nel browser. Da solo contro dieci avversari o in acqua con gli amici.">
+<meta property="og:url" content="https://hapoyo.github.io/Class40-Ocean-Master/">
+<meta property="og:image" content="https://hapoyo.github.io/Class40-Ocean-Master/anteprima.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="it_IT">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1e2b'/%3E%3Cpath d='M15 4v19H6z' fill='%23f2f3ee'/%3E%3Cpath d='M17 7l8 16h-8z' fill='%23f07a3a'/%3E%3Cpath d='M5 25h22l-3 4H8z' fill='%23f2f3ee'/%3E%3C/svg%3E">
 </head>
 <body data-view="boot">
@@ -83,8 +93,8 @@
 
   <section id="sails" class="panel">
     <div class="sheet-head"><h2 id="sailsTitle">Vele</h2><button class="mini" id="closeSails">Chiudi</button></div>
-    <div class="slider trim"><label for="main">Randa</label><div class="track"><input id="main" type="range" min="0" max="85" step="1"><i id="mainIdeal"></i></div><output id="mainOut"></output></div>
-    <div class="slider trim"><label for="head" id="headLabel">Solent</label><div class="track"><input id="head" type="range" min="8" max="85" step="1"><i id="headIdeal"></i></div><output id="headOut"></output></div>
+    <div class="slider trim"><label for="main">Randa<small id="mainState"></small></label><div class="track"><input id="main" type="range" min="0" max="85" step="1"><i id="mainIdeal"></i></div><output id="mainOut"></output></div>
+    <div class="slider trim"><label for="head"><span id="headLabel">Solent</span><small id="headState"></small></label><div class="track"><input id="head" type="range" min="8" max="85" step="1"><i id="headIdeal"></i></div><output id="headOut"></output></div>
     <div class="row"><span>Terzaroli</span><div class="seg" id="reef"></div></div>
     <div class="row"><span>Prua</span><div class="seg" id="headsail"></div></div>
     <div class="row"><span id="ballastLabel">Zavorra</span><div class="seg" id="ballast"></div></div>

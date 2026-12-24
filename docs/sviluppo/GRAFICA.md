@@ -15,6 +15,9 @@
 | `src/render/mirror.js` | Immagine riflessa di barche e boe |
 | `src/render/materials.js` | Luce negli angoli, antisdrucciolo, cavi sottili, tela traslucida, superfici bagnate |
 | `src/render/deckwater.js` | Acqua che scorre in coperta |
+| `src/render/sails.js` | Vele: disegno della tela, randa, filetti, scotte |
+| `src/render/shapes.js` | Forma di progetto delle vele di prua |
+| `src/render/fabric.js` | Tela simulata delle vele di prua di chi gioca |
 | `src/render/ropes.js` | Scotte con peso e vento |
 | `src/render/effects.js` | Spruzzi e veli di raffica |
 | `src/render/looks.js` | Aspetto di ogni barca: forma delle vele, posti a bordo, coperta, luci, scotte |
@@ -70,6 +73,14 @@ Per chi gioca le soglie sono 2,2 volte più alte. Il riflesso usa sempre il mode
 Nel pozzetto l'acqua non entra grazie a un coperchio invisibile (`lid` in `looks.js`), disegnato prima del mare. Dove lo sguardo esce dalla poppa aperta il coperchio non copre, così si vede la scia.
 
 Schiuma, spruzzi, acqua in coperta, ombre e telecamere si adattano alla barca in acqua.
+
+## Vele
+
+Tutte seguono gli stessi numeri che spingono la barca: incidenza, flusso staccato, quanto la vela portante è piena, raffica.
+
+- **Vele di prua di chi gioca**: tela vera (`Fabric`), una rete da 135 a 180 nodi con massa. Su ogni quadretto preme il vento apparente meno la velocità della tela, i fili non si allungano, la scotta trattiene la bugna, albero e randa la respingono. Finché la vela porta, i nodi tendono alla forma di progetto (`headShape`); appena il vento non la tiene più sono liberi. Da qui nascono da soli inferitura che si arriccia, sventata, strambata, virata e issata. Gira a 90 passi al secondo e costa meno di un millisecondo a fotogramma. La superficie disegnata è una B-spline sui nodi.
+- **Randa**: ha le stecche, quindi resta sulla forma di progetto. Si smagrisce con il vento, si svergola lascando, fa la bolla all'inferitura quando rifiuta e sbatte quando fileggia.
+- **Altre barche**: la stessa forma di progetto con pieghe e sventate imitate, molto più leggera.
 
 ## Dietro al menu
 
