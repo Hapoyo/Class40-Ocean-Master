@@ -2,6 +2,7 @@ import { Pacer } from '../src/render/pace.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { LuminosityHighPassShader } from 'three/addons/shaders/LuminosityHighPassShader.js';
 import { sampleSky, skyIrradiance, skyTable, transmittance } from '../src/render/atmosphere.js';
 import { makeDetailTexture } from '../src/render/glsl.js';
 
@@ -27,6 +28,10 @@ test('il sole basso arrossa e illumina meno', () => {
 test('la luce del cielo è una piccola parte di quella del sole alto', () => {
   const { data, dir, sun } = sky(42), E = skyIrradiance(data, dir), ratio = E[1] / (sun[1] * dir[1]);
   assert.ok(ratio > 0.05 && ratio < 0.3, `rapporto ${ratio}`);
+});
+
+test('il tetto al bagliore trova ancora il suo posto nel motore 3D', () => {
+  assert.ok(LuminosityHighPassShader.fragmentShader.includes('texture2D( tDiffuse, vUv )')); // se cambia, `stage.js` va adeguato
 });
 
 test('la trina di schiuma copre la frazione richiesta', () => {

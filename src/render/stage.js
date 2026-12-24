@@ -105,7 +105,10 @@ export class Stage {
       const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(this.renderer, target);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), q.bloom, 0.5, 0.92));
+      const glow = new UnrealBloomPass(new THREE.Vector2(4, 4), q.bloom, 0.5, 0.92), bright = glow.materialHighPassFilter;
+      // Il sole su un verricello è un pixel mille volte più chiaro del resto: senza un tetto il bagliore ne fa un quadratino bianco.
+      bright.fragmentShader = bright.fragmentShader.replace('texture2D( tDiffuse, vUv )', 'min(texture2D(tDiffuse, vUv), 48.0)');
+      this.composer.addPass(glow);
       this.composer.addPass(new OutputPass());
     }
     this.resize();

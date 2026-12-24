@@ -77,7 +77,7 @@ test('con l’equipaggio alle scotte la vela portante resta piena anche fra le r
 /** Una vela di prua del Class40 al vento, da sola. */
 function cloth(id, { sheet, awa, wind, grip, seconds, down = -9.8 }) {
   const look = LOOKS.class40, def = look.heads[id], spinnaker = id === 'gennaker', guy = look.lines3[spinnaker ? 'kite' : 'jib'];
-  const f = new Fabric({ rows: 14, cols: 10, luff: spinnaker ? 'libera' : 'strallo' }).cut(headShape(def, { sheet: rad(spinnaker ? 58 : 14), spinnaker })), shape = headShape(def, { sheet: rad(sheet), spinnaker });
+  const f = new Fabric({ rows: 14, cols: 10, luff: spinnaker ? 'libera' : 'strallo' }).cut(headShape(def, { sheet: rad(spinnaker ? 58 : 14) })), shape = headShape(def, { sheet: rad(sheet) });
   f.aim(shape, 1, () => grip); f.settle(); const clew = onSail(shape(0), 1, 1, [0, 0, 0]), blocks = [guy.slice(0, 3), [-guy[0], guy[1], guy[2]]], length = Math.hypot(...clew.map((v, k) => v - blocks[0][k]));
   for (let i = 0; i < seconds * 60; i++) f.step(DT, { tack: def.tack, head: def.head, blocks, lengths: [length, 99] }, { wind: [Math.sin(rad(awa)) * wind, 0, -Math.cos(rad(awa)) * wind], down: [0, down, 0] });
   let off = 0, stretch = 0; const gap = (a, i, j) => Math.hypot(a[i] - a[j], a[i + 1] - a[j + 1], a[i + 2] - a[j + 2]);

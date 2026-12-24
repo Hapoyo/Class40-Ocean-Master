@@ -1,5 +1,13 @@
 # Modifiche
 
+## 6.9.1
+
+- Gennaker con le proporzioni vere. Inferitura, balumina, base e mezza larghezza seguono i certificati di stazza. Prima la superficie era giusta, ma la balumina era più lunga dell'inferitura e la bugna quasi a pelo d'acqua.
+- La bugna vola sopra la coperta e resta a quella altezza a ogni andatura. L'inferitura si incurva in avanti al traverso e rotola sopravento in poppa.
+- Vale per tutte le barche, anche per gli avversari, che ora hanno la balumina liscia da vicino.
+- Ad Alta e Ultra non compare più, per un istante, un quadratino bianco dove il sole batte su un verricello o una draglia.
+- Foto e filmato della presentazione rifatti, con la barca intera nell'inquadratura.
+
 ## 6.9.0
 
 ### Fisica delle vele

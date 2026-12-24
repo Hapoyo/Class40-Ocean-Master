@@ -229,7 +229,7 @@ export class SailSet {
     const title = name.toUpperCase();
     this.main = new Cloth(this.group, ...size(30, 18), set({ color: cloth.main, text: number, title, ink: cloth.ink, accent: color, block: cloth.block, reefs: this.plan.cut, battens: true }), reach, 0.58, cloth.through);
     this.head = new Cloth(this.group, ...size(28, 16), set({ color: cloth.head, ...(detail && { accent: color, block: 'fascia' }) }), reach, 0.58, cloth.through);
-    this.kite = new Cloth(this.group, ...size(28, 24), set({ color, accent: second, title, ink: light(color) > 0.42 ? '#141b21' : '#f6f7f4', radial: true }), reach, 0.66, 0.62);
+    this.kite = new Cloth(this.group, ...size(detail ? 28 : 44, 24), set({ color, accent: second, title, ink: light(color) > 0.42 ? '#141b21' : '#f6f7f4', radial: true }), reach, 0.66, 0.62);
     // Vele di prua che restano avvolte sul loro strallo quando non servono.
     const a = new THREE.Vector3(), b = new THREE.Vector3(), roll = new THREE.MeshStandardMaterial({ color: cloth.head, roughness: 0.8 });
     this.furled = (look.furls ?? []).map((id) => {
@@ -301,7 +301,7 @@ export class SailSet {
     for (const f of this.furled) f.visible = id !== f.userData.sail || hoist < 0.6;
     const sheet = rad(limitHead);
     // Lassù la vela portante resta sottovento alla penna della randa, altrimenti si attraverserebbero.
-    const flare = kite ? Math.max(0, Math.abs(angle) + twist + 0.14 - sheet - rad(def.twist)) : 0;
+    const least = kite ? Math.abs(angle) + twist + 0.14 : 0;
     // Strambata della vela portante: la bugna gira davanti allo strallo e la vela si riapre dall'altra parte.
     this.kiteLee ??= target;
     if (!kite || hoist < 0.5) this.kiteLee = target;
@@ -310,7 +310,7 @@ export class SailSet {
     const round = kite && this.round, wide = round ? Math.abs(this.kiteLee) : 1, open = wide * wide * (3 - 2 * wide), side = round ? (this.kiteLee < 0 ? -1 : 1) : this.fabrics ? target : lee;
     this.slack = 0;
     if (up) {
-      const look = { sheet, side, open, hoist, gust: this.gust, flare, spinnaker };
+      const look = { sheet, side, open, hoist, gust: this.gust, least };
       if (this.fabrics) this.#blow(boat, cloth, def, headShape(def, look), { side, open, bite, kite, hoist, angle, twist, time }, dt);
       else {
         const fill = this.fill += (boat.fill - this.fill) * ease, curl = kite ? boat.curl : smoothstep(0.9, 0.4, bite) * (1 - this.luffHead);
@@ -324,7 +324,7 @@ export class SailSet {
   #fabric(id, def, { rows, cols }) {
     if (!this.fabrics[id]) {
       const { flying } = this.plan.heads[id], spinnaker = id === 'gennaker', luff = spinnaker ? 'libera' : flying ? 'cavo' : 'strallo';
-      this.fabrics[id] = new Fabric({ rows: 14, cols: flying ? 11 : 8, luff, dense: (flying ? 0.45 : 0.7) * this.look.scale ** 0.3 }).cut(headShape(def, { sheet: rad(spinnaker ? 58 : 14), spinnaker })).weave(rows, cols);
+      this.fabrics[id] = new Fabric({ rows: 14, cols: flying ? 11 : 8, luff, dense: (flying ? 0.45 : 0.7) * this.look.scale ** 0.3 }).cut(headShape(def, { sheet: rad(spinnaker ? 58 : 14) })).weave(rows, cols);
     }
     return this.fabrics[id];
   }

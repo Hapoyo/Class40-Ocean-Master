@@ -78,6 +78,7 @@ Schiuma, spruzzi, acqua in coperta, ombre e telecamere si adattano alla barca in
 
 Tutte seguono gli stessi numeri che spingono la barca: incidenza, flusso staccato, quanto la vela portante è piena, raffica.
 
+- **Gennaker**: la forma parte dalle misure di un certificato di stazza (inferitura, balumina, larghezze a più altezze), prese da veri TP52 e scalate sulle altre barche. La corda di ogni sezione è la larghezza della tela divisa per la curva della pancia, così le lunghezze restano le stesse a ogni angolo di scotta. Lo controlla un test.
 - **Vele di prua di chi gioca**: tela vera (`Fabric`), una rete da 135 a 180 nodi con massa. Su ogni quadretto preme il vento apparente meno la velocità della tela, i fili non si allungano, la scotta trattiene la bugna, albero e randa la respingono. Finché la vela porta, i nodi tendono alla forma di progetto (`headShape`); appena il vento non la tiene più sono liberi. Da qui nascono da soli inferitura che si arriccia, sventata, strambata, virata e issata. Gira a 90 passi al secondo e costa meno di un millisecondo a fotogramma. La superficie disegnata è una B-spline sui nodi.
 - **Randa**: ha le stecche, quindi resta sulla forma di progetto. Si smagrisce con il vento, si svergola lascando, fa la bolla all'inferitura quando rifiuta e sbatte quando fileggia.
 - **Altre barche**: la stessa forma di progetto con pieghe e sventate imitate, molto più leggera.

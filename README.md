@@ -13,7 +13,7 @@
 <table>
 <tr>
 <td width="50%"><img src="docs/vetrina/mini650.jpg" alt="Mini 6.50 che surfa sotto gennaker"><br><b>Mini 6.50</b><br>Sei solo su sei metri e mezzo di barca. Salta su ogni onda e perdona poco.</td>
-<td width="50%"><img src="docs/vetrina/class40.jpg" alt="Class40 al lasco visto da poppa"><br><b>Class40</b><br>La padrona di casa. In due, con la zavorra d'acqua, a suo agio con ogni vento.</td>
+<td width="50%"><img src="docs/vetrina/class40.jpg" alt="Class40 al lasco sotto gennaker"><br><b>Class40</b><br>La padrona di casa. In due, con la zavorra d'acqua, a suo agio con ogni vento.</td>
 </tr>
 <tr>
 <td><img src="docs/vetrina/tp52.jpg" alt="TP52 di bolina con l'equipaggio in falchetta"><br><b>TP52</b><br>Dodici persone, otto in falchetta. Nata per il bastone e il corpo a corpo.</td>
@@ -39,12 +39,12 @@
 - **Il vento di oggi.** Scegli un mare e ci regati sopra con le previsioni reali.
 
 <p align="center"><img src="docs/vetrina/strambata.webp" alt="Il Class40 stramba e il gennaker si riapre dall'altra parte" width="640"></p>
-<p align="center"><img src="docs/vetrina/regata.jpg" alt="In poppa sotto gennaker, con gli strumenti di bordo" width="100%"></p>
+<p align="center"><img src="docs/vetrina/regata.jpg" alt="In mezzo alla flotta sotto gennaker, con gli strumenti di bordo" width="100%"></p>
 <p align="center"><img src="docs/vetrina/notte.jpg" alt="Al timone di notte" width="49%"> <img src="docs/vetrina/tramonto.jpg" alt="TP52 sotto gennaker al tramonto" width="49%"></p>
 
 ## Sfida gli amici
 
-<p align="center"><img src="docs/vetrina/flotta.jpg" alt="La flotta sotto gennaker colorati mentre il tuo sale" width="100%"></p>
+<p align="center"><img src="docs/vetrina/flotta.jpg" alt="La flotta al lasco, ognuno con il suo gennaker" width="100%"></p>
 
 Tocca **Con gli amici**, apri una sala e manda il codice di cinque caratteri. Oppure entra in un porto pubblico: Ventotene, Ponza, Capri o Ischia. In acqua ci stanno undici barche, e i posti vuoti li prende il computer.
 

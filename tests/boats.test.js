@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { BOATS, cleanBoat } from '../src/boats/index.js';
+import { rad } from '../src/core/math.js';
 import { cleanRace } from '../src/net/session.js';
 import { LOOKS } from '../src/render/looks.js';
+import { headShape, onSail } from '../src/render/shapes.js';
 import { Boat } from '../src/sim/boat.js';
 import { Sea, seaFromWind } from '../src/sim/sea.js';
 import { autoTrim } from '../src/sim/sails.js';
@@ -71,16 +73,27 @@ test('superfici entro le regole e vele disegnate della stessa misura', () => {
   for (const look of Object.values(LOOKS)) {
     const { name, sails: s } = look.spec, close = (drawn, real, what) => assert.ok(Math.abs(drawn / real - 1) < 0.24, `${name} ${what}: ${drawn.toFixed(0)} m² contro ${real}`);
     close(flat(look.main, look.main.luff), s.main[0], 'randa');
-    for (const [id, h] of Object.entries(look.heads)) close(flat(h, Math.hypot(h.head[1] - h.tack[1], h.head[2] - h.tack[2])), s.heads[id].area, id);
+    for (const [id, h] of Object.entries(look.heads)) if (h.chord) close(flat(h, Math.hypot(h.head[1] - h.tack[1], h.head[2] - h.tack[2])), s.heads[id].area, id);
     assert.equal(s.main.length, s.cut.length); assert.equal(s.main.length, s.mainArm.length);
   }
 });
 
 test('il gennaker ha un contorno regolare: una curva sola dal piede alla penna, senza gobbe', () => {
-  for (const { spec, heads: { gennaker: { chord } } } of Object.values(LOOKS)) {
-    const w = chord.map(([, c]) => c), half = w[(w.length - 1) / 2];
-    for (let i = 1; i < w.length - 1; i++) assert.ok(w[i - 1] - 2 * w[i] + w[i + 1] < 0, `${spec.name}: gobba a ${Math.round(chord[i][0] * 100)}% dell'altezza`);
-    assert.ok(half > w[0] * 0.75 && half < w[0] * 1.05, `${spec.name}: larghezza a metà ${(half / w[0]).toFixed(2)}`); // sotto il 75% per la stazza è un fiocco
+  for (const { spec, heads: { gennaker: { girth } } } of Object.values(LOOKS)) {
+    const w = girth.map(([, c]) => c), half = w[(w.length - 1) / 2];
+    for (let i = 1; i < w.length - 1; i++) assert.ok(w[i - 1] - 2 * w[i] + w[i + 1] < 0, `${spec.name}: gobba a ${Math.round(girth[i][0] * 100)}% dell'altezza`);
+    assert.ok(half > w[0] * 0.75 && half < w[0] * 1.1, `${spec.name}: larghezza a metà ${(half / w[0]).toFixed(2)}`); // sotto il 75% per la stazza è un fiocco
+  }
+});
+
+test('il gennaker disegnato ha le misure di un certificato di stazza', () => {
+  const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), along = (at) => { let sum = 0; for (let i = 0; i < 60; i++) sum += gap(at(i / 60), at((i + 1) / 60)); return sum; };
+  for (const { spec, heads: { gennaker: def } } of Object.values(LOOKS)) for (const sheet of [30, 45, 60, 75]) {
+    const shape = headShape(def, { sheet: rad(sheet) }), at = (s, u) => onSail(shape(s), u, 1, [0, 0, 0]), clew = at(0, 1), what = `${spec.name} a ${sheet}°`;
+    const luff = along((s) => at(s, 0)), leech = along((s) => at(s, 1)), foot = along((u) => at(0, u)), half = along((u) => at(0.5, u)), area = ((luff + leech) / 2) * (foot + 4 * half) / 6;
+    for (const [real, drawn, name] of [[def.luff, luff, 'inferitura'], [def.leech, leech, 'balumina'], [spec.sails.heads.gennaker.area, area, 'superficie']]) assert.ok(Math.abs(drawn / real - 1) < 0.04, `${what}, ${name}: ${drawn.toFixed(1)} contro ${real}`);
+    // La bugna vola sopra la coperta, più in alto della mura, e non oltre un quarto dell'albero.
+    assert.ok(clew[1] > def.tack[1] + 1 && clew[1] < def.head[1] * 0.26, `${what}: bugna a ${clew[1].toFixed(1)} m`);
   }
 });
 
