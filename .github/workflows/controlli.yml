@@ -14,7 +14,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  controlli:
+  gioco:
+    name: Compila il gioco
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run build:single
+      - name: Accanto alla pagina il file unico da scaricare
+        run: cp dist-single/index.html dist/Gioca.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sito
+          path: dist
+          retention-days: 7
+
+  calcoli:
+    name: Prove di vela, regate e rete
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -24,18 +46,43 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run check
-      - name: Accanto alla pagina il file unico da scaricare
-        run: cp dist-single/index.html dist/Gioca.html
-      - uses: actions/upload-artifact@v4
+      - run: npm test
+
+  # Il gioco appena compilato, aperto in Chrome. Se una prova fallisce, le foto delle pagine restano fra i file dell'esecuzione.
+  schermate:
+    name: Prove nel browser, parte ${{ matrix.parte }} di 3
+    needs: gioco
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
         with:
           name: sito
           path: dist
+      - run: mkdir dist-single && mv dist/Gioca.html dist-single/index.html
+      - run: node --test --test-concurrency=3 --test-shard=${{ matrix.parte }}/3 tests/browser/*.test.js
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foto-${{ matrix.parte }}
+          path: tests/browser/foto
+          if-no-files-found: ignore
           retention-days: 7
 
-  # Parte solo se la pagina è attiva in Settings > Pages.
+  # Parte solo se tutte le prove sono passate e se la pagina è attiva in Settings > Pages.
   pagina:
-    needs: controlli
+    name: Mette in linea la pagina
+    needs: [gioco, calcoli, schermate]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.repository.has_pages
     runs-on: ubuntu-latest
     permissions:

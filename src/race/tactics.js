@@ -53,6 +53,8 @@ export class Tactician {
       const v = (direct ? polar.speed(tws, twa) : best.speed) * boat.skill * KN * STEP, [cx, cz] = headingVec(course), [wx, wz] = headingVec(current.dir), w = current.speed * KN * STEP;
       x += cx * v + wx * w; z += cz * v + wz * w;
     }
+    // Alla boa si arriva sulle mure che la lasciano dal lato giusto: chi è sulle altre deve ancora virare una volta, chi è su quelle ma non passa due.
+    if (nav.side && up) lost += COST.up * (tack === nav.side ? (tack * angleDiff(nav.meanTwd ?? env.twd, bearing(x, z, target.x, target.z)) >= polar.targets(env.tws).up.twa - 2 ? 0 : 2) : 1);
     return SIGHT + lost + corner * CORNER + remaining(boat, target, x, z, nav.meanTwd ?? env.twd, env.tws, nav.mode);
   }
 }

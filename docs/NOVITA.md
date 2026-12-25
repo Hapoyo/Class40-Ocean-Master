@@ -1,5 +1,14 @@
 # Novità
 
+## 7.1 · Ordine alla boa
+
+- **Alla boa di bolina si regata.** Gli avversari ci arrivano con l'ultimo bordo dalla parte giusta e aspettano il varco per virare. Chi è corto fa due virate o poggia e si rimette in fila: nessuno gira più attorno alla boa al contrario.
+- **La flotta si divide.** Dopo il via c'è chi va subito a destra e chi tira a sinistra. Scegli da che parte stare.
+- **Layline con la corrente.** Quelle sulla carta ne tengono conto, e il pilota in Rotta anche.
+- **Stessa versione per tutti.** Se un amico ha un gioco vecchio la sala lo dice, e a lui compare il pulsante per ricaricare. Vale anche per te, quando esce una versione nuova.
+- **Se qualcosa si rompe** il gioco lo dice, e ti dà i dettagli da copiare e mandare.
+- Strumenti e pulsanti ordinati anche sui telefoni più stretti.
+
 ## 7.0 · Tutto il mondo
 
 - **Il globo.** Giralo, tocca il mare e vacci, oppure lascia scegliere al caso. Arrivano la costa vera con i suoi rilievi e le previsioni di quel posto.

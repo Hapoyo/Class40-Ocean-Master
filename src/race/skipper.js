@@ -3,9 +3,10 @@ import { KN, angleDiff, bearing, clamp, distance, headingVec, interp, wrap360 } 
 import { Navigator, shoreAhead, steerTo } from '../sim/nav.js';
 import { Crew, autoTrim } from '../sim/sails.js';
 import { lookAhead } from './planner.js';
+import { slot } from './slot.js';
 import { Tactician } from './tactics.js';
 import { Penance } from './turns.js';
-import { alongLine, lineSide, roundingPoint } from './course.js';
+import { MARK_RADIUS, alongLine, lineSide, roundingPoint } from './course.js';
 
 /**
  * Andatura da considerare per la velatura. Vicino a una boa conta anche il lato successivo:
@@ -35,6 +36,7 @@ function timeToLine(boat, gap, env, twa) {
   return t;
 }
 const CROWD = 75;  // s dopo il via in cui la flotta è ancora ammassata
+const SPLIT = 0.05; // posto in linea oltre il quale si va a destra
 const LAUNCH = 55; // secondi di bolina verso la linea prima del via
 
 export class Skipper {
@@ -46,10 +48,11 @@ export class Skipper {
     this.patrol = patrol; this.reach = slot > 0 ? -1 : 1; this.phase = 'attesa'; // prima del via
     this.nav = new Navigator({ minHold: expert ? Infinity : minHold, lead: expert ? 3 : 0 }); // l'esperto cambia bordo quando lo dice il tattico
     this.tactician = expert ? new Tactician(turn, slot) : null;
+    this.split = slot > SPLIT ? 8 + (0.92 - slot) * 32 : 0; // s dopo il via in cui chi è partito a destra vira
     this.crew = new Crew(); this.penance = new Penance(); this.twsSmooth = null; this.avoid = 0; this.luff = false;
   }
 
-  /** Prossimo punto utile sul percorso per la voce di regata `entry`. */
+  /** Prossimo punto utile sul percorso per la voce di regata `entry`. `arrive`: come arrivarci, se è una boa e ci si arriva bordeggiando. */
   static destination(entry, course) {
     if (!entry.started) return Skipper.startPoint(entry.boat, course);
     const mark = course.marks[entry.leg];
@@ -61,10 +64,12 @@ export class Skipper {
     const dx = boat.x - mark.x, dz = boat.z - mark.z;
     const ahead = dx * fx + dz * fz;              // oltre la boa lungo il lato
     const lateral = (-dx * fz + dz * fx) * s;     // sul lato da cui va girata
-    if (Math.hypot(dx, dz) > 130 || ahead < -10) return roundingPoint(mark, 0);
-    if (lateral > 3 || (dx * mark.gate.x + dz * mark.gate.z > 6 && ahead > 8)) return roundingPoint(mark, 1);
+    const early = Math.hypot(dx, dz) > 130 || ahead < -10, point = roundingPoint(mark, 0);
+    if (!early && (lateral > 3 || (dx * mark.gate.x + dz * mark.gate.z > 6 && ahead > 8))) return roundingPoint(mark, 1);
+    const L = boat.spec.length, ok = boat.spec.contour.widest + MARK_RADIUS + 4.5;
+    const arrive = { ...point, side: s, mark, axis: bearing(mark.prev.x, mark.prev.z, mark.x, mark.z), last: Math.min(L * (8 + 5 * ((entry.slot ?? 0) * 0.5 + 0.5)), legLength * 0.35), floor: 4 * L, ok, want: ok + 6 };
     // Passata dal lato sbagliato: si torna indietro e si ripresenta.
-    return { x: mark.x - fx * 45 - fz * 40 * s, z: mark.z - fz * 45 + fx * 40 * s };
+    return early ? { ...point, arrive } : { x: mark.x - fx * 45 - fz * 40 * s, z: mark.z - fz * 45 + fx * 40 * s, arrive };
   }
 
   /** Chi ha mancato la linea torna sotto e la riattraversa. */
@@ -87,7 +92,7 @@ export class Skipper {
     if (spin !== null) { this.luff = false; this.choice = null; this.nav.reset(); entry.intent = null; entry.easing = false; boat.rudderCmd = spin; this.trim(dt, boat); return; }
     const { heading, urgent } = this.#decide(dt, entry, race, env, race.clock < 0);
     entry.intent = heading; entry.easing = this.luff;
-    boat.rudderCmd = steerTo(boat, heading, urgent ? 0.08 : 0.05);
+    boat.rudderCmd = steerTo(boat, heading, urgent || Math.abs(boat.twa) < 34 ? 0.08 : 0.05); // attraverso il vento si gira con decisione
 
     this.trim(dt, boat);
   }
@@ -164,18 +169,31 @@ export class Skipper {
     return this.choice;
   }
   /** La rotta voluta, corretta per le altre barche, le boe e la linea. La usa anche il pilota di chi gioca. */
-  clear(entry, race, env, want, luff = false) { return lookAhead(entry, race, env, want, { luff, last: this.choice }); }
+  clear(entry, race, env, want, luff = false, lay = this.nav.lay) { return lookAhead(entry, race, env, want, { luff, last: this.choice, lay }); }
 
   #sail(dt, entry, race, env) {
     this.luff = false;
     const target = Skipper.destination(entry, race.course);
     const key = entry.started ? entry.leg : lineSide(race.course, entry.boat.x, entry.boat.z) > 4 ? 'back' : 'start';
     if (key !== this.legKey) { this.legKey = key; this.nav.reset(); }
-    if (this.tactician) { if (this.tactician.advise(dt, entry, race, env, this.nav, target) && this.#room(entry, race, env)) this.nav.escape(); }
-    else this.#cleanAir(dt, entry, race, env);
+    // Dopo il via la flotta si divide: chi è partito a destra vira presto, gli altri tirano a sinistra. Tutti dalla stessa parte si arriverebbe in coda alla boa.
+    if (this.split && race.clock > this.split && this.nav.mode === 'up') {
+      if (entry.leg || this.nav.tack < 0 || race.clock > this.split + 45) this.split = 0;
+      else if (this.#room(entry, race, env)) { this.nav.escape(); this.split = 0; }
+    }
+    if (!this.nav.closing) {
+      if (this.tactician) { if (this.tactician.advise(dt, entry, race, env, this.nav, this.nav.goal ?? target) && this.#room(entry, race, env)) this.nav.escape(); }
+      else this.#cleanAir(dt, entry, race, env);
+    }
     if (shoreAhead(race.land, entry.boat, this.nav)) this.nav.escape();
-    this.plan = this.nav.plan(entry.boat, target, { ...env, current: race.current }, dt);
+    this.plan = this.nav.plan(entry.boat, target, { ...env, current: race.current, forecast: this.expert ? race.forecast : null, room: (to, side, first) => this.find(entry, race, env, to, side, this.nav, first) }, dt);
     return this.plan.heading;
+  }
+  /** Quando virare arrivando alla boa: si guarda due volte al secondo, e per il resto vale l'ultima risposta. */
+  find(entry, race, env, to, side, nav, first = 0) {
+    if (this.seen?.side === side && race.clock - this.seen.at < 0.5 && race.clock >= this.seen.at) return this.seen;
+    const { wait, foot, round } = slot(entry, race, env, to, side, first); nav.foot = foot;
+    return (this.seen = { side, at: race.clock, wait, round });
   }
   /** Una virata di scelta si fa solo se c'è spazio: se no si riprova fra poco. */
   #room(entry, race, env) {

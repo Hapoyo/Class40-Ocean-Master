@@ -5,10 +5,9 @@ import { R as EARTH, coordinates, fromVec, parseCoordinates, toVec, wrapLon } fr
 import { loadAtlas } from '../geo/mondo.js';
 import { DEEPEST, FINER, SIZE, fromTile, metresPerPixel, toTile } from '../geo/tiles.js';
 import { level, survey, under } from '../geo/waterline.js';
-import { fetchForecast, findPlaces } from '../services/weather.js';
+import { blockedHere, fetchForecast, findPlaces } from '../services/weather.js';
 import { quarterOf } from './brief.js';
 import { $, comma, put, title } from './dom.js';
-import { blockedHere } from './menu.js';
 import { SEA, relief } from './relief.js';
 
 const C = { sea: `rgb(${SEA})`, bright: '#17506b', land: '#c1b085', coast: 'rgba(60,46,24,.75)', grid: 'rgba(214,232,240,.10)', white: '#f2f5f4', accent: '#f07a3a', wind: '#8fd0ff' };

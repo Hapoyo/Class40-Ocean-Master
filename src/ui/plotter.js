@@ -142,7 +142,7 @@ export class Plotter {
     const [gx, gy] = this.toScreen(goal.x, goal.z);
     g.setLineDash([4, 4]); g.lineWidth = 1.3;
     if (mode) {
-      laylines(twd, tws, mode, polar).forEach((h, i) => {
+      laylines(twd, tws, mode, polar, world.current).forEach((h, i) => {
         const [dx, dz] = headingVec(h);
         // Rosso: ultimo bordo con mure a sinistra. Verde: mure a dritta.
         g.strokeStyle = i ? C.port : C.stbd; g.beginPath(); g.moveTo(gx, gy); g.lineTo(gx + dx * 600, gy + dz * 600); g.stroke();

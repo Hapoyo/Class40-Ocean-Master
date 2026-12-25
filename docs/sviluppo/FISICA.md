@@ -146,6 +146,15 @@ Le precedenze (`src/race/planner.js`) valgono per tutti i livelli. Chi deve dare
 
 Due barche a contatto si staccano subito, ognuna dalla propria parte. Chi sta facendo i giri di penalità (`src/race/turns.js`) si tiene discosto da tutti.
 
+A tutti i livelli:
+
+- **Dopo il via** la flotta si divide. Chi è partito a destra vira presto, gli altri tirano a sinistra: tutti dalla stessa parte arriverebbero in coda alla boa.
+- **Ultimo bordo** (`src/sim/nav.js`). Alla boa di bolina è quello che la lascia dal lato giusto, mure a dritta se va lasciata a sinistra, lungo da 8 a 13 barche. Di lì in poi si controlla un passo alla volta con quanta acqua si passa. A chi manca poco basta stringere fino a 5,5°, chi se ne accorge per tempo fa due virate corte, chi è troppo sotto poggia, stramba prima della boa e si rimette in fila. Attorno alla boa al contrario non si gira. Il pilota in Rotta fa lo stesso.
+- **Varco** (`src/race/slot.js`). Prima di virare si prova la manovra intera, fino alla boa, adesso o fra un numero di secondi che arriva a 34, contro la strada prevista delle altre barche, e si sceglie il momento che costa meno. Fra computer ci si dice dove si va. Di chi ha solo annunciato una virata non ci si fida: si guarda anche dove andrebbe tirando dritto.
+- **Previsioni** (`src/sim/ahead.js`). Accostata, velocità persa e ripresa, vele e corrente, tarate su manovre fatte davvero con le quattro barche: dopo quindici secondi l'errore è di pochi metri.
+
+In 24 regate intere di prova, con undici Class40 e 14 o 24 nodi, è girata al contrario una barca su 264. Con la versione 7.0.1 e gli stessi venti erano 43.
+
 Gli esperti hanno in più:
 
 - **Tattico** (`src/race/tactics.js`). Ogni 2,5 secondi naviga sulla carta sei bordi possibili per un minuto e mezzo: virare subito, dopo 15, 30, 50 o 75 secondi, oppure solo sulla layline. Conta il vento che le raffiche in viaggio porteranno in quel punto, le scie di vento sporco delle altre barche, la corrente e il tempo perso in manovra (7 secondi per una virata, 8 per una strambata). Vira solo se il guadagno è netto e se c'è spazio per farlo. Finire nell'angolo del campo costa fino a 6 secondi, con un lato preferito diverso per ogni barca.

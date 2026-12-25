@@ -2,23 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Mqtt } from '../src/net/mqtt.js';
 import { Ponte } from '../src/net/transport.js';
+import { Service } from './fakes/messages.js';
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
-/** Servizio di messaggi in memoria: capisce solo i quattro pacchetti che servono e spezza i messaggi come fa la rete. */
-class Service {
-  constructor() { this.clients = new Set(); this.seen = []; const service = this; this.Socket = class { constructor(url) { service.open(this, url); } send(d) { service.take(this, new Uint8Array(d)); } close() { service.clients.delete(this); } }; }
-  open(s, url) { s.url = url; s.topics = new Set(); s.bufferedAmount = 0; if (this.off?.(url)) { setTimeout(() => s.onclose?.({}), 5); return; } this.clients.add(s); setTimeout(() => s.onopen?.(), 2); }
-  say(s, bytes) { const cut = 1 + Math.floor(Math.random() * (bytes.length - 1)); setTimeout(() => { if (!this.clients.has(s)) return; s.onmessage?.({ data: bytes.slice(0, cut).buffer }); s.onmessage?.({ data: bytes.slice(cut).buffer }); }, 3); }
-  take(s, d) {
-    let size = 0, shift = 0, k = 1; do { size += (d[k] & 127) * 2 ** shift; shift += 7; } while (d[k++] > 127);
-    const type = d[0] >> 4, body = d.subarray(k, k + size); assert.equal(body.length, size);
-    if (type === 1) this.say(s, new Uint8Array([0x20, 2, 0, 0]));
-    if (type === 8) { for (let at = 2; at < body.length;) { const n = (body[at] << 8) | body[at + 1]; s.topics.add(new TextDecoder().decode(body.subarray(at + 2, at + 2 + n))); at += 3 + n; } this.say(s, new Uint8Array([0x90, 3, 0, 1, 0])); }
-    if (type === 3) { const n = (body[0] << 8) | body[1], topic = new TextDecoder().decode(body.subarray(2, 2 + n)); this.seen.push([s.url, topic, body.slice(2 + n)]); for (const c of this.clients) if (c.url === s.url && c.topics.has(topic)) this.say(c, d.slice()); }
-  }
-  /** Fa cadere le linee di un servizio e, se si vuole, lo tiene chiuso. */
-  drop(url, off) { this.off = off ? (u) => u === url : null; for (const s of [...this.clients]) if (s.url === url) { this.clients.delete(s); s.onclose?.({}); } }
-}
 const urls = ['uno', 'due'];
 function person(service, pid) {
   const t = new Ponte({ pid, urls, Socket: service.Socket }), log = { state: new Map(), left: [], down: 0, up: 0, taken: 0 };
@@ -72,4 +58,38 @@ test('il porto racconta chi c’è nelle sale e nel menu', async () => {
   host.close(); await wait(60); assert.equal(news.rooms.ischia, null, 'la sala chiusa sparisce subito');
   service.drop('uno', true); service.drop('due', true); service.off = () => true; await wait(1100); assert.equal(news, null, 'senza linea non si dice che è vuota');
   for (const p of [idle, eye]) p.close();
+});
+
+/** Un gioco di un'altra versione: scrive sui suoi canali e non capisce i nostri. */
+function stranger(service, id) {
+  const line = new Mqtt('uno', { Socket: service.Socket }), got = []; line.onMessage = (topic, bytes) => got.push([topic, bytes]); line.connect();
+  const code = (v) => new TextEncoder().encode(JSON.stringify(v));
+  return { id, line, got, say: (topic, m) => line.publish(topic, code(m)), async seal(room, topic, m) {
+    const hash = async (salt) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}:${room}`))), key = await crypto.subtle.importKey('raw', await hash('chiave'), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12)), sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, code(m))), out = new Uint8Array(12 + sealed.length); out.set(iv); out.set(sealed, 12);
+    line.publish(`${topic}/p/${[...(await hash('canale')).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('')}`, out);
+  } };
+}
+
+test('chi ha una versione di prima si vede, in sala, nella sala privata e al porto', async () => {
+  const service = new Service(), old = stranger(service, 'nonno'), a = person(service, 'anna'), b = person(service, 'bruno'), eye = person(service, 'carla'), seen = { a: [], b: [], eye: [] };
+  a.onStrangers = (l) => seen.a.push(l); b.onStrangers = (l) => seen.b.push(l); eye.onStrangers = (l) => seen.eye.push(l);
+  a.publish({ name: 'Anna' }); await a.open('capri'); b.publish({ name: 'Bruno' }); await b.open('ABC23'); await eye.browse(['capri'], () => {}, 'Carla'); await wait(40);
+  old.say('class40om5/capri', ['nonno', 1, 1, 'f', 1, { name: 'Nonno', pid: 'nonno' }]); await old.seal('ABC23', 'class40om4', ['nonno', 1, 2, 'f', 1, { name: 'Nonno' }]); old.say('class40om5/porti', { k: 's', id: 'nonno', code: 'capri', n: 2, names: ['Nonno', 'Zia'] }); await wait(60);
+  assert.deepEqual(seen.a.at(-1), [{ name: 'Nonno', v: null }]); assert.deepEqual(seen.b.at(-1), [{ name: 'Nonno', v: null }]); assert.deepEqual(seen.eye.at(-1).map((s) => s.name), ['Nonno', 'Zia']);
+  assert.equal(a.log.state.size, 0, 'non è uno della sala: non lo si può capire');
+  old.say('class40om5/capri', ['nonno', 1, 3, 'p', 1, { bye: 1, host: null }]); await wait(1100); assert.deepEqual(seen.a.at(-1), [], 'se esce sparisce');
+  // Messaggi storti: niente nome, niente identità, niente JSON.
+  const before = seen.a.length; for (const m of [null, 3, [], ['x', 1, 1, 'f', 1, null], ['x', 1, 1, 'f', 1, { name: 7 }], [{}, 1, 1, 'f', 1, { name: 'Y' }]]) old.say('class40om5/capri', m); old.line.publish('class40om5/capri', new Uint8Array([1, 2, 3])); await wait(60); assert.equal(seen.a.length, before);
+  for (const p of [a, b, eye]) p.close(); old.line.close();
+});
+
+test('ognuno dice la propria versione su un canale che non cambia, così la capisce anche chi verrà dopo', async () => {
+  const service = new Service(), next = stranger(service, 'dora'), a = person(service, 'anna'), b = person(service, 'bruno'), roll = 'class40om/versioni/ponza'; let seen = null;
+  a.onStrangers = (l) => { seen = l; }; a.publish({ name: 'Anna' }); b.publish({ name: 'Bruno' }); await a.open('ponza'); await b.open('ponza'); next.line.subscribe(roll); await wait(40);
+  next.say(roll, { id: 'dora', lang: 'class40om9', v: '9.1.0', name: 'Dora' }); await wait(60); assert.deepEqual(seen, [{ name: 'Dora', v: '9.1.0' }]);
+  const heard = next.got.map(([, bytes]) => JSON.parse(new TextDecoder().decode(bytes))).filter((m) => m.id !== 'dora'); assert.deepEqual([...new Set(heard.map((m) => m.name))].sort(), ['Anna', 'Bruno'], 'chi arriva sente subito chi c’è'); assert.ok(heard.every((m) => m.lang && /^\d+\.\d+\.\d+$/.test(m.v)));
+  // Chi parla lo stesso linguaggio sta già nella sala: qui non conta. E due che si rispondono non vanno avanti all'infinito.
+  next.say(roll, { id: 'zoe', lang: heard[0].lang, v: '7.0.0', name: 'Zoe' }); await wait(40); assert.equal(seen.length, 1); const n = next.got.length; for (let i = 0; i < 5; i++) next.say(roll, { id: 'dora', lang: 'class40om9', v: '9.1.0', name: 'Dora' }); await wait(60); assert.ok(next.got.length - n <= 5 + 1, `${next.got.length - n} messaggi`);
+  for (const p of [a, b]) p.close(); next.line.close();
 });

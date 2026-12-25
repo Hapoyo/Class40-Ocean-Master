@@ -215,7 +215,7 @@ export class World {
     this.spinning = spin !== null;
     this.starting = this.pilot.mode === 'route' && !this.waypoint && !this.race.free && this.race.clock < 0;
     const auto = this.helm ? null : this.spinning ? spin : this.starting && !this.pilot.manoeuvre ? this.pilot.follow(boat, skipper.start(dt, entry, this.race, this.air))
-      : this.pilot.update(boat, dt, this.destination(), { ...this.air, current: this.current, land: this.land }, this.race.free && !this.land ? null : (want) => this.#lookout(dt, entry, want));
+      : this.pilot.update(boat, dt, this.destination(), { ...this.air, current: this.current, land: this.land, forecast: this.race.forecast, room: (to, side, first) => skipper.find(entry, this.race, this.air, to, side, this.pilot.navigator, first) }, this.race.free && !this.land ? null : (want) => this.#lookout(dt, entry, want));
     entry.intent = this.spinning ? null : this.pilot.course; entry.easing = skipper.luff; // a mano nessuno sa dove andrai: gli altri guardano come giri
     boat.rudderCmd = auto ?? this.helm;
     boat.skill = 1 - (this.assist.trim ? AID_COST.trim : 0) - (this.assist.crew ? AID_COST.crew : 0) - (this.pilot.mode === 'route' ? AID_COST.route : 0);
@@ -223,9 +223,9 @@ export class World {
     boat.step(dt, this.#env(wind));
   }
 
-  /** Vedetta del pilota in rotta: cinque volte al secondo guarda se la via è libera. */
+  /** Vedetta del pilota in rotta: guarda se la via è libera cinque volte al secondo, e subito quando si vuole cambiare rotta. */
   #lookout(dt, entry, want) {
-    if ((this.looked = (this.looked ?? 1) + dt) >= 0.2) { this.looked = 0; const seen = entry.skipper.choice = entry.skipper.clear(entry, this.race, this.air, want); this.safe = seen.urgent ? seen.heading : null; entry.skipper.luff = seen.luff; }
+    if ((this.looked = (this.looked ?? 1) + dt) >= 0.2 || Math.abs(angleDiff(want, this.asked)) > 8) { this.looked = 0; this.asked = want; const seen = entry.skipper.choice = entry.skipper.clear(entry, this.race, this.air, want, false, this.pilot.navigator.lay); this.safe = seen.urgent ? seen.heading : null; entry.skipper.luff = seen.luff; }
     return this.safe ?? null;
   }
 

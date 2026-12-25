@@ -100,3 +100,6 @@ export function forecastAt(rows, time) {
   out.swell = { hs: lerp(a.swell.hs, b.swell.hs, f), tp: lerp(a.swell.tp, b.swell.tp, f), from: wrap360(a.swell.from + angleDiff(b.swell.from, a.swell.from) * f) };
   return out;
 }
+
+/** Dentro Claude le pagine non possono chiamare altri siti: lo si dice, invece di dare la colpa alla connessione. */
+export const blockedHere = (error) => (window.claude && /raggiungibile/.test(error.message) ? 'In questa versione dentro Claude le previsioni reali sono bloccate. Funzionano sul sito e nella versione scaricata.' : null);

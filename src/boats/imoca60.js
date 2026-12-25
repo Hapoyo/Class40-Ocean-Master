@@ -60,8 +60,8 @@ export const imoca60 = {
     stations: [-9.14, -6, -3, 0, 2.8, 5, 6.8, 8.3, 9.14],
   }),
   trimWeight: { kind: 'chiglia', max: 3200, arm: 3.86, cant: 38, time: 8, adds: false },
-  // `gain`: quanto in fretta gli altri si aspettano che riprenda velocità. Di norma 0,011: l'IMOCA è pesante e prima di volare ci mette mezzo minuto.
-  handling: { turn: 1.1, turnMax: 10.5, sailHeight: 13, reefTime: 11, headsailTime: 10, leeway: 1.25, gain: 0.0022 },
+  // `gain`: quanto in fretta gli altri si aspettano che riprenda velocità. Di norma 0,006: l'IMOCA è pesante e prima di volare ci mette mezzo minuto.
+  handling: { turn: 1.1, turnMax: 10.5, sailHeight: 13, reefTime: 11, headsailTime: 10, leeway: 1.25, gain: 0.003 },
   sails: new SailPlan({
     early: 1.2, enough: 250, shiftTo: 150,
     main: [167.7, 139, 111, 81], mainArm: [11.9, 10.5, 9.1, 7.6],

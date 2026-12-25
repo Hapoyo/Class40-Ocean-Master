@@ -4,6 +4,8 @@ import { gzipSync } from 'node:zlib';
 import { defineConfig } from 'vite';
 import { pack } from './src/core/pack.js';
 
+const { version } = JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8'));
+
 /** `import url from 'modello.glb?pack'`: l'indirizzo del modello compatto e compresso. */
 function packedModels(single) {
   const done = new Map();
@@ -36,6 +38,7 @@ const offline = {
     const files = ['./', './manifest.webmanifest', './icone/icona-192.png', ...Object.keys(bundle).filter((f) => f !== 'index.html').map((f) => `./${f}`)];
     // Il timbro cambia con il contenuto: stessa versione, stesso file.
     const stamp = createHash('sha256').update(JSON.stringify(files)).update(bundle['index.html']?.source ?? '').digest('hex').slice(0, 10);
+    this.emitFile({ type: 'asset', fileName: 'versione.json', source: JSON.stringify({ version }) }); // chi ha la pagina aperta da giorni scopre così che ce n'è una nuova
     this.emitFile({ type: 'asset', fileName: 'sw.js', source: readFileSync('src/sw.js', 'utf8').replace('self.__FILES__', JSON.stringify(files)).replace('self.__STAMP__', `'${stamp}'`) });
   },
 };
@@ -69,7 +72,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: './',
     publicDir: single ? false : 'public', // nella pagina web, il rimando dal vecchio indirizzo
-    define: { __WEB__: !single }, // solo la pagina web si può mettere sulla schermata Home
+    define: { __WEB__: !single, __VERSION__: JSON.stringify(version) }, // solo la pagina web si può mettere sulla schermata Home
     build: {
       target: 'es2022',
       outDir: single ? 'dist-single' : 'dist',

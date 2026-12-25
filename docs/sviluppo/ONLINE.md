@@ -26,6 +26,12 @@ Il codice sta in `src/net`:
 | `../ui/lobby.js` | Pannello delle sale, chi è online, memoria della propria sala |
 | `snapshot.js` | Stato di una barca, controlli sui dati ricevuti, correzione dello scarto |
 
+## Versioni diverse
+
+Ogni gioco dice la propria versione insieme al nome. Chi ne ha una vecchia resta in sala e può correre, con qualche differenza: gli altri leggono chi deve ricaricare, e a lui compare il pulsante.
+
+Quando cambia il linguaggio della sala cambia anche il nome dei canali, quindi versioni lontane non si vedono. Per scoprirle ogni sala ascolta anche i canali di prima (`PAST` in `transport.js`) e uno che dalla 7.1 in poi resta sempre uguale (`ROLL`), dove ognuno dice nome, versione e linguaggio. Nelle sale private anche questo è cifrato con la chiave del codice. Se il linguaggio cambia ancora, il nome vecchio va aggiunto a `PAST`.
+
 ## Rete e riservatezza
 
 Fuori da Claude ogni sala è un canale su due servizi pubblici di messaggi, HiveMQ ed EMQX, raggiunti con una connessione web cifrata. Nessun collegamento diretto fra i dispositivi: funziona dietro qualunque router, da PC e da telefono, e nessuno vede l'indirizzo di rete degli altri. Il gioco li usa insieme: se uno cade si continua con l'altro.
@@ -45,5 +51,5 @@ Dentro un artifact di Claude la rete esterna è chiusa e si usa la stanza dell'a
 ## Limiti
 
 - Non c'è un arbitro contro chi bara: ognuno dichiara la posizione della propria barca.
-- Provato con quattro browser e due servizi locali, compresa la caduta di uno dei due.
+- Provato con quattro browser e due servizi locali, compresa la caduta di uno dei due. A ogni modifica lo riprovano da soli due browser con un servizio finto.
 - Con le previsioni reali il vento resta quello dell'ora di partenza.

@@ -5,6 +5,7 @@ import { check, pack } from '../src/net/snapshot.js';
 import { cleanCode, newCode } from '../src/net/transport.js';
 import { PLAN, cleanPlan } from '../src/race/course.js';
 import { newSeries, score } from '../src/race/series.js';
+import { VERSION } from '../src/services/version.js';
 import { World } from '../src/sim/world.js';
 
 /** Rete finta con ritardo e sussulti, ordinata come quelle vere, guidata da un orologio virtuale. */
@@ -60,6 +61,15 @@ test('sala, partenza e stessa flotta per tutti', async () => {
   const ids = (s) => s.world.race.entries.map((e) => `${e.id}${e.color}`).sort().join();
   assert.equal(ids(all[1]), ids(all[0])); assert.equal(new Set(all[0].world.race.entries.map((e) => e.color)).size, 11);
   assert.ok(net.biggest < 4096, `stato troppo grande per la stanza: ${net.biggest}`);
+});
+
+test('in sala si sa che versione ha ognuno, e chi parla un altro linguaggio è segnalato a parte', async () => {
+  const { net, all: [a, b, c], run } = await room(); let told = 0; a.onChange = () => { told++; };
+  assert.deepEqual([a, b, c].map((s) => a.versionOf(s.pid)), [VERSION, VERSION, VERSION]); assert.equal(a.versionOf('nessuno'), undefined);
+  b.port.publish({ v: '6.9.2' }); c.port.publish({ v: null }); run(1); assert.equal(a.versionOf(b.pid), '6.9.2'); assert.equal(a.versionOf(c.pid), null, 'chi non la dice ne ha una di prima');
+  c.port.publish({ v: '<b>9.9.9</b>' }); run(1); assert.equal(a.versionOf(c.pid), null); assert.equal(b.versionOf(b.pid), VERSION, 'la propria la si sa da soli');
+  vanish(net, b); run(1); assert.equal(a.versionOf(b.pid), undefined, 'chi è sparito non si segnala');
+  told = 0; a.port.onStrangers([{ name: 'Nonno', v: null }]); assert.deepEqual(a.strangers, [{ name: 'Nonno', v: null }]); assert.ok(told, 'la sala si ridisegna');
 });
 
 test('le barche degli altri stanno dove le vede chi le governa', async () => {

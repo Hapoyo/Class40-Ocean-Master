@@ -29,7 +29,10 @@ function toLeeward(a, b) {
 
 /** Barca che deve tenersi discosta secondo posizione e mure, con il motivo. Le boe le guarda `Umpire`. */
 export function keepClear(a, b) {
-  if (!!a.tacking !== !!b.tacking) return { boat: a.tacking ? a : b, rule: 'stava virando' };
+  return !!a.tacking !== !!b.tacking ? { boat: a.tacking ? a : b, rule: 'stava virando' } : giveWay(a, b);
+}
+/** Come sopra senza guardare le virate in corso: chi dovrà tenersi discosto appena sono finite. */
+export function giveWay(a, b) {
   const ta = side(a), tb = side(b);
   if (ta !== tb) return { boat: ta < 0 ? a : b, rule: 'mure a sinistra' };
   if (clearAstern(a, b)) return { boat: a, rule: 'libera dalla poppa' };

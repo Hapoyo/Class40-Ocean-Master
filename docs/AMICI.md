@@ -30,4 +30,4 @@ La regata online non si mette in pausa e non si accelera, nemmeno dopo che qualc
 - Il nome che scrivi e le sale pubbliche li vede chiunque: usa un soprannome.
 - Le sale private sono cifrate con il codice. Va bene per un gioco, non per un segreto.
 - Se la sala non si apre, la rete da cui giochi forse blocca il collegamento: succede in qualche azienda o scuola. Prova con i dati del telefono.
-- Dovete avere tutti la stessa versione: se qualcuno non vede la sala, basta che ricarichi la pagina.
+- Dovete avere tutti la stessa versione. Se qualcuno ne ha una vecchia la sala lo dice per nome, e a lui compare il pulsante **Ricarica**. Chi ha un gioco di prima della 7.1 l'avviso non lo vede: diteglielo voi.

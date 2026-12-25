@@ -11,7 +11,7 @@ import { RACES, discards, newSeries, over, round, sailed, standings } from '../r
 import { PENALTIES, UNDONE, cleanPenalty } from '../race/turns.js';
 import { DAYTIMES } from '../render/sky.js';
 import { PLANS, chosenPlan, forgetRecords, newId, recordKey, saveSettings, windBand } from '../services/storage.js';
-import { fetchForecast, forecastAt } from '../services/weather.js';
+import { blockedHere, fetchForecast, forecastAt } from '../services/weather.js';
 import { DOUGLAS_NAMES, douglas, seaFromWind } from '../sim/sea.js';
 import { beaufort } from '../sim/wind.js';
 import { ROSE, brief, quarterOf } from './brief.js';
@@ -317,6 +317,3 @@ export class Menu {
     setTimeout(() => { menu.classList.remove('leaving'); this.show(null); this.onStart(options); this.twd = undefined; }, LEAVE);
   }
 }
-
-/** Dentro Claude le pagine non possono chiamare altri siti: lo si dice, invece di dare la colpa alla connessione. */
-export const blockedHere = (error) => (window.claude && /raggiungibile/.test(error.message) ? 'In questa versione dentro Claude le previsioni reali sono bloccate. Funzionano sul sito e nella versione scaricata.' : null);

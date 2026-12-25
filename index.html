@@ -25,7 +25,23 @@
 <body data-view="boot">
 <div id="scene" aria-hidden="true"></div>
 
-<div id="boot" role="status"><p id="bootText">Preparo la barca…</p><button id="bootRetry" class="btn main" hidden>Riprova</button></div>
+<div id="boot" role="status"><p id="bootText">Preparo la barca…</p><button id="bootRetry" class="btn main" hidden>Riprova</button><button id="bootSend" class="btn" hidden>Copia i dettagli</button></div>
+<script>
+/* Raccoglie gli errori da subito. Se il programma non arriva, o il browser è troppo vecchio per leggerlo, lo dice questa riga: il resto del gioco non c'è ancora. */
+(function () {
+  var early = window.guasti = { list: [], alive: false };
+  early.take = function (e) {
+    early.list.push(e);
+    setTimeout(function () {
+      var text = document.getElementById('bootText'), retry = document.getElementById('bootRetry');
+      if (early.alive || !text) return;
+      text.textContent = 'Il gioco non si avvia. Ricarica la pagina o aggiorna il browser.'; retry.hidden = false; retry.onclick = function () { location.reload(); };
+    }, 1500);
+  };
+  addEventListener('error', function (e) { early.take(e); }, true);
+  addEventListener('unhandledrejection', function (e) { early.take(e); });
+})();
+</script>
 
 <main id="menu" hidden>
   <header><h1>Class40 Ocean Master</h1><button type="button" class="icon" id="options" aria-label="Opzioni"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.7"/><circle cx="8" cy="17" r="2.7"/></svg></button></header>
@@ -43,6 +59,7 @@
         <div class="code"><small id="codeLabel">Codice della sala</small><strong id="codeOut"></strong><button type="button" class="btn" id="invite">Invita</button></div>
         <ul id="crewList" aria-label="In sala"></ul><p id="crewCount" class="note" role="status"></p>
       </div>
+      <p id="versionNote" class="note" role="status"></p>
       <p id="netStatus" class="note" role="status"></p>
     </section>
 
@@ -78,6 +95,7 @@
 
     <p id="brief"><span class="long"><button type="button" data-word="course" data-fold="course" aria-controls="foldCourse"></button></span> <span class="long"><button type="button" data-word="place" data-fold="place" aria-controls="foldPlace"></button></span> <span>su un <button type="button" data-word="boat" data-fold="boat" aria-controls="foldBoat"></button>,</span> <span><button type="button" data-word="wind" data-fold="wind" aria-controls="foldWind"></button>,</span> <span><button type="button" data-word="rivals" data-fold="rivals" aria-controls="foldRivals"></button>,</span> <span><button type="button" data-word="start" data-fold="start" aria-controls="foldStart"></button>,</span> <span><button type="button" data-word="rules" data-fold="start" aria-controls="foldStart"></button>,</span> <span><button type="button" data-word="light" data-fold="light" aria-controls="foldLight"></button>.</span></p>
     <p id="tap" class="note" hidden>Tocca una parola sottolineata per cambiarla.</p>
+    <p id="fresh" class="note" role="status" hidden><span id="freshText"></span><button type="button" class="mini" id="renew">Ricarica</button></p>
     <div class="go"><button class="btn main" id="start">Salpa</button><button type="button" class="btn" id="goOnline">Con gli amici</button><button type="button" class="btn" id="goSolo" hidden>Da solo</button><button type="button" class="btn" id="cancelJoin" hidden>Annulla</button><button type="button" class="btn" id="leaveRoom" hidden>Esci</button></div>
   </form>
 </main>
@@ -145,6 +163,7 @@
     <div class="row"><span>Manovre</span><div class="seg" id="aidCrew"></div></div>
     <p class="note">Gli automatismi costano un filo di velocità: 2% le scotte, 1% terzaroli, vele di prua e pesi a bordo.</p>
     <div id="homeBox" hidden><button type="button" class="btn" id="install">Metti il gioco sulla schermata Home</button><p class="note" id="homeNote"></p></div>
+    <p class="note" id="about"></p>
   </div></details>
   <details id="helpBox"><summary>Come si gioca</summary><div class="help">
     <details name="help"><summary>Comandi</summary><ul class="keys" id="keys"></ul>
@@ -175,6 +194,12 @@
   <table id="raceTable"><thead><tr><th>Pos.</th><th>Barca</th><th>Tempo</th><th>Penalità</th></tr></thead><tbody id="resultRows"></tbody></table>
   <table id="seriesTable" class="points" hidden><thead><tr><th>Pos.</th><th>Barca</th><th>Prove</th><th>Punti</th></tr></thead><tbody id="seriesRows"></tbody></table>
   <div class="ends"><button class="btn main" id="resultAgain">Altra regata</button><button class="btn" id="resultReplay">Rivedi la regata</button><button class="btn" id="resultStay">Continua a navigare</button><button class="btn" id="resultMenu">Torna al menu</button></div></dialog>
+
+<div id="oops" class="panel" role="alert" hidden><span>Qualcosa non ha funzionato.</span><button type="button" class="mini" id="oopsMore">Dettagli</button><button type="button" class="mini" id="oopsClose" aria-label="Chiudi l’avviso">×</button></div>
+<dialog id="fault"><h2 id="faultTitle" tabindex="-1" autofocus></h2><p id="faultNote"></p>
+  <div class="ends"><button type="button" class="btn main" id="faultRenew">Ricarica</button><button type="button" class="btn" id="faultSend">Copia i dettagli</button><button type="button" class="btn" id="faultClose">Continua</button></div>
+  <p id="faultSaid" class="note" role="status"></p>
+  <details id="faultBox"><summary>Che cosa c’è nei dettagli</summary><pre id="faultText" tabindex="0"></pre></details></dialog>
 
 <section id="globe" class="sheet" hidden aria-label="Globo">
   <canvas id="earth" tabindex="0" aria-label="Globo: trascina per girarlo, pizzica o usa la rotella per avvicinarti, tocca il mare per scegliere il posto"></canvas>

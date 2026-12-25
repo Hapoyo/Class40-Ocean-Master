@@ -1,5 +1,41 @@
 # Modifiche
 
+## 7.1.0
+
+### Avversari alla boa di bolina
+
+- Nessuno gira più attorno alla boa al contrario per ripresentarsi. L'ultimo bordo è quello che la lascia dal lato giusto, lungo da 8 a 13 barche. A chi manca poco basta stringere, chi se ne accorge per tempo fa due virate corte, chi è troppo sotto poggia, sfila sotto la boa e si rimette in fila.
+- Prima di virare si cerca il varco: la manovra si prova intera, adesso o fra qualche secondo, contro la strada prevista delle altre barche. Chi non trova posto prosegue, passa di poppa a chi ha la precedenza e vira dopo.
+- Chi ha la boa a portata rallenta invece di poggiare, e chi sta per virare lo fa sapere ai vicini.
+- Le previsioni sono tarate su manovre vere: accostata, velocità persa e ripresa, corrente.
+- Dopo il via la flotta si divide: chi parte a destra vira presto, gli altri tirano a sinistra.
+- Su 24 regate intere con undici barche e gli stessi venti: giri al contrario da 43 a 1 su 264, contatti da 17 a 10, 12 secondi in meno in media.
+
+### Pilota e carta
+
+- Il pilota in Rotta arriva alla boa di bolina allo stesso modo. Se cambia rotta ricontrolla subito che la via sia libera: a volte virava fidandosi di una risposta di qualche istante prima.
+- Le layline sulla carta comprendono la corrente.
+
+### Versioni diverse fra amici
+
+- Ogni gioco dice la propria versione. In sala si legge chi ne ha una vecchia, anche se è così vecchia che non ci si vede, e a lui compare il pulsante per ricaricare.
+- Una pagina aperta da giorni si accorge da sola che è uscita una versione nuova. Il file scaricato manda al sito.
+
+### Guasti
+
+- Se qualcosa si rompe compare una riga, oppure una finestra se il gioco si è fermato. I dettagli si copiano e si mandano: versione, dispositivo, regata con il suo seme, ultimi passi, errore. Niente nomi e niente codici di sala, e il gioco non spedisce nulla da solo.
+- Se manca un pezzo perché nel frattempo è uscita una versione nuova, il gioco dice di ricaricare. Se manca la rete, dice di riprovare in linea.
+
+### Schermate
+
+- Strumenti e pulsanti stanno anche su schermi larghi 320 punti. Prima del via il posto in classifica non copre più la fase della partenza.
+- Nella regata rivista i nomi delle barche vanno a capo invece di uscire dallo schermo del computer.
+
+### Prove automatiche
+
+- Il gioco compilato si prova in un browser vero: avvio, quattro barche, comandi, livelli di grafica, globo, percorso disegnato, campionato, regata rivista, due amici in sala, senza rete, guasti, cinque misure di schermo.
+- La pagina va in linea solo se passano tutte, insieme a quelle di fisica e regate.
+
 ## 7.0.1
 
 ### Coste

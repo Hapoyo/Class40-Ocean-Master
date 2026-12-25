@@ -12,6 +12,7 @@ import { COURSES, cleanPlan } from '../race/course.js';
 import { FLEET, LEVELS, cleanCountdown } from '../race/race.js';
 import { RACES, cleanSeries, over, round } from '../race/series.js';
 import { cleanPenalty } from '../race/turns.js';
+import { VERSION, cleanVersion } from '../services/version.js';
 import { failure } from './transport.js';
 import { apply, check, pack } from './snapshot.js';
 
@@ -61,13 +62,14 @@ export function cleanRace(r) {
 
 export class Session {
   constructor(transport, { pid, name, open = false, now = () => Date.now() / 1000 }) {
-    Object.assign(this, { transport, pid, now, open, order: [], blocked: new Set(), name: cleanName(name), hosting: false, term: 0, owner: null, phase: 'lobby', crew: [], cfg: null, race: null, world: null, people: new Map(), down: 0 });
+    Object.assign(this, { transport, pid, now, open, order: [], blocked: new Set(), name: cleanName(name), hosting: false, term: 0, owner: null, phase: 'lobby', crew: [], cfg: null, race: null, world: null, people: new Map(), strangers: [], down: 0 });
     this.onChange = this.onRace = this.onLobby = this.onNotice = this.onEnd = this.onWait = this.onLead = () => {};
     transport.onState = (id, state) => this.#hear(id, state);
     transport.onLeave = (id) => this.#leave(id);
     transport.onDown = () => { this.down = this.now(); this.onNotice('Linea caduta: provo a rientrare', true); this.onChange(); };
     transport.onUp = () => { this.down = 0; this.upAt = this.now(); this.onNotice('Di nuovo in linea'); this.onChange(); };
     transport.onTaken = () => this.#end('', 'taken');
+    transport.onStrangers = (list) => { this.strangers = list; this.onChange(); };
   }
   /**
    * Entra nella sala `code`. Se qualcuno la guida ci si accoda, altrimenti la si guida se `lead` lo permette, e se no si aspetta.
@@ -75,7 +77,7 @@ export class Session {
    */
   async enter(code, { lead = this.open, owner = null, saved = null } = {}) {
     this.code = code; this.saved = saved; this.lastNo = saved?.lastNo; this.order = Array.isArray(saved?.order) ? saved.order.slice(0, FLEET) : [];
-    this.transport.publish({ pid: this.pid, name: this.name });
+    this.transport.publish({ pid: this.pid, name: this.name, v: VERSION });
     await this.transport.open(code);
     const t0 = this.now(), settle = (this.transport.settle ?? 0) / 1000;
     for (let told = false; !this.boss; await pause(80)) {
@@ -92,6 +94,11 @@ export class Session {
   }
   get boss() { const p = this.hosting ? null : this.people.get(this.bossId); return p && !p.away ? p.state : null; }
   get hostName() { return this.crew[0]?.name ?? ''; }
+  /** Versione del gioco di una persona in sala: null se è di prima che lo si dicesse, `undefined` se non si sa ancora. */
+  versionOf(pid) {
+    if (pid === this.pid) return VERSION;
+    const p = [...this.people.values()].find((q) => q.state.pid === pid && !q.away); return p && cleanVersion(p.state.v);
+  }
   /** Persone in sala adesso, io compreso. */
   get present() { return this.crew.filter((c) => !c.away).length; }
 
@@ -239,6 +246,7 @@ export class Session {
     if (state.bye && !known) return;
     p.state = state; p.at = this.now(); this.people.set(id, p);
     if (p.away) { p.away = 0; if (this.hosting) this.#roster(); }
+    if (!known || p.v !== state.v) { p.v = state.v; this.onChange(); }
     if (state.ping !== p.ping) { p.ping = state.ping; p.pingAt = p.at; }
     if (state.bye) { this.#leave(id); return; }
     if (Number.isFinite(state.host)) {

@@ -11,7 +11,9 @@ import { Session, cleanName } from '../net/session.js';
 import { every } from '../net/ticker.js';
 import { CODE_LENGTH, HARBOURS, chooseTransport, cleanCode, newCode } from '../net/transport.js';
 import { saveSettings } from '../services/storage.js';
+import { VERSION, newer } from '../services/version.js';
 import { $, put } from './dom.js';
+import { renewal } from './home.js';
 
 const RECORD = 'class40-sala:', PID = 'class40-pid';
 const KEEP = 6 * 3.6e6;  // per quanto si ricorda la sala dopo l'ultima volta
@@ -140,7 +142,7 @@ export class Lobby {
     const { session } = this;
     if (session) { session.tend(); if (this.session === session && ((this.turn = (this.turn ?? 0) + 1) % 3 === 0 || document.hidden)) this.#remember(); }
     const watching = !session && !this.opening && this.pid && this.settings.mode === 'online' && !$('menu').hidden && !document.hidden;
-    if (watching && !this.watcher) this.#watch(); else if (!watching && this.watcher) { this.watcher.close(); this.watcher = null; }
+    if (watching && !this.watcher) this.#watch(); else if (!watching && this.watcher) { this.watcher.close(); this.watcher = null; this.#versions(); }
   }
   /** Il telefono ha sospeso la pagina e ora ci si torna, oppure sta per sospenderla. */
   wake() { this.session?.transport.wake(); this.session?.tend(); this.watcher?.wake(); }
@@ -149,6 +151,7 @@ export class Lobby {
   /* ---- chi è online ---- */
   #watch() {
     const t = this.watcher = this.transport(this.pid), codes = Object.keys(HARBOURS);
+    t.onStrangers = (list) => { if (this.watcher === t) { t.strangers = list; this.#versions(); } };
     const unknown = (text) => { for (const code of codes) put($(`port-${code}`), text); put($('people'), ''); };
     t.browse(codes, (news) => {
       if (this.watcher !== t) return;
@@ -180,12 +183,21 @@ export class Lobby {
     } catch (error) { if (error.name !== 'AbortError') this.status(url ? `Manda agli amici questo link: ${url}` : `Dai agli amici il codice ${code}.`); }
   }
 
+  /** Con versioni diverse del gioco si corre con qualche differenza, o non ci si vede proprio: si dice chi deve ricaricare. */
+  #versions() {
+    const s = this.session ?? this.opening, apart = ((s ?? this.watcher)?.strangers ?? []).map(({ name, v }) => ({ name: cleanName(name), v })), crew = (s?.crew ?? []).filter((c) => c.id !== s.pid && !c.away).map((c) => ({ name: c.name, v: s.versionOf(c.id) })).filter((c) => c.v !== undefined);
+    const last = [...crew, ...apart].reduce((v, c) => (newer(c.v, v) ? c.v : v), VERSION), late = crew.filter((c) => newer(last, c.v)), lost = apart.filter((c) => newer(last, c.v));
+    const say = (who, one, many) => who.length && `${list(who.map((c) => c.name))} ${who.length === 1 ? one : many}.`;
+    renewal('sala', newer(last, VERSION) ? `C’è chi ha la versione ${last}, tu hai la ${VERSION}${s ? '. Ricaricando ritrovi la sala' : ''}.` : '');
+    put($('versionNote'), [say(lost, 'ha una versione vecchia del gioco e non vi vedete: deve ricaricare la pagina', 'hanno una versione vecchia del gioco e non vi vedete: devono ricaricare la pagina'), say(late, 'ha una versione vecchia del gioco: deve ricaricare la pagina. Intanto si può correre, con qualche differenza', 'hanno una versione vecchia del gioco: devono ricaricare la pagina. Intanto si può correre, con qualche differenza')].filter(Boolean).join(' '));
+  }
+
   /** Aggiorna la sala sullo schermo. */
   refresh() {
     const s = this.session, guest = s && !s.hosting;
     $('doorway').hidden = !!s || !!this.opening; $('room').hidden = !s;
     $('back').hidden = !this.last || !!s || !!this.opening; if (this.last) put($('back'), `${this.last.saved?.race ? 'Rientra in regata' : 'Rientra in sala'}: ${roomName(this.last.code)}`);
-    this.onChange?.();
+    this.#versions(); this.onChange?.();
     if (!s) return;
     put($('codeLabel'), s.open ? 'Sala pubblica' : 'Codice della sala'); put($('codeOut'), roomName(s.code) ?? ''); $('codeOut').classList.toggle('name', s.open);
     $('crewList').replaceChildren(...s.crew.map((c, i) => {

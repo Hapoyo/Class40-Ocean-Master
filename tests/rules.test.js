@@ -24,7 +24,7 @@ function duel(mine, theirs, { clock = 20, tws = 14, seed = 2, leg = 0 } = {}) {
   const w = new World({ conditions: { tws, twd: 0, gust: tws, shift: 0 }, courseId: 'bastone', level: 'esperto', rivals: 1, seed });
   w.assist.crew = true; w.race.clock = clock;
   const [me, pc] = w.race.entries;
-  for (const [e, p] of [[me, mine], [pc, theirs]]) { Object.assign(e.boat, { speed: 7, yawRate: 0, ...p, cog: p.heading, twa: angleDiff(0, p.heading), twd: 0, sog: p.speed ?? 7, steady: null }); e.started = clock >= 0; e.startTime = 5; e.leg = leg; }
+  for (const [e, p] of [[me, mine], [pc, theirs]]) { Object.assign(e.boat, { speed: 7, yawRate: 0, ...p, cog: p.heading, twa: angleDiff(0, p.heading), twd: 0, sog: p.speed ?? 7, steady: null }); e.started = clock >= 0; e.startTime = 5; e.leg = leg; e.skipper.split = 0; }
   return { w, me, pc };
 }
 /** Chi gioca tiene la rotta a mano; si misura la distanza minima e quanto l'altra accosta. */

@@ -119,7 +119,7 @@ export class Controls {
     }
   }
   nudge(delta) {
-    const { world, sound } = this.game, { pilot, player } = world;
+    const { world, sound } = this.game, { pilot } = world;
     if (pilot.mode !== 'heading' && pilot.mode !== 'wind') this.setPilot('heading');
     pilot.adjust(delta); sound.beep(740, 0.05);
   }

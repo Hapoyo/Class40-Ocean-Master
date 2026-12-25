@@ -60,7 +60,7 @@ function crossing(boat, miss) {
   for (const e of [me, rival]) Object.assign(e, { started: true, startTime: 0, leg: 0, log: undefined, foreseen: null });
   const put = (b, heading, back) => { const [x, z] = headingVec(heading); Object.assign(b, { x: -x * back, z: -300 - z * back, heading, speed: best.speed, yawRate: 0, twa: heading > 180 ? best.twa : -best.twa, tacking: false, headsail: 'solent', headsailTarget: 'solent' }); };
   put(me.boat, best.twa, run * time); put(rival.boat, 360 - best.twa, run * time + miss);
-  Object.assign(rival.skipper, { choice: null, legKey: 0 }); Object.assign(rival.skipper.nav, { tack: 1, held: 0, mode: 'up' }); rival.skipper.tactician.advise = () => false;
+  Object.assign(rival.skipper, { choice: null, legKey: 0 }); Object.assign(rival.skipper.nav, { tack: 1, held: 0, mode: 'up' }); rival.skipper.tactician.advise = () => false; rival.skipper.split = 0;
   return { w, me, rival, best, time };
 }
 

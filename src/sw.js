@@ -31,7 +31,7 @@ async function ground(request) {
   return reply;
 }
 self.addEventListener('fetch', (e) => {
-  const { request } = e, url = new URL(request.url); if (request.method !== 'GET') return;
+  const { request } = e, url = new URL(request.url); if (request.method !== 'GET' || url.pathname.endsWith('/versione.json')) return; // la versione si chiede sempre alla rete
   if (url.pathname.includes('/elevation-tiles-prod/')) e.respondWith(ground(request));
   else if (url.href.startsWith(self.registration.scope) && request.mode !== 'navigate') e.respondWith(piece(request));
   else if (url.href.split(/[?#]/)[0].replace('index.html', '') === self.registration.scope) e.respondWith(page(request));

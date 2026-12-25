@@ -70,7 +70,7 @@ export class Hud {
     } else { put($('goalName'), race.free ? 'Nessuna rotta' : ''); put($('goalInfo'), ''); }
     if (race.free) { put($('placing'), ''); put($('penalty'), ''); $('atone').hidden = true; } else {
       const place = race.standings().find((s) => s.entry === e).place;
-      put($('placing'), before ? '' : `${place}ª di ${race.entries.length}`);
+      put($('placing'), before || !e.started ? '' : `${place}ª di ${race.entries.length}`);
       const turns = e.owed ? `${e.owed === 1 ? 'Un giro' : `${e.owed} giri`} da fare` : '';
       put($('penalty'), [turns, e.penalty ? `Penalità +${e.penalty} s` : ''].filter(Boolean).join(' · '));
       // Il pulsante serve solo se il pilota non ci pensa già da sé.
