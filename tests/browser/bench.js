@@ -71,7 +71,16 @@ async function witness(page, name, t) {
   })), new Promise((done) => { setTimeout(done, 15000, 'non risponde'); })]).catch((e) => e.message);
   t.diagnostic(`${name}: ${state}. Errori: ${page.trouble?.join(' | ') || 'nessuno'}`); await page.screenshot({ path: join(folder, `${name}.png`), timeout: 20000 }).catch(() => {});
 }
-const launch = () => chromium.launch({ channel: 'chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] });
+/** Senza scheda video disegna il processore. La grafica software di Mesa, se è installata (`VK_ICD_FILENAMES`), ci mette la metà di quella dentro Chrome. */
+async function launch() {
+  const start = (...args) => chromium.launch({ channel: 'chrome', args: ['--no-sandbox', '--enable-unsafe-swiftshader', ...args] });
+  if (process.env.VK_ICD_FILENAMES) {
+    const browser = await start('--use-angle=vulkan', '--ignore-gpu-blocklist', '--disable-gpu-compositing', '--disable-gpu-rasterization', '--disable-accelerated-2d-canvas', '--disable-gpu-watchdog'), page = await browser.newPage();
+    if (await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))) { await page.close(); return browser; }
+    await browser.close();
+  }
+  return start('--use-gl=angle', '--use-angle=swiftshader');
+}
 
 /** Un dispositivo nuovo: telefono, se non si dice altro. Tutto ciò che sta fuori dal sito è finto o chiuso. */
 export async function device(browser, { size = [390, 800], touch = true, workers = 'block', messages = null } = {}) {

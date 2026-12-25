@@ -30,7 +30,7 @@ Per aggiungerne una servono una scheda in `src/boats`, una in `src/render/looks.
 
 Il gioco si apre da <https://hapoyo.github.io/Class40-Ocean-Master/>.
 
-A ogni modifica su `main` GitHub esegue i test, compila il gioco e lo mette online in circa tre minuti. Se un test fallisce resta online la versione di prima. Chi ha il gioco sulla schermata Home riceve la versione nuova alla prima apertura con la rete. Nel codice non c'è nessuna copia compilata: in **Settings > Pages** la sorgente deve restare **GitHub Actions**.
+A ogni modifica su `main` GitHub compila il gioco, fa le prove dei calcoli e quelle nel browser e, se passano tutte, lo mette online: ci vuole qualche minuto. Se una prova fallisce resta online la versione di prima, e le foto delle pagine si scaricano dall'esecuzione, nella scheda **Actions**. Chi ha il gioco sulla schermata Home riceve la versione nuova alla prima apertura con la rete. Nel codice non c'è nessuna copia compilata: in **Settings > Pages** la sorgente deve restare **GitHub Actions**.
 
 ## Lavorare sul codice
 

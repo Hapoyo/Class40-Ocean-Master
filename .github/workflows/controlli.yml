@@ -50,14 +50,14 @@ jobs:
 
   # Il gioco appena compilato, aperto in Chrome. Se una prova fallisce, le foto delle pagine restano fra i file dell'esecuzione.
   schermate:
-    name: Prove nel browser, parte ${{ matrix.parte }} di 3
+    name: Prove nel browser, parte ${{ matrix.parte }} di 4
     needs: gioco
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        parte: [1, 2, 3]
+        parte: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -70,7 +70,12 @@ jobs:
           name: sito
           path: dist
       - run: mkdir dist-single && mv dist/Gioca.html dist-single/index.html
-      - run: node --test --test-concurrency=3 --test-shard=${{ matrix.parte }}/3 tests/browser/*.test.js
+      - name: Grafica senza scheda video, più svelta di quella dentro Chrome
+        continue-on-error: true
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq mesa-vulkan-drivers
+          echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
+      - run: node --test --test-concurrency=3 --test-shard=${{ matrix.parte }}/4 tests/browser/*.test.js
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
